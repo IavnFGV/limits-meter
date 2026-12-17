@@ -20,6 +20,8 @@ $oldData = $env:LOCALAPPDATA
 $env:LOCALAPPDATA = "$work\data"
 $demoData = "$env:LOCALAPPDATA\LimitsMeter\demo"
 $window = $worker = $null
+# With the UTF-8 code page Windows PowerShell starts the input of every program with a byte order mark.
+[Console]::InputEncoding = New-Object Text.UTF8Encoding($false)
 
 function Check($Condition, $What) { if (-not $Condition) { throw "FAILED: $What" }; Write-Host "ok  $What" }
 function Run($File, $Arguments) {
@@ -40,12 +42,6 @@ function Wait-Window($Process, $What) {
 function Start-Widget { $process = Start-Process $exe '--demo' -PassThru; $null = $process.Handle; Wait-Window $process 'the widget is on the screen'; $process }
 function Read-Worker { $line = $worker.StandardOutput.ReadLineAsync(); if (-not $line.Wait(60000)) { throw 'The updater did not answer' }; $line.Result }
 
-function Write-Worker($Word) {
-    # Raw bytes: with the UTF-8 code page Windows PowerShell would put a byte order mark first.
-    $bytes = [Text.Encoding]::ASCII.GetBytes("$Word`n")
-    $worker.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    $worker.StandardInput.BaseStream.Flush()
-}
 [void](New-Item "$demoData\updates" -ItemType Directory -Force)
 try {
     Check ((Install $setup '/TASKS=autostart') -eq 0) 'installs silently'
@@ -82,9 +78,9 @@ try {
     foreach ($name in $values.Keys) { $start.EnvironmentVariables["APP_UPDATE_$name"] = $values[$name] }
     $worker = [Diagnostics.Process]::Start($start)
     Check ((Read-Worker) -eq 'READY') 'the updater has checked the installer'
-    Write-Worker 'GO'
+    $worker.StandardInput.WriteLine('GO')
     Check ((Read-Worker) -eq 'GO') 'the updater remembers what it is doing'
-    Write-Worker 'EXIT'
+    $worker.StandardInput.WriteLine('EXIT')
     $worker.StandardInput.Close()
     Start-Sleep 1
     Check (-not $worker.HasExited -and (Test-Path "$app\app\old-module.dll")) 'it waits for the widget to leave'
