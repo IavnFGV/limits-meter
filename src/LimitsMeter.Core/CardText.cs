@@ -51,6 +51,24 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
             ? ("Неделя кончится раньше 5 часов", NoteKind.Caution) : ("", NoteKind.None);
     }
 
+    public static string? Hint(ServiceLimits limits, long now, bool weekly, double ratio)
+    {
+        var row = limits.Now;
+        if ((weekly ? row.Weekly : row.Short) is not { } left) return null;
+        var lines = new List<string> { $"{(weekly ? "Лимит недели" : "Лимит 5 часов")}: осталось {Percent(left)}." };
+        var even = weekly ? LimitModel.Even(row.WeeklyReset, now, LimitModel.Week) : LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours);
+        if (even is { } line)
+        {
+            var (plan, reserve) = (Math.Round(line), Math.Round(left) - Math.Round(line));
+            lines.Add($"Пунктир: при ровном расходе оставалось бы {plan:0}%.");
+            lines.Add(reserve > 0 ? $"Запас {reserve:0}%." : reserve < 0 ? $"Перерасход {-reserve:0}%." : "Расход точно по графику.");
+        }
+        if (weekly && ratio is >= .04 and < 1) lines.Add("Одно деление справа: один полный котёл на 5 часов.");
+        if (!weekly && LimitModel.Boiler(row.Weekly, left, ratio) is { } water && left - water >= LimitModel.Visible)
+            lines.Add($"Воды меньше, чем {Percent(left)}: недельного лимита хватит только на {Math.Round(water):0}%.");
+        return string.Join("\n", lines);
+    }
+
     /// <summary>Local time to the nearest step of minutes, but never in the past.</summary>
     private static DateTime Rounded(long at, long now, int minutes, TimeZoneInfo zone)
     {

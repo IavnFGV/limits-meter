@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -26,6 +28,9 @@ internal sealed class MeterWindow : Window
     private FooterView? footer;
     private IntPtr handle;
     private bool covered, locked;
+    private readonly DispatcherTimer rest = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly ToolTip hint = new() { Placement = PlacementMode.Mouse, MaxWidth = 330 };
+    private (Service Service, bool Weekly)? pointed;
 
     public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu)
     {
@@ -43,6 +48,9 @@ internal sealed class MeterWindow : Window
         SystemEvents.SessionSwitch += Switched;
         IsVisibleChanged += (_, _) => Beat();
         MouseLeftButtonDown += Press;
+        MouseMove += (_, e) => Point(VesselAt(e.GetPosition(stage)));
+        MouseLeave += (_, _) => Point(null);
+        rest.Tick += (_, _) => Explain();
         SourceInitialized += (_, _) =>
         {
             handle = new WindowInteropHelper(this).Handle;
@@ -58,6 +66,7 @@ internal sealed class MeterWindow : Window
             SystemEvents.SessionSwitch -= Switched; // It is static and would hold the window.
             frames.Stop();
             seconds.Stop();
+            Point(null);
         };
         seconds.Start();
     }
@@ -156,8 +165,40 @@ internal sealed class MeterWindow : Window
         card.Flow(machine, limits, meter.ShareOf(service), meter.Now);
     }
 
+    private (Service, bool)? VesselAt(Point place)
+    {
+        var dot = stage.Root.Transform.Inverse!.Transform(place);
+        foreach (var service in LimitModel.Services)
+        {
+            var inside = dot - new Vector(0, (int)service * Second);
+            if (CardArt.TankGlass.Contains(inside)) return (service, true);
+            if (CardArt.BoilerGlass.Contains(inside)) return (service, false);
+        }
+        return null;
+    }
+
+    /// <summary>The pointer is over another vessel or over none.</summary>
+    private void Point((Service, bool)? vessel)
+    {
+        if (vessel == pointed) return;
+        pointed = vessel;
+        hint.IsOpen = false;
+        rest.Stop();
+        if (vessel != null) rest.Start();
+    }
+
+    private void Explain()
+    {
+        rest.Stop();
+        if (pointed is not var (service, weekly) || meter.HintOf(service, weekly) is not { } text) return;
+        hint.Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        hint.IsOpen = true;
+    }
+
     private void Press(object sender, MouseButtonEventArgs e)
     {
+        (pointed, hint.IsOpen) = (null, false);
+        rest.Stop();
         var low = stage.Root.Transform.Inverse!.Transform(e.GetPosition(stage)).Y >= FooterTop;
         var before = Native.Cursor();
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // Returns when the button is released.

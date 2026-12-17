@@ -30,7 +30,7 @@ internal sealed class CardArt
     public readonly Sprite Piston;
     /// <summary>The origin is the crosshead pin, the other end is the crank pin.</summary>
     public readonly Sprite Rod;
-    public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop, Even, Nominal;
+    public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop, Even;
     public readonly Brush Glass, Foam;
 
     /// <param name="Area">Where the picture lies around its origin.</param>
@@ -69,17 +69,14 @@ internal sealed class CardArt
         Ember = Make(new Rect(53, Ground - 4, 40, 4), canvas => canvas.DrawLine(Round(Palette.Solid(255, 140, 50), 1),
             new Point(54, Ground - 2.4), new Point(92, Ground - 2.4)));
         Steam = Make(new Rect(0, -8, 30, 16), canvas => canvas.DrawRectangle(Palette.Solid(226, 238, 240), null, new Rect(0, -8, 30, 16)));
-        // Where the water would stand if the quota were used evenly; the point looks into the glass.
-        Even = Make(new Rect(-9, -6, 18, 12), canvas =>
+        // Where the water would stand if the quota were used evenly: a line across the glass, so that it is read as a level.
+        Even = Make(new Rect(-62, -2, 124, 4), canvas =>
         {
-            canvas.DrawLine(Round(Palette.Solid(10, 12, 14, 170), 2.6), new Point(1, 0), new Point(7, 0));
-            canvas.DrawLine(Round(Palette.BrassLight, 1.3), new Point(1, 0), new Point(7, 0));
-            canvas.DrawGeometry(Palette.Brass, Line(Palette.Solid(20, 14, 8, 220), .9), Polygon([new(-7.5, -4.8), new(1.5, 0), new(-7.5, 4.8)]));
-        });
-        // The 5-hour number, when the week does not let use all of it.
-        Nominal = Make(new Rect(-48, -1, 96, 2), canvas =>
-        {
-            foreach (var x in new[] { -42, -36, 33, 39 }) canvas.DrawLine(Round(Palette.Solid(Palette.Alpha(colors.Foam, 200)), 1.1), new Point(x, 0), new Point(x + 3, 0));
+            for (var x = -60; x < 60; x += 8)
+            {
+                canvas.DrawLine(Round(Palette.Solid(10, 12, 14, 190), 2.8), new Point(x, 0), new Point(x + 4.4, 0));
+                canvas.DrawLine(Round(Palette.Solid(Palette.BrassHigh), 1.3), new Point(x, 0), new Point(x + 4.4, 0));
+            }
         });
         Drop = Make(new Rect(-2, -2, 4, 4), canvas => canvas.DrawEllipse(Foam, null, new Point(), 1.1, 1.1));
     }

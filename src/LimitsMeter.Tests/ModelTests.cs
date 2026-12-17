@@ -160,6 +160,17 @@ public class ModelTests
     }
 
     [Fact]
+    public void The_hint_explains_the_line_and_the_water()
+    {
+        Accept(Row(10, 100, now + 60 + LimitModel.Week / 2, now + 60 + LimitModel.FiveHours / 4));
+        Assert.Equal("Лимит недели: осталось 10%.\nПунктир: при ровном расходе оставалось бы 50%.\nПерерасход 40%.\n" +
+            "Одно деление справа: один полный котёл на 5 часов.", CardText.Hint(Codex, now, true, .2));
+        Assert.Equal("Лимит 5 часов: осталось 100%.\nПунктир: при ровном расходе оставалось бы 25%.\nЗапас 75%.\n" +
+            "Воды меньше, чем 100%: недельного лимита хватит только на 50%.", CardText.Hint(Codex, now, false, .2));
+        Assert.Null(CardText.Hint(model[Service.Claude], now, true, .2));
+    }
+
+    [Fact]
     public void An_empty_or_useless_boiler_is_told_in_words()
     {
         Accept(Row(60, 0));

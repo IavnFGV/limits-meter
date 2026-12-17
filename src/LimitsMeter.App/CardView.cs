@@ -17,7 +17,7 @@ internal sealed class CardView : ContainerVisual
     private readonly Water tank, boiler;
     private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, spent, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
-    private readonly Part nominal, evenWeekly, evenShort;
+    private readonly Part evenWeekly, evenShort;
     private readonly DrawingVisual stream = new(), words = new(), scale = new();
     private readonly DrawingVisual noWeek = new(), noHours = new();
     private readonly ContainerVisual below;
@@ -35,9 +35,10 @@ internal sealed class CardView : ContainerVisual
         risers = Many(6, below, art.Bubble);
         weeklyAlarm = Add(below, art.Alarm);
         below.Children.Add(scale);
+        evenWeekly = Add(below, art.Even);
         boiler = new Water(art, CardArt.BoilerGlass, below);
         bubbles = Many(7, below, art.Bubble);
-        nominal = Add(below, art.Nominal);
+        evenShort = Add(below, art.Even);
         using (var canvas = stream.RenderOpen()) canvas.DrawRectangle(art.Foam, null, new Rect(-1.7, 0, 3.4, 1));
         (stream.Opacity, stream.Transform) = (0, pouring);
         below.Children.Add(stream);
@@ -66,7 +67,6 @@ internal sealed class CardView : ContainerVisual
         piston = Add(this, art.Piston);
         rod = Add(this, art.Rod);
         foreach (var part in new[] { wheel, rim, piston, rod }) part.Show(1);
-        (evenWeekly, evenShort) = (Add(this, art.Even), Add(this, art.Even));
         Children.Add(words);
     }
 
@@ -112,10 +112,12 @@ internal sealed class CardView : ContainerVisual
         var surface = boiler.Draw(level, Math.Round((.7 + 1.3 * heat) * 5) / 5, wave);
         Boil(bubbles, surface, 151, 36, 9.3, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
         Pour(machine, surface);
-        nominal.Place(1, 0, 0, 1, 73, CardArt.BoilerGlass.Bottom - CardArt.BoilerGlass.Height * (row.Short ?? 0) / 100);
-        nominal.Show(!blocked && !machine.Refilling && row.Short - level >= LimitModel.Visible ? 1 : 0);
-        Mark(evenWeekly, CardArt.TankGlass, LimitModel.Even(row.WeeklyReset, now, LimitModel.Week));
-        Mark(evenShort, CardArt.BoilerGlass, LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours));
+        var (week, hours) = (row.Weekly == null ? null : LimitModel.Even(row.WeeklyReset, now, LimitModel.Week),
+            row.Short == null ? null : LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours));
+        Mark(evenWeekly, CardArt.TankGlass, week);
+        Mark(evenShort, CardArt.BoilerGlass, hours);
+        tank.Lack(week, row.Weekly);
+        boiler.Lack(hours, level);
         Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 74, 42, 52, 28);
         Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 130, 42, 21);
         warmth.Place((30 + 22 * heat) / 52, 0, 0, (13 + 8 * heat) / 21, 73, 163);
@@ -204,14 +206,10 @@ internal sealed class CardView : ContainerVisual
         }
     }
 
-    /// <summary>Slides along the round left end of the vessel.</summary>
+    /// <summary>The level of an even use. The vessel itself cuts the line at its walls.</summary>
     private static void Mark(Part part, Rect glass, double? even)
     {
-        if (even is { } value)
-        {
-            var (radius, up) = (glass.Height / 2, glass.Height * (value / 100 - .5));
-            part.Place(1, 0, 0, 1, glass.Left + radius - Math.Sqrt(Math.Max(0, radius * radius - up * up)), glass.Top + radius - up);
-        }
+        if (even is { } value) part.Place(1, 0, 0, 1, glass.Left + glass.Width / 2, glass.Bottom - glass.Height * value / 100);
         part.Show(even == null ? 0 : 1);
     }
 
@@ -313,7 +311,9 @@ internal sealed class CardView : ContainerVisual
     {
         private readonly CardArt art;
         private readonly Rect vessel;
-        private readonly DrawingVisual behind = new(), before = new();
+        private static readonly Brush Missing = Palette.Solid(255, 190, 96, 52);
+        private readonly DrawingVisual lack = new(), behind = new(), before = new();
+        private (double From, double To) lacking;
         private (double Level, double Height)? made;
 
         public Water(CardArt art, Rect vessel, ContainerVisual parent)
@@ -321,7 +321,21 @@ internal sealed class CardView : ContainerVisual
             (this.art, this.vessel) = (art, vessel);
             var glass = new DrawingVisual();
             using (var canvas = glass.RenderOpen()) canvas.DrawRectangle(art.Glass, null, vessel);
-            foreach (var visual in new[] { glass, behind, before }) parent.Children.Add(visual);
+            foreach (var visual in new[] { glass, lack, behind, before }) parent.Children.Add(visual);
+        }
+
+        /// <summary>Tints the place of the water that an even use would have left. Drawn again only when it can be seen.</summary>
+        public void Lack(double? even, double? value)
+        {
+            var next = even > value ? (Math.Round(value.Value, 1), Math.Round(even.Value, 1)) : (0, 0);
+            if (next == lacking) return;
+            lacking = next;
+            using var canvas = lack.RenderOpen();
+            if (next.Item2 <= next.Item1) return;
+            var (top, bottom) = (Height(next.Item2), Math.Min(vessel.Bottom, Height(next.Item1) + 2)); // The waves cover the edge.
+            canvas.DrawRectangle(Missing, null, new Rect(vessel.Left, top, vessel.Width, bottom - top));
+
+            double Height(double percent) => vessel.Bottom - vessel.Height * percent / 100;
         }
 
         /// <returns>Height of the surface on the card.</returns>
