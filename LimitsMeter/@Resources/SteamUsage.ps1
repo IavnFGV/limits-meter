@@ -7,6 +7,8 @@ param([ValidateSet('', 'codex', 'claude')][string]$Login = '', [string]$OutFile 
 $ErrorActionPreference = 'Stop'
 $data = Join-Path $env:LOCALAPPDATA 'LimitsMeter'
 $utf8 = New-Object Text.UTF8Encoding($false)
+# With the UTF-8 code page .NET starts the input of every program with a byte order mark, which breaks JSON.
+try { if ([Console]::InputEncoding.CodePage -eq 65001) { [Console]::InputEncoding = $utf8 } } catch { }
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 
 function Find-Cli([string]$Name) {

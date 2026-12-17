@@ -32,6 +32,8 @@ jobs:
         run: |
           set "PSModulePath="
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-SteamData.ps1 || exit /b 1
+          chcp 437 >nul
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-SteamData.ps1 || exit /b 1
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-Engine.ps1 || exit /b 1
       - name: Lua model tests
         run: npx --yes --package=fengari-node-cli@0.1.0 fengari tests/Test-SteamModel.lua

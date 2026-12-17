@@ -38,6 +38,8 @@ function Save-Release($Release) {
 if ($Functions) { return }
 $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# Started hidden or minimized, so that no console flashes; the window itself must still appear.
+Add-Type -Namespace LimitsMeter -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);'
 [Windows.Forms.Application]::EnableVisualStyles()
 $installed = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'version.txt') -TotalCount 1).Trim()
 
@@ -58,6 +60,7 @@ $button = New-Object Windows.Forms.Button -Property @{
 $form.Controls.AddRange(@($title, $status, $notes, $button))
 $script:release = $null
 $form.Add_Shown({
+    [void][LimitsMeter.Native]::ShowWindow($form.Handle, 5); [void][LimitsMeter.Native]::ShowWindow($form.Handle, 9)
     $form.Activate(); $form.Refresh()
     try {
         $script:release = Get-LatestRelease
