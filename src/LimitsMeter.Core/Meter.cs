@@ -1,0 +1,138 @@
+using System.Globalization;
+
+namespace LimitsMeter.Core;
+
+/// <summary>
+/// The whole widget without a window: when to ask, what to show and how fast to turn.
+/// Tick is called every second, Frame only while something moves.
+/// </summary>
+public sealed class Meter
+{
+    private static readonly (double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort)[] Samples =
+        [(94, 86, 55, 12), (92, 82, 53, 10), (89, 70, 52, 8), (89, 100, 52, 100), (20, 70, 20, 70), (20, 100, 20, 100), (0, 42, 0, 42), (100, 100, 100, 100)];
+    private const long Week = 604800, FiveHours = 18000, LookEvery = 30, Shortest = 60;
+    private readonly Func<long> clock;
+    private readonly Func<Task<Dictionary<Service, Reading>>> ask;
+    private readonly Func<Task<Dictionary<Service, long>>> look;
+    private readonly Machine[] machines = [new(2.4, 0), new(.35, 2)];
+    private long demoClock, nextPoll, nextLook, started;
+    private int sample;
+    private bool busy, looking;
+    private string updated = "--";
+
+    public Meter(bool demo, Func<long> clock, Func<Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look)
+    {
+        (Demo, this.clock, this.ask, this.look) = (demo, clock, ask, look);
+        demoClock = clock() - 60;
+        if (demo) NextSample();
+    }
+
+    public bool Demo { get; }
+    public bool Paused { get; private set; }
+    public LimitModel Model { get; } = new();
+    public Machine MachineOf(Service service) => machines[(int)service];
+    /// <summary>A wheel turns or a boiler is being filled: frames are needed often.</summary>
+    public bool Moving => !Paused && machines.Any(machine => machine.Moving);
+    /// <summary>Something is to be drawn again and again, at least the water.</summary>
+    public bool Alive(Service service) => !Paused && (MachineOf(service).Moving || Model[service].HasWater);
+    /// <summary>The numbers or the state of the machines have changed.</summary>
+    public event Action? Changed;
+    /// <summary>One message for everything that has become low at the same moment.</summary>
+    public event Action<string>? Alert;
+    private long Now => Demo ? demoClock : clock();
+
+    public string Footer => (Demo ? $"DEMO  {sample}/{Samples.Length}  /  click for next sample"
+        : busy ? "Asking Codex and Claude..." : $"Updated {updated}  /  next in {Math.Max(0, nextPoll - clock())}s") + (Paused ? "  /  PAUSED" : "");
+
+    public CardText TextOf(Service service, string title) => CardText.For(title, service, Model[service], Now);
+
+    public void Tick()
+    {
+        var now = clock();
+        if (!Demo && now >= nextPoll) RefreshNow();
+        if (!Demo && !looking && now >= nextLook) _ = Look(now);
+        Aim();
+    }
+
+    public void Frame(double seconds)
+    {
+        if (Paused) return;
+        foreach (var service in LimitModel.Services.Where(Alive)) MachineOf(service).Step(seconds);
+    }
+
+    /// <summary>A pause stops only the picture: the numbers go on.</summary>
+    public void Pause(bool paused)
+    {
+        Paused = paused;
+        if (paused) foreach (var machine in machines) machine.Settle();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Asks at once; in the demo takes the next sample.</summary>
+    public void RefreshNow()
+    {
+        if (Demo) NextSample();
+        else if (!busy) _ = Ask();
+    }
+
+    private void NextSample()
+    {
+        sample = sample % Samples.Length + 1;
+        var (codexWeekly, codexShort, claudeWeekly, claudeShort) = Samples[sample - 1];
+        demoClock += 60;
+        var (week, hours) = (demoClock - demoClock % Week + Week, demoClock - demoClock % FiveHours + FiveHours);
+        Accept(new()
+        {
+            [Service.Codex] = new(codexWeekly, week, codexShort, hours, State: ReadingState.Ok),
+            [Service.Claude] = new(claudeWeekly, week, claudeShort, hours, State: ReadingState.Ok),
+        }, demoClock);
+    }
+
+    private async Task Ask()
+    {
+        (busy, started) = (true, clock());
+        Changed?.Invoke();
+        var answers = await ask();
+        busy = false;
+        updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        Accept(answers, clock());
+    }
+
+    /// <summary>A cheap look at the session files: polling becomes frequent as soon as somebody works.</summary>
+    private async Task Look(long now)
+    {
+        (looking, nextLook) = (true, now + LookEvery);
+        var ages = await look();
+        looking = false;
+        if (Model.Activity(ages, clock()) && !busy) nextPoll = Math.Min(nextPoll, Math.Max(clock(), started + Shortest));
+        Aim();
+        Changed?.Invoke();
+    }
+
+    private void Accept(Dictionary<Service, Reading> answers, long now)
+    {
+        var (interval, alerts) = Model.Accept(answers, now);
+        nextPoll = Math.Max(now + 1, started + interval);
+        if (!Paused)
+        {
+            foreach (var service in LimitModel.Services)
+                if (Model[service] is { Blocked: false, RefilledFrom: { } from }) MachineOf(service).StartRefill(from);
+            foreach (var alert in alerts) MachineOf(alert.Service).Flash(alert.Weekly);
+        }
+        Aim();
+        Changed?.Invoke();
+        if (alerts.Count > 0 && !Demo)
+            Alert?.Invoke(string.Join("\n", alerts.Select(alert =>
+                $"{alert.Service} - {(alert.Weekly ? "Weekly" : "5h")} quota low: {CardText.Percent(alert.Value)} left")));
+    }
+
+    private void Aim()
+    {
+        foreach (var service in LimitModel.Services)
+        {
+            var limits = Model[service];
+            var known = limits.Now.Weekly != null || limits.Now.Short != null;
+            MachineOf(service).TargetRpm = known ? Machine.RpmFor(limits.Pace(Now)) : 0;
+        }
+    }
+}

@@ -1,0 +1,137 @@
+namespace LimitsMeter.Core;
+
+public enum Service { Codex, Claude }
+
+/// <summary>Why there are numbers or not.</summary>
+public enum ReadingState { Ok, Missing, SignIn, Old, Error }
+
+/// <summary>What one service has answered: percent left and time of the reset, in seconds since 1970.</summary>
+public sealed record Reading(double? Weekly = null, long? WeeklyReset = null, double? Short = null, long? ShortReset = null,
+    long? Observed = null, ReadingState State = ReadingState.Error);
+
+public sealed record LimitAlert(Service Service, bool Weekly, double Value);
+
+/// <summary>What is known about one service.</summary>
+public sealed class ServiceLimits
+{
+    internal sealed class Window
+    {
+        public readonly List<(long At, double Value)> Samples = [];
+        public bool Low;
+        public long? LowReset;
+    }
+
+    internal readonly Window WeeklyWindow = new(), ShortWindow = new();
+    internal Reading? Previous;
+    internal long PreviousAt;
+
+    public Reading Now { get; internal set; } = new();
+    /// <summary>Short value before a confirmed refill, only right after it.</summary>
+    public double? RefilledFrom { get; internal set; }
+    /// <summary>The weekly quota is used up.</summary>
+    public bool Blocked { get; internal set; }
+    /// <summary>At least one of the two vessels is not empty.</summary>
+    public bool HasWater => !Blocked && Now.Short != null && (Now.Short > 0 || Now.Weekly > 0);
+    internal double Measured;
+    internal long? ActiveUntil, DroppedAt;
+
+    public bool Working(long now) => ActiveUntil is { } until && now <= until;
+
+    /// <summary>Percent per minute, or null when nothing is being spent now.</summary>
+    public double? Pace(long now) =>
+        Blocked || !(Working(now) || DroppedAt is { } at && now - at <= LimitModel.Fresh) ? null : Measured;
+}
+
+/// <summary>
+/// Turns answers of the services into pace, alerts and the time of the next poll.
+/// The services report whole percents, so two polls in a row are usually equal even during hard work:
+/// the pace is measured over the last 15 minutes.
+/// </summary>
+public sealed class LimitModel
+{
+    internal const long Fresh = 180;
+    private const long Span = 900, Shortest = 180;
+    /// <summary>The same reset is reported a little differently each time; a real one moves by hours.</summary>
+    private const long Jitter = 600;
+    private const double LowLevel = 10;
+    private static readonly int[] Schedule = [60, 120, 300, 600];
+    private int tier, quiet;
+
+    public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude];
+    private readonly ServiceLimits[] limits = [new(), new()];
+    public ServiceLimits this[Service service] => limits[(int)service];
+
+    /// <param name="ages">Seconds since each program last wrote to its session files; absent when unknown.</param>
+    /// <returns>Some program has just started working.</returns>
+    public bool Activity(IReadOnlyDictionary<Service, long> ages, long now)
+    {
+        var started = false;
+        foreach (var service in Services)
+        {
+            var item = this[service];
+            var working = ages.TryGetValue(service, out var age) && age <= Fresh;
+            if (working && !item.Working(now)) started = true;
+            item.ActiveUntil = working ? now + Fresh - age : null;
+        }
+        if (started) (quiet, tier) = (0, 0);
+        return started;
+    }
+
+    /// <summary>Takes the answers of one poll. Returns seconds until the next one.</summary>
+    public (int Interval, List<LimitAlert> Alerts) Accept(IReadOnlyDictionary<Service, Reading>? answers, long now)
+    {
+        var alerts = new List<LimitAlert>();
+        var activity = false;
+        foreach (var service in Services)
+        {
+            var item = this[service];
+            var row = answers != null && answers.TryGetValue(service, out var answer) ? Clean(answer) : new Reading();
+            var before = item.Previous;
+            if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
+            item.RefilledFrom = null;
+            item.Now = row;
+            var weekly = Take(item, service, before, row, weekly: true, now, alerts, ref activity);
+            var shorter = Take(item, service, before, row, weekly: false, now, alerts, ref activity);
+            item.Previous = row;
+            item.PreviousAt = now;
+            item.Blocked = row.Weekly == 0;
+            item.Measured = shorter ?? weekly ?? 0;
+            if (item.Working(now)) activity = true;
+        }
+        if (activity) (quiet, tier) = (0, 0);
+        else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
+        return (Schedule[tier], alerts);
+    }
+
+    private static double? Take(ServiceLimits item, Service service, Reading? before, Reading row, bool weekly, long now,
+        List<LimitAlert> alerts, ref bool activity)
+    {
+        var window = weekly ? item.WeeklyWindow : item.ShortWindow;
+        var (value, reset) = weekly ? (row.Weekly, row.WeeklyReset) : (row.Short, row.ShortReset);
+        if (value is not { } left) return null;
+        var (old, oldReset) = weekly ? (before?.Weekly, before?.WeeklyReset) : (before?.Short, before?.ShortReset);
+        var renewed = old is { } was && (reset > oldReset + Jitter || (row.Observed ?? now) >= oldReset || left > was);
+        if (renewed) window.Samples.Clear();
+        window.Samples.Add((now, left));
+        while (window.Samples.Count > 2 && window.Samples[1].At <= now - Span) window.Samples.RemoveAt(0);
+        var first = window.Samples[0];
+        var pace = Math.Max(0, first.Value - left) * 60 / Math.Max(Shortest, now - first.At);
+        if (old is { } previous)
+        {
+            if (!renewed && left < previous) (activity, item.DroppedAt) = (true, now);
+            else if (renewed && !weekly && left > previous) item.RefilledFrom = previous;
+        }
+        // One alert for one low period, even when an answer is missing in between.
+        if (left <= LowLevel && (!window.Low || reset > window.LowReset + Jitter)) alerts.Add(new LimitAlert(service, weekly, left));
+        window.Low = left <= LowLevel;
+        window.LowReset = reset ?? window.LowReset;
+        return pace;
+    }
+
+    private static Reading Clean(Reading row) => row with { Weekly = Percent(row.Weekly), Short = Percent(row.Short) };
+    private static double? Percent(double? value) => value is >= 0 and <= 100 ? value : null;
+
+    /// <summary>Water in the big tank: an estimate of what is left for the week outside the 5-hour boiler.</summary>
+    public static double? Tank(double? weekly, double? shorter, double ratio) =>
+        weekly is not { } all ? null : all == 0 ? 0 : shorter is not { } part ? null : Math.Max(0, all - part * ratio);
+}

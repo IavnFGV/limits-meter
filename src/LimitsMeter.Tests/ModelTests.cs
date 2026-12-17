@@ -1,0 +1,253 @@
+using LimitsMeter.Core;
+
+// The tests of polling change the environment of the whole process.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace LimitsMeter.Tests;
+
+public class ModelTests
+{
+    private LimitModel model = new();
+    private long now = 1000;
+
+    private (int Interval, List<LimitAlert> Alerts) Accept(Reading? codex)
+    {
+        now += 60;
+        return model.Accept(codex == null ? null : new Dictionary<Service, Reading> { [Service.Codex] = codex }, now);
+    }
+
+    private static Reading Row(double weekly, double shorter, long? weeklyReset = null, long? shortReset = null) =>
+        new(weekly, weeklyReset, shorter, shortReset, State: ReadingState.Ok);
+
+    private static Dictionary<Service, long> Wrote(long ago) => new() { [Service.Codex] = ago };
+    private ServiceLimits Codex => model[Service.Codex];
+
+    [Fact]
+    public void Quiet_polls_become_rare_and_a_drop_brings_them_back()
+    {
+        Assert.Equal([60, 120, 120, 300, 300, 600], Enumerable.Range(0, 6).Select(_ => Accept(Row(80, 50)).Interval));
+        Assert.Equal(60, Accept(Row(80, 46)).Interval);
+        Assert.Equal(4 / 6.0, Codex.Pace(now)!.Value, 9); // 4% in the 6 minutes measured.
+    }
+
+    [Fact]
+    public void One_alert_for_one_low_period()
+    {
+        Assert.Empty(Accept(Row(11, 11)).Alerts);
+        Assert.Equal(2, Accept(Row(10, 10)).Alerts.Count);
+        Assert.Empty(Accept(null).Alerts);
+        Assert.Empty(Accept(Row(9, 9)).Alerts);
+        Accept(Row(9, 100));
+        Assert.Equal(9, Codex.RefilledFrom);
+        Assert.Equal(new LimitAlert(Service.Codex, false, 10), Assert.Single(Accept(Row(9, 10)).Alerts));
+    }
+
+    [Fact]
+    public void A_new_window_that_starts_low_is_a_new_period()
+    {
+        Accept(Row(50, 9, 90000, 9000));
+        Assert.Empty(Accept(Row(50, 8, 90060, 9060)).Alerts); // The same reset, reported a minute later.
+        Assert.Equal(1 / 3.0, Codex.Pace(now)!.Value, 9);
+        Assert.Single(Accept(Row(50, 8, 90060, 9060 + 18000)).Alerts);
+    }
+
+    [Fact]
+    public void Nothing_left_for_the_week_stops_everything()
+    {
+        Accept(Row(1, 42));
+        Accept(Row(0, 42));
+        Assert.True(Codex.Blocked);
+        Assert.Null(Codex.Pace(now));
+        Accept(Row(20, 100));
+        Assert.False(Codex.Blocked);
+    }
+
+    [Fact]
+    public void Whole_percents_still_give_a_pace_while_somebody_works()
+    {
+        Assert.True(model.Activity(Wrote(5), now));
+        Assert.False(model.Activity(Wrote(5), now));
+        for (var i = 0; i < 10; i++)
+        {
+            model.Activity(Wrote(5), now);
+            Assert.Equal(60, Accept(Row(50, i < 5 ? 40 : 39)).Interval);
+        }
+        Assert.InRange(Codex.Pace(now)!.Value, .08, .2);
+        Assert.Null(model[Service.Claude].Pace(now));
+        model.Activity(Wrote(900), now);
+        Assert.Null(Codex.Pace(now));
+        for (var i = 0; i < 6; i++) Accept(Row(50, 39));
+        Assert.Equal(600, Accept(Row(50, 39)).Interval);
+        Assert.True(model.Activity(Wrote(1), now));
+        Assert.Equal(60, Accept(Row(50, 39)).Interval);
+    }
+
+    [Fact]
+    public void An_older_answer_or_a_wrong_number_is_not_shown()
+    {
+        Accept(Row(50, 50) with { Observed = 500 });
+        Accept(Row(60, 60) with { Observed = 400 });
+        Assert.Null(Codex.Now.Weekly);
+        Accept(Row(101, -1));
+        Assert.Equal((null, null), (Codex.Now.Weekly, Codex.Now.Short));
+    }
+
+    [Fact]
+    public void The_tank_holds_what_is_not_in_the_boiler()
+    {
+        Assert.Equal(0, LimitModel.Tank(20, 100, .2));
+        Assert.Equal(6, LimitModel.Tank(20, 70, .2));
+        Assert.Equal(0, LimitModel.Tank(0, null, .2));
+        Assert.Null(LimitModel.Tank(70, null, .2));
+    }
+}
+
+public class MachineTests
+{
+    [Fact]
+    public void The_linkage_fits_the_drawing_at_every_angle()
+    {
+        for (var i = 0; i <= 100; i++)
+        {
+            var (x, y, slide, piston) = Machine.Linkage(i * Math.PI / 50);
+            Assert.Equal(Machine.Rod, Math.Sqrt(Math.Pow(x - slide, 2) + Math.Pow(y - Machine.WheelY, 2)), 8);
+            Assert.Equal(Machine.Crank, Math.Sqrt(Math.Pow(x - Machine.WheelX, 2) + Math.Pow(y - Machine.WheelY, 2)), 8);
+            Assert.Equal(Machine.PistonRod, slide - piston, 8);
+            // The piston stays in the bore, the crosshead between the gland and the flywheel.
+            Assert.InRange(piston, 137 + 2.5, 167 - 2.5);
+            Assert.InRange(slide, 173.9 + 4, 207 - 4);
+        }
+    }
+
+    [Fact]
+    public void Speed_grows_with_the_pace_and_never_looks_backwards()
+    {
+        Assert.Equal(0, Machine.RpmFor(null));
+        Assert.True(Machine.RpmFor(0) >= 10 && Machine.RpmFor(.2) < Machine.RpmFor(1));
+        Assert.True(Machine.RpmFor(10000) * 6 * .05 < 30); // Half of the angle between two spokes.
+    }
+
+    [Fact]
+    public void It_comes_to_a_complete_rest()
+    {
+        var machine = new Machine(0, 0) { TargetRpm = 30 };
+        for (var i = 0; i < 40; i++) machine.Step(.05);
+        Assert.Equal(30, machine.Rpm, 1);
+        machine.TargetRpm = 0;
+        for (var i = 0; i < 100 && machine.Moving; i++) machine.Step(.05);
+        Assert.False(machine.Moving);
+        machine.StartRefill(10);
+        Assert.True(machine.Moving);
+        Assert.Equal(10, machine.Shown(90));
+        for (var i = 0; i < 40; i++) machine.Step(.05);
+        Assert.Equal(90, machine.Shown(90));
+        Assert.False(machine.Moving);
+    }
+}
+
+public class MeterTests
+{
+    private long now = 1_797_500_000;
+    private readonly Dictionary<Service, Reading> answers = new();
+    private readonly Dictionary<Service, long> ages = new();
+    private int asked;
+    private Meter Create(bool demo = false) => new(demo, () => now, () => { asked++; return Task.FromResult(new Dictionary<Service, Reading>(answers)); }, () => Task.FromResult(ages));
+    private void Answer(Service service, double? weekly, double? shorter, ReadingState state = ReadingState.Ok) => answers[service] = new(weekly, null, shorter, null, State: state);
+
+    [Fact]
+    public void The_demo_shows_every_state_and_asks_nobody()
+    {
+        var meter = Create(demo: true);
+        meter.Alert += _ => Assert.Fail("No messages in the demo");
+        Assert.Equal(("94%", "12%"), (meter.TextOf(Service.Codex, "").Weekly, meter.TextOf(Service.Claude, "").Short));
+        meter.RefreshNow();
+        var low = meter.TextOf(Service.Claude, "");
+        Assert.Equal(("10%", true, "5H QUOTA LOW"), (low.Short, low.ShortLow, low.Note));
+        for (var i = 0; i < 5; i++) meter.RefreshNow();
+        var blocked = meter.TextOf(Service.Claude, "");
+        Assert.Equal(("42%", "HOLD", "WEEKLY LIMIT REACHED"), (blocked.Short, blocked.ShortReset, blocked.Note));
+        Assert.StartsWith("DEMO  7/8", meter.Footer);
+        meter.RefreshNow();
+        meter.RefreshNow();
+        meter.Tick();
+        Assert.StartsWith("DEMO  1/8", meter.Footer);
+        Assert.Equal(0, asked);
+    }
+
+    [Fact]
+    public void It_asks_tells_once_and_waits()
+    {
+        var meter = Create();
+        var told = new List<string>();
+        meter.Alert += told.Add;
+        Answer(Service.Codex, 10, 7.5);
+        Answer(Service.Claude, null, null, ReadingState.SignIn);
+        meter.Tick();
+        meter.Tick();
+        Assert.Equal(1, asked);
+        Assert.Equal("Codex - Weekly quota low: 10% left\nCodex - 5h quota low: 7.5% left", Assert.Single(told));
+        Assert.Equal("CLAUDE: SIGN IN (RIGHT CLICK)", meter.TextOf(Service.Claude, "").Note);
+        Assert.Equal("--", meter.TextOf(Service.Claude, "").Weekly);
+        now += 60;
+        meter.Tick();
+        Assert.Equal(2, asked);
+        Assert.Single(told);
+    }
+
+    [Fact]
+    public void At_rest_only_the_water_moves_and_on_pause_nothing_does()
+    {
+        var meter = Create();
+        Answer(Service.Codex, 55, 40);
+        Answer(Service.Claude, 50, 70);
+        meter.Tick();
+        Assert.False(meter.Moving);
+        var (angle, wave) = (meter.MachineOf(Service.Codex).Angle, meter.MachineOf(Service.Codex).Wave);
+        meter.Frame(.1);
+        Assert.Equal(angle, meter.MachineOf(Service.Codex).Angle);
+        Assert.True(meter.MachineOf(Service.Codex).Wave > wave);
+        ages[Service.Codex] = 3;
+        now += 30;
+        meter.Tick();
+        Assert.True(meter.Moving);
+        Assert.Equal("WORKING  ", meter.TextOf(Service.Codex, "").Note);
+        meter.Pause(true);
+        Assert.False(meter.Moving || meter.Alive(Service.Codex) || meter.Alive(Service.Claude));
+        Assert.EndsWith("PAUSED", meter.Footer);
+        meter.Pause(false);
+        ages.Clear();
+        now += 400;
+        meter.Tick();
+        for (var i = 0; i < 100; i++) meter.Frame(.05);
+        Assert.False(meter.Moving);
+    }
+
+    [Theory]
+    [InlineData(50.0, 40.0, true)]
+    [InlineData(50.0, 0.0, true)]
+    [InlineData(0.0, 40.0, false)] // Nothing for the week: the boiler is shown empty too.
+    [InlineData(null, null, false)]
+    public void An_empty_machine_does_not_move_at_all(double? weekly, double? shorter, bool alive)
+    {
+        var meter = Create();
+        Answer(Service.Codex, weekly, shorter);
+        meter.Tick();
+        for (var i = 0; i < 30; i++) meter.Frame(.05); // The red light of a low quota fades first.
+        Assert.Equal(alive, meter.Alive(Service.Codex));
+    }
+
+    [Fact]
+    public void Work_that_has_just_started_is_asked_about_soon()
+    {
+        var meter = Create();
+        Answer(Service.Codex, 55, 40);
+        for (var i = 0; i < 40; i++, now += 60) meter.Tick();
+        var before = asked;
+        now += 30;
+        ages[Service.Codex] = 1;
+        meter.Tick();
+        now += 1;
+        meter.Tick();
+        Assert.Equal(before + 1, asked);
+    }
+}

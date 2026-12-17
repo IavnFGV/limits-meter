@@ -1,0 +1,369 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.App;
+
+/// <summary>
+/// Pictures of one card, drawn once for a color and a scale. Motion only turns, shifts and fades them.
+/// Units are those of the card, 290 x 188.
+/// </summary>
+internal sealed class CardArt
+{
+    public const double Width = 290, Height = 188, Ground = 172;
+    private const double Gland = Machine.WheelY;
+    private static readonly Brush Pin = Palette.Solid(46, 28, 14);
+    private static readonly Pen Outline = Line(Palette.Solid(0, 0, 0, 130), 1), BrassEdge = Line(Palette.Solid(20, 14, 8, 170), .7);
+    public static readonly Rect TankGlass = new(27.4, 30.4, 91.2, 101.2), BoilerGlass = new(24.4, 103.4, 97.2, 49.2);
+    private readonly Palette colors;
+    private readonly double scale;
+
+    /// <summary>The card with two holes where the water shows through.</summary>
+    public readonly ImageSource Card;
+    /// <summary>Spokes, counterweight and crank. Rim: what looks the same at every angle and keeps its light.</summary>
+    public readonly Sprite Wheel, Rim;
+    /// <summary>Piston, its rod and the crosshead; the origin is the piston.</summary>
+    public readonly Sprite Piston;
+    /// <summary>The origin is the crosshead pin, the other end is the crank pin.</summary>
+    public readonly Sprite Rod;
+    public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop;
+    public readonly Brush Glass, Foam;
+
+    /// <param name="Area">Where the picture lies around its origin.</param>
+    public sealed record Sprite(ImageSource Image, Rect Area);
+
+    public CardArt(Color accent, double scale)
+    {
+        colors = new Palette(accent);
+        this.scale = scale;
+        (Glass, Foam) = (Palette.Solid(colors.Glass), Palette.Solid(colors.Foam));
+        var all = new Rect(0, 0, Width, Height);
+        var tank = Punch(Image(all, Back), new EllipseGeometry(TankGlass));
+        var whole = Punch(Image(all, canvas =>
+        {
+            canvas.DrawImage(tank, Whole(tank));
+            Front(canvas);
+        }), new RectangleGeometry(BoilerGlass, 23.6, 23.6));
+        Card = Frozen(Image(all, canvas =>
+        {
+            canvas.DrawImage(whole, Whole(whole));
+            canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 52), 2.4), Shape("29,118 | CurveTo 47,106.5,31,110,38,106.5 | LineTo 70,106.5"));
+        }));
+        Wheel = Make(new Rect(-36, -36, 72, 72), Spokes);
+        Rim = Make(new Rect(-40, -40, 80, 80), Ring);
+        Piston = Make(new Rect(-4, -10, 48, 20), PistonAndRod);
+        Rod = Make(new Rect(-5, -6, 66, 12), ConnectingRod);
+        Puff = Glowing(10.5, 9.3, (Color.FromArgb(255, 236, 243, 245), 0), (Color.FromArgb(153, 236, 243, 245), .5), (Color.FromArgb(0, 236, 243, 245), 1));
+        Alarm = Glowing(46, 36, (Color.FromArgb(255, 235, 30, 42), 0), (Color.FromArgb(0, 235, 30, 42), 1));
+        Heat = Glowing(52, 21, (Color.FromArgb(255, 255, 128, 40), 0), (Color.FromArgb(0, 255, 90, 20), 1));
+        Bubble = Make(new Rect(-2.5, -2.5, 5, 5), canvas => canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Foam, 89)),
+            Line(Foam, .7), new Point(), 1.9, 1.9));
+        Flame = Tongue(Palette.Solid(244, 104, 32, 235));
+        Core = Tongue(Palette.Solid(255, 220, 120, 245));
+        Grate = Make(new Rect(49, Ground - 4, 48, 6), canvas =>
+            Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 140), .7), 50, Ground - 3, 46, 4, 1.5));
+        Ember = Make(new Rect(53, Ground - 4, 40, 4), canvas => canvas.DrawLine(Round(Palette.Solid(255, 140, 50), 1),
+            new Point(54, Ground - 2.4), new Point(92, Ground - 2.4)));
+        Steam = Make(new Rect(0, -8, 30, 16), canvas => canvas.DrawRectangle(Palette.Solid(226, 238, 240), null, new Rect(0, -8, 30, 16)));
+        Drop = Make(new Rect(-2, -2, 4, 4), canvas => canvas.DrawEllipse(Foam, null, new Point(), 1.1, 1.1));
+    }
+
+    /// <summary>
+    /// Two wave crests, each one wave longer than the vessel on both sides: shifted sideways they run without end.
+    /// </summary>
+    public (Sprite Behind, Sprite Before) Waves(Rect vessel, double value, double height)
+    {
+        var level = vessel.Top + vessel.Height * (1 - value / 100);
+        var length = WaveLength(vessel);
+        var area = new Rect(vessel.Left - length, vessel.Top - 4, vessel.Width + 2 * length, vessel.Height + 6);
+        return (Make(area, canvas => canvas.DrawGeometry(Palette.Solid(Palette.Alpha(colors.Foam, 200)), null, Crest(1))),
+            Make(area, canvas => canvas.DrawGeometry(Palette.Down((colors.Water, 0), (colors.Deep, 1)), null, Crest(0))));
+
+        Geometry Crest(double up)
+        {
+            var points = new List<Point> { new(area.Left, vessel.Bottom + 1) };
+            for (var x = area.Left; x <= area.Right + 1; x += 2)
+                points.Add(new Point(x, level - up + height * Math.Sin((x - vessel.Left) * 2 * Math.PI / length)));
+            points.Add(new Point(area.Right + 1, vessel.Bottom + 1));
+            return Polygon(points);
+        }
+    }
+
+    public static double WaveLength(Rect vessel) => 2 * Math.PI * vessel.Width / (8 * .95);
+
+    // ---------------------------------------------------------------- the still parts
+    private void Back(DrawingContext canvas)
+    {
+        Box(canvas, colors.Card, Line(Palette.Solid(colors.Edge), 1.2), 1, 1, 288, 186, 12);
+        canvas.DrawEllipse(Palette.Glow((Palette.Alpha(colors.Accent, 46), 0), (Palette.Alpha(colors.Accent, 0), 1)), null, new Point(92, 82), 90, 78);
+        canvas.DrawRectangle(colors.Floor, null, new Rect(3, Ground, 284, 13));
+        Shadow(canvas, 76, 76, 6);
+        Leg(canvas, 26, 40, 122, 10, 26);
+        Leg(canvas, 112, 126, 122, 122, 138);
+        // The barrel goes back; then its front ring and the dark lip of the glass.
+        canvas.DrawGeometry(colors.Iron, Line(Palette.Solid(0, 0, 0, 110), 1),
+            Shape("73,24 | LineTo 95,24 | CurveTo 147,81,124,24,147,49 | CurveTo 95,138,147,113,124,138 | LineTo 73,138 | ClosePath 1"));
+        var seam = Shape("86,25 | CurveTo 137,81,116,25,137,50 | CurveTo 86,137,137,112,116,137");
+        canvas.DrawGeometry(null, Round(Palette.Solid(Palette.Alpha(colors.Dark, 170)), 3.2), seam);
+        canvas.DrawGeometry(null, Round(Palette.Solid(Palette.Alpha(colors.High, 95)), 1), Moved(seam, -1, -.6));
+        canvas.DrawEllipse(colors.Steel, Line(Palette.Solid(0, 0, 0, 120), 1), new Point(73, 81), 52, 57);
+        canvas.DrawEllipse(Palette.Solid(colors.Dark), null, new Point(73, 81), 47, 52);
+        for (var i = 0; i < 18; i++)
+            canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 210)), null,
+                new Point(73 + 49.5 * Math.Cos(i * Math.PI / 9), 81 + 54.5 * Math.Sin(i * Math.PI / 9)), 1.05, 1.05);
+    }
+
+    private void Front(DrawingContext canvas)
+    {
+        canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 46), 3.2), Shape("33,65 | CurveTo 59,34,36,49,46,38"));
+        canvas.DrawLine(Round(Palette.Solid(255, 255, 255, 34), 2.6), new Point(30, 83), new Point(30.6, 75));
+        // Weekly supply: cloud, clock, tank.
+        Pipe(canvas, "212,26 | LineTo 154,26 | CurveTo 147,33,150,26,147,29 | LineTo 147,51.5 | LineTo 127,51.5", 7);
+        Flange(canvas, 127, 51.5, 4, 12);
+        Flange(canvas, 193, 26, 4, 12);
+        var cloud = Shape("215,38 | CurveTo 211,18,200,38,198,21 | CurveTo 231,11,214,9,224,7 | CurveTo 256,8,237,2,250,2 | " +
+                          "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1");
+        canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -1, 2));
+        canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -2, 0));
+        // Supply of the 5-hour boiler: tank, clock, boiler.
+        Pipe(canvas, "130,76.5 | LineTo 147,76.5 | LineTo 147,88 | CurveTo 142,93,147,91,145,93 | LineTo 108,93 | " +
+                     "CurveTo 103,98,105,93,103,95 | LineTo 103,100", 5);
+        Flange(canvas, 130, 76.5, 3.5, 9);
+        Clock(canvas, 147, 51.5, 128);
+        Clock(canvas, 147, 76.5, 92);
+        Leg(canvas, 32, 44, 148, 28, 41);
+        Leg(canvas, 102, 114, 148, 105, 118);
+        Shadow(canvas, 160, 36, 5);
+        Shadow(canvas, 245, 42, 6);
+        Pipe(canvas, "119,116 | LineTo 119,109 | CurveTo 124,104,119,106,121,104 | LineTo 142,104 | CurveTo 147,109,145,104,147,106 | LineTo 147,118", 5);
+        Box(canvas, Palette.Solid(0, 0, 0, 90), null, 20.5, 101.5, 108, 60, 29);
+        Box(canvas, colors.Steel, Outline, 19, 98, 108, 60, 29);
+        Box(canvas, Palette.Solid(colors.Dark), null, 23, 102, 100, 52, 25);
+        Flange(canvas, 103, 98.4, 16, 5);
+        // Base, wheel stand, crosshead guides, cylinder and its exhaust pipe.
+        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), 134, Ground - 5, 150, 5, 1.5);
+        Leg(canvas, 239, 244, 126, 215, 230);
+        Leg(canvas, 246, 251, 126, 260, 275);
+        Leg(canvas, 141, 149, 134, 136, 147);
+        Leg(canvas, 157, 165, 134, 159, 170);
+        Leg(canvas, 194, 198, 130, 192, 200);
+        Pipe(canvas, "152,138 | LineTo 152,147 | CurveTo 157,152,152,150,154,152 | LineTo 176,152", 5);
+        Flange(canvas, 177, 152, 3, 9);
+        Box(canvas, colors.Steel, Outline, 134, Gland - 13, 36, 26, 4);
+        Box(canvas, Glass, null, 137, Gland - 8.5, 30, 17, 2);
+        foreach (var x in new[] { 136.5, 167.5 })
+            foreach (var y in new[] { -10.7, 10.7 })
+                canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 220)), null, new Point(x, Gland + y), .9, .9);
+        Flange(canvas, 147, Gland - 13, 9, 3);
+        Flange(canvas, 152, Gland + 13, 9, 3);
+        Flange(canvas, 171.5, Gland, 4, 11);
+        foreach (var y in new[] { -7.8, 5.3 }) Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 150), .6), 172, Gland + y, 35, 2.5, .8);
+        canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.CardLow, 120)), null, new Point(Machine.WheelX, Machine.WheelY), 33, 33);
+    }
+
+    private void Clock(DrawingContext canvas, double x, double y, double width)
+    {
+        // The same steel frame, dark lip and glass as on the boiler.
+        Box(canvas, colors.Steel, Outline, x, y - 12, width, 24, 12);
+        Box(canvas, Palette.Solid(colors.Dark), null, x + 3, y - 9, width - 6, 18, 9);
+        Box(canvas, Glass, null, x + 4, y - 8, width - 8, 16, 8);
+        canvas.DrawEllipse(Palette.Brass, BrassEdge, new Point(x, y), 10, 10);
+        canvas.DrawEllipse(Palette.Solid(250, 243, 224), null, new Point(x, y), 7.4, 7.4);
+        canvas.DrawLine(Round(Palette.Solid(45, 36, 28), 1.4), new Point(x, y), new Point(x, y - 5));
+        canvas.DrawLine(Round(Palette.Solid(176, 62, 40), 1.4), new Point(x, y), new Point(x + 3.6, y + 1.8));
+    }
+
+    private void Leg(DrawingContext canvas, double left, double right, double top, double footLeft, double footRight) =>
+        canvas.DrawGeometry(colors.Iron, Line(Palette.Solid(0, 0, 0, 90), .8),
+            Polygon([new(left, top), new(right, top), new(footRight, Ground), new(footLeft, Ground)]));
+
+    private static void Pipe(DrawingContext canvas, string path, double width)
+    {
+        var line = Shape(path);
+        canvas.DrawGeometry(null, Round(Palette.Solid(10, 12, 14, 170), width + 2), line);
+        canvas.DrawGeometry(null, Round(Palette.BrassDark, width), line);
+        canvas.DrawGeometry(null, Round(Palette.BrassPlain, width * .66), line);
+        canvas.DrawGeometry(null, Round(Palette.BrassLight, width * .22), Moved(line, -.6, -.8));
+    }
+
+    private static void Flange(DrawingContext canvas, double x, double y, double width, double height) =>
+        Box(canvas, Palette.Brass, BrassEdge, x - width / 2, y - height / 2, width, height, 1.4);
+
+    private static void Shadow(DrawingContext canvas, double x, double radius, double height) => canvas.DrawEllipse(
+        Palette.Glow((Color.FromArgb(150, 0, 0, 0), 0), (Color.FromArgb(0, 0, 0, 0), 1)), null, new Point(x, Ground), radius, height);
+
+    // ---------------------------------------------------------------- the moving parts
+    private void Spokes(DrawingContext canvas)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            var end = new Point(32 * Math.Cos(i * Math.PI / 3), 32 * Math.Sin(i * Math.PI / 3));
+            var start = new Point(-end.X, -end.Y);
+            canvas.DrawLine(Round(Palette.Solid(colors.Dark), 3.4), start, end);
+            canvas.DrawLine(Round(Palette.Solid(colors.Mid), 2), start, end);
+        }
+        var weight = new List<Point>();
+        for (var i = 0; i <= 12; i++)
+        {
+            var outer = i <= 6;
+            var angle = Math.PI + (outer ? i - 3 : 9.5 - i) * .17;
+            var radius = outer ? 31.5 : 22;
+            weight.Add(new Point(radius * Math.Cos(angle), radius * Math.Sin(angle)));
+        }
+        // Shines along the rim: light from above would turn together with the wheel.
+        var shine = new RadialGradientBrush { MappingMode = BrushMappingMode.Absolute, Center = new Point(), GradientOrigin = new Point(), RadiusX = 32, RadiusY = 32 };
+        shine.GradientStops.Add(new GradientStop(Palette.BrassMid, .72));
+        shine.GradientStops.Add(new GradientStop(Palette.BrassHigh, 1));
+        shine.Freeze();
+        canvas.DrawGeometry(shine, Line(Palette.Solid(20, 14, 8, 170), .8), Polygon(weight));
+        canvas.DrawLine(Round(Palette.Solid(colors.Dark), 8), new Point(), new Point(Machine.Crank, 0));
+        canvas.DrawLine(Round(Palette.Solid(colors.Mid), 5.6), new Point(), new Point(Machine.Crank, 0));
+    }
+
+    private void Ring(DrawingContext canvas)
+    {
+        canvas.DrawEllipse(null, Line(Palette.Solid(8, 11, 14, 200), 7.4), new Point(), 34.8, 34.8);
+        canvas.DrawEllipse(null, Line(colors.Steel, 5.8), new Point(), 34.8, 34.8);
+        canvas.DrawEllipse(null, Line(Palette.Solid(Palette.Alpha(Palette.BrassMid, 220)), 1), new Point(), 32, 32);
+        canvas.DrawEllipse(Palette.Brass, Line(Palette.Solid(20, 14, 8, 190), .8), new Point(), 6.5, 6.5);
+        canvas.DrawEllipse(Palette.Solid(colors.Dark), null, new Point(), 2.2, 2.2);
+    }
+
+    private void PistonAndRod(DrawingContext canvas)
+    {
+        canvas.DrawLine(Round(Palette.Solid(colors.Dark), 4.4), new Point(), new Point(Machine.PistonRod, 0));
+        canvas.DrawLine(Round(Palette.Solid(colors.High), 2.6), new Point(0, -.4), new Point(Machine.PistonRod, -.4));
+        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 170), .7), -2.5, -8, 5, 16, 1);
+        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 170), .8), Machine.PistonRod - 4, -5.1, 8, 10.2, 1.5);
+    }
+
+    private static void ConnectingRod(DrawingContext canvas)
+    {
+        var (start, end) = (new Point(), new Point(Machine.Rod, 0));
+        canvas.DrawLine(Round(Pin, 6), start, end);
+        canvas.DrawLine(Round(Palette.BrassPlain, 4.2), start, end);
+        canvas.DrawLine(Round(Palette.BrassLight, 1.2), new Point(0, -.8), new Point(Machine.Rod, -.8));
+        canvas.DrawEllipse(Palette.Brass, Line(Pin, .7), start, 3, 3);
+        canvas.DrawEllipse(Palette.Brass, Line(Pin, .7), end, 3.6, 3.6);
+        canvas.DrawEllipse(Pin, null, end, 1.3, 1.3);
+    }
+
+    /// <summary>A tongue of fire 5 wide to each side and 18 high, standing on the origin.</summary>
+    private Sprite Tongue(Brush brush) => Make(new Rect(-6, -19, 12, 20), canvas => canvas.DrawGeometry(brush, null,
+        Shape("-5,0 | CurveTo 0,-18,-5.75,-9,-0.5,-10.8 | CurveTo 5,0,1.25,-9.9,5.75,-8.1 | ClosePath 1")));
+
+    private Sprite Glowing(double width, double height, params (Color, double)[] stops) =>
+        Make(new Rect(-width, -height, 2 * width, 2 * height), canvas => canvas.DrawEllipse(Palette.Glow(stops), null, new Point(), width, height));
+
+    // ---------------------------------------------------------------- tools
+    private Sprite Make(Rect area, Action<DrawingContext> draw)
+    {
+        var image = Frozen(Image(area, draw));
+        return new Sprite(image, new Rect(area.Left, area.Top, image.PixelWidth / scale, image.PixelHeight / scale));
+    }
+
+    private Rect Whole(BitmapSource picture) => new(0, 0, picture.PixelWidth / scale, picture.PixelHeight / scale);
+
+    private BitmapSource Image(Rect area, Action<DrawingContext> draw)
+    {
+        var visual = new DrawingVisual();
+        using (var canvas = visual.RenderOpen())
+        {
+            canvas.PushTransform(new MatrixTransform(scale, 0, 0, scale, -area.Left * scale, -area.Top * scale));
+            draw(canvas);
+        }
+        var target = new RenderTargetBitmap((int)Math.Ceiling(area.Width * scale - 1e-6), (int)Math.Ceiling(area.Height * scale - 1e-6), 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        return target;
+    }
+
+    /// <summary>A plain copy of the pixels: the drawing surface itself is not needed any more.</summary>
+    private static BitmapSource Frozen(BitmapSource picture)
+    {
+        var stride = picture.PixelWidth * 4;
+        var pixels = new byte[stride * picture.PixelHeight];
+        picture.CopyPixels(pixels, stride, 0);
+        var copy = BitmapSource.Create(picture.PixelWidth, picture.PixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+        copy.Freeze();
+        return copy;
+    }
+
+    /// <summary>Makes the inside of the shape transparent, with a smooth edge.</summary>
+    private BitmapSource Punch(BitmapSource picture, Geometry hole)
+    {
+        var mask = Image(new Rect(0, 0, Width, Height), canvas => canvas.DrawGeometry(Brushes.White, null, hole));
+        var stride = picture.PixelWidth * 4;
+        byte[] pixels = new byte[stride * picture.PixelHeight], holes = new byte[pixels.Length];
+        picture.CopyPixels(pixels, stride, 0);
+        mask.CopyPixels(holes, stride, 0);
+        for (var i = 0; i < pixels.Length; i++) pixels[i] = (byte)(pixels[i] * (255 - holes[i | 3]) / 255);
+        var result = BitmapSource.Create(picture.PixelWidth, picture.PixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+        result.Freeze();
+        return result;
+    }
+
+    private static void Box(DrawingContext canvas, Brush brush, Pen? pen, double x, double y, double width, double height, double radius) =>
+        canvas.DrawRoundedRectangle(brush, pen, new Rect(x, y, width, height), radius, radius);
+
+    private static Pen Line(Brush brush, double width)
+    {
+        var pen = new Pen(brush, width);
+        pen.Freeze();
+        return pen;
+    }
+
+    private static Pen Round(Brush brush, double width)
+    {
+        var pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        return pen;
+    }
+
+    private static Geometry Moved(Geometry shape, double x, double y)
+    {
+        var copy = shape.Clone();
+        copy.Transform = new TranslateTransform(x, y);
+        copy.Freeze();
+        return copy;
+    }
+
+    private static Geometry Polygon(IReadOnlyList<Point> points)
+    {
+        var shape = new StreamGeometry();
+        using (var draw = shape.Open())
+        {
+            draw.BeginFigure(points[0], true, true);
+            draw.PolyLineTo([.. points.Skip(1)], true, true);
+        }
+        shape.Freeze();
+        return shape;
+    }
+
+    /// <summary>"x,y | LineTo x,y | CurveTo x,y,control,control | ClosePath 1": the end comes first, then the control points.</summary>
+    private static Geometry Shape(string text)
+    {
+        var parts = text.Split(" | ");
+        var shape = new StreamGeometry();
+        using (var draw = shape.Open())
+        {
+            var closed = parts[^1].StartsWith("ClosePath");
+            draw.BeginFigure(Points(parts[0])[0], closed, closed);
+            foreach (var part in parts.Skip(1).Where(part => !part.StartsWith("ClosePath")))
+            {
+                var points = Points(part[(part.IndexOf(' ') + 1)..]);
+                if (points.Length == 1) draw.LineTo(points[0], true, true);
+                else draw.BezierTo(points[1], points[2], points[0], true, true);
+            }
+        }
+        shape.Freeze();
+        return shape;
+
+        static Point[] Points(string list)
+        {
+            var numbers = list.Split(',').Select(number => double.Parse(number, CultureInfo.InvariantCulture)).ToArray();
+            return [.. Enumerable.Range(0, numbers.Length / 2).Select(i => new Point(numbers[2 * i], numbers[2 * i + 1]))];
+        }
+    }
+}

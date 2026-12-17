@@ -1,0 +1,97 @@
+using System.Text.Json;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.Tests;
+
+public sealed class UsageTests : IDisposable
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 19, 0, 0, DateTimeKind.Local);
+    private static readonly string[] Names = ["PATH", "USERPROFILE", "APPDATA", "FAKE_MODE", "FAKE_CALLS"];
+    private readonly string work = Directory.CreateTempSubdirectory("limits meter ").FullName;
+    private readonly string?[] before = [.. Names.Select(Environment.GetEnvironmentVariable)];
+
+    public void Dispose()
+    {
+        for (var i = 0; i < Names.Length; i++) Environment.SetEnvironmentVariable(Names[i], before[i]);
+        Directory.Delete(work, recursive: true);
+    }
+
+    private static long Seconds(string text) => new DateTimeOffset(DateTime.Parse(text)).ToUnixTimeSeconds();
+
+    [Theory]
+    [InlineData("Dec 17, 9:50pm", "2026-12-17T21:50:00")]
+    [InlineData("Dec 22, 9pm", "2026-12-22T21:00:00")]
+    [InlineData("Jan 2 at 9am", "2027-01-02T09:00:00")]
+    [InlineData("1:30am", "2026-12-18T01:30:00")]
+    public void Reads_reset_times(string text, string expected) => Assert.Equal(Seconds(expected), Usage.ResetTime(text, Now));
+
+    [Fact]
+    public void Reads_the_answer_of_claude()
+    {
+        var row = Usage.FromClaude("Plan\n\nCurrent session: 18% used · 2h of 5h · resets Dec 17, 9:50pm (Europe/Kyiv)\n" +
+            "Current week (all models): 50.5% used · resets Dec 22, 9pm (Europe/Kyiv)\nCurrent week (Opus): 99% used", Now);
+        Assert.Equal(new Reading(49.5, Seconds("2026-12-22T21:00:00"), 82, Seconds("2026-12-17T21:50:00"), row.Observed, ReadingState.Ok), row);
+        Assert.Equal(ReadingState.Error, Usage.FromClaude("Nothing about limits", Now).State);
+        Assert.Null(Usage.ResetTime("soon", Now));
+    }
+
+    [Fact]
+    public void Codex_windows_are_told_by_their_length()
+    {
+        var row = Usage.FromCodex(JsonDocument.Parse("""{"primary":{"usedPercent":45,"windowDurationMins":10080,"resetsAt":1798059660},"secondary":null}""").RootElement);
+        Assert.Equal((55, 1798059660, null, ReadingState.Ok), (row.Weekly, row.WeeklyReset, row.Short, row.State));
+    }
+
+    [Fact]
+    public async Task Asks_both_programs_and_stops_one_that_spends()
+    {
+        var bin = Directory.CreateDirectory(Path.Combine(work, "bin")).FullName;
+        foreach (var name in new[] { "codex", "claude" }) // Scripts, as npm makes them.
+            File.WriteAllText(Path.Combine(bin, name + ".cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
+        var calls = Path.Combine(work, "calls.txt");
+        Environment.SetEnvironmentVariable("FAKE_CALLS", calls);
+        Environment.SetEnvironmentVariable("USERPROFILE", work);
+        Environment.SetEnvironmentVariable("APPDATA", work);
+        Environment.SetEnvironmentVariable("PATH", bin);
+        var usage = new Usage(Path.Combine(work, "data"));
+
+        var rows = await Read("good");
+        Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok), Fields(rows[Service.Codex]));
+        Assert.Equal((80, null, 90, null, ReadingState.Ok), Fields(rows[Service.Claude]));
+        // Every flag that keeps the question free has arrived.
+        Assert.Equal(Usage.ClaudeArguments.Replace("\"\"", ""), File.ReadAllLines(calls)[0]);
+
+        rows = await Read("login");
+        Assert.All(rows.Values, row => Assert.Equal(ReadingState.SignIn, row.State));
+
+        Assert.Equal(ReadingState.Old, (await Read("spends"))[Service.Claude].State);
+        var asked = File.ReadAllLines(calls).Length;
+        Assert.Equal(ReadingState.Old, (await Read("spends"))[Service.Claude].State);
+        Assert.Equal(asked, File.ReadAllLines(calls).Length); // Not asked again, so nothing more is spent.
+
+        Environment.SetEnvironmentVariable("PATH", Path.Combine(work, "nothing here"));
+        Assert.All((await Read("good")).Values, row => Assert.Equal(ReadingState.Missing, row.State));
+
+        async Task<Dictionary<Service, Reading>> Read(string mode)
+        {
+            Environment.SetEnvironmentVariable("FAKE_MODE", mode);
+            return await usage.ReadAll();
+        }
+        static (double?, long?, double?, long?, ReadingState) Fields(Reading row) => (row.Weekly, row.WeeklyReset, row.Short, row.ShortReset, row.State);
+    }
+
+    [Fact]
+    public void Activity_is_the_newest_session_file()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(work, "a", "b")).FullName;
+        Assert.Null(Activity.Age(work, DateTime.UtcNow));
+        var time = DateTime.UtcNow;
+        foreach (var (name, age) in new[] { ("1.jsonl", 500), ("2.jsonl", 40), ("3.txt", 1) })
+        {
+            File.WriteAllText(Path.Combine(folder, name), "");
+            File.SetLastWriteTimeUtc(Path.Combine(folder, name), time.AddSeconds(-age));
+        }
+        Assert.Equal(40, Activity.Age(work, time));
+        Assert.Null(Activity.Age(Path.Combine(work, "none"), time));
+    }
+}

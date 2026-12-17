@@ -1,0 +1,265 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.App;
+
+/// <summary>One card on the screen: ready pictures in layers. A frame only changes their transforms and opacity.</summary>
+internal sealed class CardView : ContainerVisual
+{
+    private static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+    private static readonly Brush Cream = Palette.Solid(255, 248, 232), Plain = Palette.Solid(255, 244, 219), Red = Palette.Solid(255, 111, 113),
+        Idle = Palette.Solid(171, 185, 183), Warning = Palette.Solid(255, 140, 130), Calm = Palette.Solid(205, 196, 172), Halo = Palette.Solid(6, 14, 20, 120);
+    private readonly double dpi;
+    private readonly Water tank, boiler;
+    private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, piston, rod, wheel;
+    private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
+    private readonly DrawingVisual stream = new(), words = new();
+    private readonly MatrixTransform pouring = new();
+    private CardText? text;
+
+    public CardView(CardArt art, double dpi)
+    {
+        this.dpi = dpi;
+        // Everything under the card shows only through its two holes.
+        var below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(CardArt.BoilerGlass.Left, 30, 97.2, 123)) };
+        Children.Add(below);
+        tank = new Water(art, CardArt.TankGlass, below);
+        risers = Many(6, below, art.Bubble);
+        weeklyAlarm = Add(below, art.Alarm);
+        boiler = new Water(art, CardArt.BoilerGlass, below);
+        bubbles = Many(7, below, art.Bubble);
+        using (var canvas = stream.RenderOpen()) canvas.DrawRectangle(art.Foam, null, new Rect(-1.7, 0, 3.4, 1));
+        (stream.Opacity, stream.Transform) = (0, pouring);
+        below.Children.Add(stream);
+        drops = Many(5, below, art.Drop);
+        shortAlarm = Add(below, art.Alarm);
+
+        var card = new DrawingVisual();
+        using (var canvas = card.RenderOpen()) canvas.DrawImage(art.Card, new Rect(0, 0, CardArt.Width, CardArt.Height));
+        Children.Add(card);
+        warmth = Add(this, art.Heat);
+        flames = new Part[5];
+        cores = new Part[5];
+        for (var i = 0; i < 5; i++) (flames[i], cores[i]) = (Add(this, art.Flame), Add(this, art.Core));
+        Add(this, art.Grate).Show(1);
+        ember = Add(this, art.Ember);
+        puffs = Many(6, this, art.Puff);
+        steam = Add(this, art.Steam);
+        wheel = Add(this, art.Wheel);
+        var rim = Add(this, art.Rim);
+        rim.Place(1, 0, 0, 1, Machine.WheelX, Machine.WheelY);
+        piston = Add(this, art.Piston);
+        rod = Add(this, art.Rod);
+        foreach (var part in new[] { wheel, rim, piston, rod }) part.Show(1);
+        Children.Add(words);
+    }
+
+    private static Part Add(ContainerVisual parent, CardArt.Sprite sprite)
+    {
+        var part = new Part(sprite);
+        parent.Children.Add(part);
+        return part;
+    }
+
+    private static Part[] Many(int count, ContainerVisual parent, CardArt.Sprite sprite) =>
+        [.. Enumerable.Range(0, count).Select(_ => Add(parent, sprite))];
+
+    /// <summary>The wheel and everything fixed to it.</summary>
+    public void Turn(Machine machine)
+    {
+        var (x, y, slide, head) = Machine.Linkage(machine.Angle);
+        var (cos, sin) = (Math.Cos(machine.Angle), Math.Sin(machine.Angle));
+        wheel.Place(cos, sin, -sin, cos, Machine.WheelX, Machine.WheelY);
+        piston.Place(1, 0, 0, 1, head, Machine.WheelY);
+        var (along, across) = ((x - slide) / Machine.Rod, (y - Machine.WheelY) / Machine.Rod);
+        rod.Place(along, across, -across, along, slide, Machine.WheelY);
+        steam.Place(Math.Max(.1, head - 140) / 30, 0, 0, 1, 137.5, Machine.WheelY);
+    }
+
+    /// <summary>Water, fire and steam. They may be drawn less often than the wheel.</summary>
+    public void Flow(Machine machine, Reading row, bool blocked, double ratio)
+    {
+        var lit = row.Short != null && !blocked;
+        var level = blocked ? 0 : machine.Shown(row.Short);
+        var heat = lit ? Math.Pow(Math.Clamp(machine.Rpm / 48, 0, 1), .8) : 0;
+        var pressure = Math.Clamp(machine.Rpm / 12, 0, 1);
+        var wave = machine.Wave;
+        var supply = LimitModel.Tank(row.Weekly, level, ratio);
+        var calm = 1 - pressure; // At rest the water still bubbles a little.
+        Boil(risers, tank.Draw(supply, .9, wave * .55), 104, 34, 11, supply > 0 ? .3 + .15 * pressure : 0, wave * .8);
+        // The height of the waves changes in steps, so that their pictures are not made again in every frame.
+        var surface = boiler.Draw(level, Math.Round((.7 + 1.3 * heat) * 5) / 5, wave);
+        Boil(bubbles, surface, 151, 32, 10.5, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
+        Pour(machine, surface);
+        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 72, 44, 36);
+        Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 126, 46, 24);
+        warmth.Place((30 + 22 * heat) / 52, 0, 0, (13 + 8 * heat) / 21, 73, 163);
+        warmth.Show(lit ? (80 + 110 * heat) / 255 : 0);
+        ember.Show(lit ? (90 + 150 * heat) / 255 : 0);
+        for (var i = -2; i <= 2; i++)
+        {
+            var flick = Math.Sin(wave * (2.1 + i * .23) + i * 2.4);
+            var tall = (1 - Math.Abs(i) * .17) * (5 + 11 * heat + flick * (.6 + 2.2 * heat));
+            var lean = Math.Sin(wave * 1.3 + i) * (.5 + 1.8 * heat);
+            Burn(flames[i + 2], i, 2.6 + 2.1 * heat, tall, lean);
+            Burn(cores[i + 2], i, 1.4 + 1.1 * heat, tall * .58, lean * .5);
+        }
+        for (var i = 0; i < puffs.Length; i++)
+        {
+            var age = (machine.Steam + i / 6.0) % 1;
+            puffs[i].Place((3 + 7.5 * age) / 10.5, 0, 0, (2.8 + 6.5 * age) / 9.3,
+                181 + 27 * age, 152 - 9 * age * age + Math.Sin(i * 2.2 + age * 3) * 2 * age);
+            puffs[i].Show(pressure * .843 * Math.Pow(1 - age, 1.3) * Math.Clamp(age * 9, 0, 1));
+        }
+        steam.Show((30 + 75 * pressure) / 255);
+
+        void Burn(Part part, int i, double width, double tall, double lean)
+        {
+            part.Place(width / 5, 0, -lean / 18, tall / 18, 73 + i * (5 + 3.4 * heat), CardArt.Ground - 2);
+            part.Show(lit ? 1 : 0);
+        }
+    }
+
+    private static void Boil(Part[] bubbles, double surface, double bottom, double left, double step, double strength, double wave)
+    {
+        if (surface > bottom - 8) strength = 0; // Too shallow to see anything.
+        for (var i = 1; i <= bubbles.Length; i++)
+        {
+            var age = (wave * .16 * (1 + i % 3 * .35) + i * .37) % 1;
+            var size = (.8 + age * 1.1) / 1.9;
+            bubbles[i - 1].Place(size, 0, 0, size, left + i * step + Math.Sin(wave + i) * 1.5, bottom - (bottom - surface) * age);
+            bubbles[i - 1].Show(strength * Math.Sin(age * Math.PI));
+        }
+    }
+
+    private void Pour(Machine machine, double surface)
+    {
+        var part = machine.Refill;
+        var (head, tail) = (Math.Clamp((part - .12) / .12, 0, 1), Math.Clamp((part - .64) / .16, 0, 1));
+        var flows = machine.Refilling && head > tail;
+        var length = Math.Max(1, surface - 102);
+        if (flows) pouring.Matrix = new Matrix(1, 0, 0, length * (head - tail), 103, 102 + length * tail);
+        stream.Opacity = flows ? 1 : 0;
+        var splash = machine.Refilling && part is > .24 and < .77;
+        for (var i = -2; i <= 2; i++)
+        {
+            drops[i + 2].Show(splash ? .86 : 0);
+            if (splash) drops[i + 2].Place(1, 0, 0, 1, 103 + i * 3.4, surface - Math.Abs(Math.Sin(machine.Phase * 21 + i * 1.7)) * 6);
+        }
+    }
+
+    private static void Light(Part part, double? value, double flash, double x, double y, double width, double height)
+    {
+        part.Place(width / 46, 0, 0, height / 36, x, y);
+        part.Show(value <= 10 ? (95 + 120 * flash) / 255 : 0);
+    }
+
+    public void Write(CardText value)
+    {
+        if (value == text) return;
+        text = value;
+        using var canvas = words.RenderOpen();
+        Text(value.Title, 13, 243, 22, Plain, width: 76);
+        Text(value.Weekly, 25, 73, 64, value.WeeklyLow ? Red : Cream);
+        Text("WEEKLY", 11, 73, 87, Plain);
+        Text(value.Short, 22, 73, 121, value.ShortIdle ? Idle : value.ShortLow ? Red : Cream);
+        Text("5H", 11, 73, 142, Plain);
+        Text(value.WeeklyReset, 14, 214, 51, Plain);
+        Text(value.ShortReset, 14, 196, 76, Plain);
+        Text(value.Note, 10, 12, 170, value.Warning ? Warning : Calm, left: true);
+
+        void Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false)
+        {
+            if (line == "") return;
+            var main = Format(brush);
+            var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / 2, y - main.Height / 2 - 1);
+            var edge = Format(Halo);
+            foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) }) canvas.DrawText(edge, new Point(place.X + dx, place.Y + dy));
+            canvas.DrawText(main, place);
+
+            FormattedText Format(Brush color)
+            {
+                var result = new FormattedText(line, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, points * 96 / 72, color, dpi);
+                if (width > 0) (result.MaxTextWidth, result.MaxLineCount, result.Trimming) = (width, 1, TextTrimming.CharacterEllipsis);
+                return result;
+            }
+        }
+    }
+
+    private sealed class Part : DrawingVisual
+    {
+        private readonly MatrixTransform place = new();
+        private double shown;
+        private Matrix placed;
+
+        public Part(CardArt.Sprite sprite)
+        {
+            using (var canvas = RenderOpen()) canvas.DrawImage(sprite.Image, sprite.Area);
+            (Transform, Opacity) = (place, 0);
+        }
+
+        public void Place(double m11, double m12, double m21, double m22, double x, double y)
+        {
+            var next = new Matrix(m11, m12, m21, m22, x, y);
+            if (next == placed) return;
+            placed = next;
+            if (shown > 0) place.Matrix = placed;
+        }
+
+        /// <summary>What cannot be seen is not moved either.</summary>
+        public void Show(double opacity)
+        {
+            if (opacity < .004) opacity = 0;
+            if (opacity == shown) return;
+            if (shown == 0) place.Matrix = placed;
+            Opacity = shown = opacity;
+        }
+    }
+
+    /// <summary>Glass and two lines of waves. Their pictures are made again only when the level changes.</summary>
+    private sealed class Water
+    {
+        private readonly CardArt art;
+        private readonly Rect vessel;
+        private readonly DrawingVisual behind = new(), before = new();
+        private (double Level, double Height)? made;
+
+        public Water(CardArt art, Rect vessel, ContainerVisual parent)
+        {
+            (this.art, this.vessel) = (art, vessel);
+            var glass = new DrawingVisual();
+            using (var canvas = glass.RenderOpen()) canvas.DrawRectangle(art.Glass, null, vessel);
+            foreach (var visual in new[] { glass, behind, before }) parent.Children.Add(visual);
+        }
+
+        /// <returns>Height of the surface on the card.</returns>
+        public double Draw(double? value, double height, double wave)
+        {
+            var level = value ?? 0;
+            if (made != (level, height))
+            {
+                made = (level, height);
+                var (back, front) = level > 0 ? art.Waves(vessel, level, height) : default;
+                Fill(behind, back);
+                Fill(before, front);
+            }
+            if (level <= 0) return vessel.Bottom;
+            behind.Offset = new Vector(Shift(-wave + 2), 0);
+            before.Offset = new Vector(Shift(1.25 * wave + 4), 0);
+            return vessel.Top + vessel.Height * (1 - level / 100);
+
+            double Shift(double phase)
+            {
+                var part = phase / (2 * Math.PI);
+                return -(part - Math.Floor(part)) * CardArt.WaveLength(vessel);
+            }
+            static void Fill(DrawingVisual visual, CardArt.Sprite? sprite)
+            {
+                using var canvas = visual.RenderOpen();
+                if (sprite != null) canvas.DrawImage(sprite.Image, sprite.Area);
+            }
+        }
+    }
+}

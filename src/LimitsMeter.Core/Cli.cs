@@ -1,0 +1,96 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace LimitsMeter.Core;
+
+/// <summary>Finds the programs of the services and talks to them without a window.</summary>
+public sealed class Cli(string dataFolder)
+{
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    public static string? Find(Service service)
+    {
+        var name = service.ToString().ToLowerInvariant();
+        var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var folder in folders.Where(Path.IsPathFullyQualified))
+            foreach (var extension in new[] { ".exe", ".cmd", ".bat" })
+                if (File.Exists(Path.Combine(folder, name + extension))) return Path.Combine(folder, name + extension);
+        // A program installed a minute ago may not be in our PATH yet.
+        string[] usual =
+        [
+            Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? "", ".local", "bin", name + ".exe"),
+            Path.Combine(Environment.GetEnvironmentVariable("APPDATA") ?? "", "npm", name + ".cmd"),
+        ];
+        return usual.FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>Opens the sign-in of the program itself in a console window and waits until it is closed.</summary>
+    public static async Task SignIn(Service service)
+    {
+        if (Find(service) is not { } path) return;
+        var command = service == Service.Claude ? "auth login" : "login";
+        using var process = Process.Start(new ProcessStartInfo(SystemFile("cmd.exe"), $"/d /s /c \"\"{path}\" {command}\"")
+            { UseShellExecute = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+        if (process != null) await process.WaitForExitAsync();
+    }
+
+    public Conversation Start(string path, string arguments)
+    {
+        var script = Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat";
+        Directory.CreateDirectory(dataFolder);
+        var start = new ProcessStartInfo(script ? SystemFile("cmd.exe") : path, script ? $"/d /s /c \"\"{path}\" {arguments}\"" : arguments)
+        {
+            WorkingDirectory = dataFolder, // No project of the user, so no project settings either.
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = Utf8, StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8, // No byte order mark: it breaks JSON.
+        };
+        return new Conversation(Process.Start(start) ?? throw new InvalidOperationException("The program did not start"));
+    }
+
+    /// <summary>Runs to the end and returns everything printed.</summary>
+    public async Task<string> Run(string path, string arguments, CancellationToken stop)
+    {
+        await using var talk = Start(path, arguments);
+        talk.Process.StandardInput.Close();
+        return await talk.Process.StandardOutput.ReadToEndAsync(stop);
+    }
+
+    private static string SystemFile(string name) => Path.Combine(Environment.SystemDirectory, name);
+
+    /// <summary>A running program; leaving it ends only the process tree started here.</summary>
+    public sealed class Conversation : IAsyncDisposable
+    {
+        public Process Process { get; }
+
+        internal Conversation(Process process)
+        {
+            Process = process;
+            process.ErrorDataReceived += (_, _) => { }; // Read and dropped, or a full pipe would stop the program.
+            process.BeginErrorReadLine();
+        }
+
+        public async Task Say(string line)
+        {
+            await Process.StandardInput.WriteAsync(line + "\n");
+            await Process.StandardInput.FlushAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try { Process.StandardInput.Close(); }
+            catch (IOException) { } // It has already gone.
+            try
+            {
+                using var limit = new CancellationTokenSource(2000);
+                await Process.WaitForExitAsync(limit.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { Process.Kill(entireProcessTree: true); }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+            }
+            Process.Dispose();
+        }
+    }
+}

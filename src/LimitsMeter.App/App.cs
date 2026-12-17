@@ -1,0 +1,187 @@
+using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Threading;
+using AppSupport;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.App;
+
+/// <summary>Starts the widget and holds everything together.</summary>
+internal sealed partial class App : Application
+{
+    private const string InstallId = "{B4C5A0D7-52A4-4B7E-8B5D-1B7D0F1C6E92}";
+    private readonly string folder, settingsFile;
+    private readonly Journal journal;
+    private readonly Feedback feedback;
+    private readonly Updates updates;
+    private readonly Meter meter;
+    private readonly MeterWindow window;
+    private readonly TrayIcon tray;
+    private readonly ReadingState[] states = [ReadingState.Ok, ReadingState.Ok];
+    private readonly Queue<DateTime> faults = [];
+    private Settings settings;
+    private SettingsWindow? settingsWindow;
+
+    [STAThread]
+    private static int Main(string[] arguments)
+    {
+        // For the installer: what it can tell about codex and claude, and the sign-in.
+        if (arguments is ["--check", var file]) return Check(file);
+        if (arguments is ["--login", var name] && Enum.TryParse<Service>(name, ignoreCase: true, out var service))
+        {
+            Cli.SignIn(service).GetAwaiter().GetResult();
+            return 0;
+        }
+        // --demo 3 starts with the third sample.
+        var demo = arguments.Contains("--demo");
+        var sample = demo && int.TryParse(arguments.ElementAtOrDefault(Array.IndexOf(arguments, "--demo") + 1), out var number) ? number : 1;
+        var only = demo ? @"Local\LimitsMeter.Demo" : @"Local\LimitsMeter";
+        using var show = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Show", out var first);
+        if (!first)
+        {
+            show.Set(); // The one that already runs comes forward.
+            return 0;
+        }
+        // The installer asks exactly this process to leave, also when the widget is hidden.
+        using var leave = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\LimitsMeter.Exit.{Environment.ProcessId}");
+        var app = new App(demo ? sample : 0, arguments.Contains("--updated"));
+        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(app.ShowWidget), null, -1, executeOnlyOnce: false);
+        ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, executeOnlyOnce: true);
+        return app.Run();
+    }
+
+    private static string DataFolder(bool demo)
+    {
+        var usual = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Path.GetTempPath(), "LimitsMeter");
+        return demo ? Path.Combine(usual, "demo") : usual;
+    }
+
+    private static int Check(string file)
+    {
+        var answers = new Usage(DataFolder(demo: false)).ReadAll().GetAwaiter().GetResult();
+        File.WriteAllLines(file, answers.Select(item => $"{item.Key}={item.Value.State}"));
+        return 0;
+    }
+
+    /// <param name="sample">Number of the first demo sample, 0 for real data.</param>
+    private App(int sample, bool updated)
+    {
+        var demo = sample > 0;
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        folder = DataFolder(demo);
+        settingsFile = Path.Combine(folder, "settings.json");
+        settings = Settings.Load(settingsFile);
+        foreach (var theme in new[] { "Dark", "Styles" })
+            Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/LimitsMeter;component/Themes/{theme}.xaml") });
+
+        var info = AppInfo.From(Assembly.GetExecutingAssembly(), "limits-meter", "IavnFGV/limits-meter", "LimitsMeter", folder, InstallId);
+        journal = new Journal(info);
+        feedback = new Feedback(info, journal, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+        var root = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!;
+        updates = new Updates(info, new UpdateChecker(info), new UpdateDownload(info, journal), new UpdateInstall(info, journal, root, demo));
+        DispatcherUnhandledException += Failed;
+
+        var usage = new Usage(folder);
+        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), () => Task.Run(() => usage.ReadAll()), () => Task.Run(Activity.Ages));
+        for (var i = 1; i < Math.Min(sample, 8); i++) meter.RefreshNow();
+        meter.Pause(settings.Paused);
+        tray = new TrayIcon(() => { if (window!.IsVisible) window.Hide(); else ShowWidget(); }, Items);
+        meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
+        meter.Changed += Told;
+        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items);
+        window.Closed += (_, _) => Shutdown();
+        Exit += (_, _) => tray.Dispose();
+        SessionEnding += (_, _) => Shutdown();
+        window.Show();
+        if (updates.Installer.TakeResult(updated) is var (version, problem))
+            tray.Tell("Limits Meter", problem ?? $"Установлена версия {UpdatePage.Title(version)}");
+    }
+
+    private void ShowWidget()
+    {
+        window.Show();
+        window.Activate();
+    }
+
+    private IReadOnlyList<MenuItem> Items() =>
+    [
+        new(window.IsVisible ? "Скрыть виджет" : "Показать виджет", () => { if (window.IsVisible) window.Hide(); else ShowWidget(); }, Main: !window.IsVisible),
+        new(meter.Demo ? "Следующий пример" : "Обновить данные", meter.RefreshNow),
+        new("Анимация", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
+        new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
+        new(null),
+        new("Войти в Codex", () => _ = SignIn(Service.Codex)),
+        new("Войти в Claude", () => _ = SignIn(Service.Claude)),
+        new(null),
+        new("Настройки…", () => Open(Section.Widget)),
+        new("Версия и обновления…", () => Open(Section.Update)),
+        new("Написать разработчику…", () => Open(Section.Feedback)),
+        new(null),
+        new("Выйти", Shutdown),
+    ];
+
+    private async Task SignIn(Service service)
+    {
+        if (Cli.Find(service) == null) tray.Tell("Limits Meter", $"Программа {service.ToString().ToLowerInvariant()} не найдена. Сначала установите её.");
+        await Cli.SignIn(service);
+        if (!meter.Demo) meter.RefreshNow();
+    }
+
+    private void Open(Section section)
+    {
+        if (settingsWindow == null)
+        {
+            settingsWindow = new SettingsWindow(() => settings, Change, updates, feedback, Shutdown);
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+        }
+        settingsWindow.Open(section);
+    }
+
+    /// <summary>The choice works at once, also when it could not be saved.</summary>
+    private bool Change(Settings value)
+    {
+        if (value.Paused != settings.Paused) meter.Pause(value.Paused);
+        settings = value;
+        window.Use(value);
+        if (settingsWindow is { IsActive: false }) settingsWindow.Redraw();
+        return value.Save(settingsFile);
+    }
+
+    private void Told()
+    {
+        var lines = new List<string>();
+        foreach (var service in LimitModel.Services)
+        {
+            var row = meter.Model[service].Now;
+            lines.Add($"{service}: неделя {CardText.Percent(row.Weekly)}, 5 ч {CardText.Percent(row.Short)}");
+            if (meter.Demo || meter.Footer.StartsWith("Asking") || row.State == states[(int)service]) continue;
+            // Only which program and what kind of answer. Never the numbers or the text of it.
+            states[(int)service] = row.State;
+            Note(row.State == ReadingState.Ok ? null : new EventError(row.State.ToString(), null, null), $"poll_{service}".ToLowerInvariant());
+        }
+        tray.Tip(string.Join("\n", lines));
+    }
+
+    private void Note(EventError? error, string operation) =>
+        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), error == null ? "succeeded" : "failed", operation, error));
+
+    /// <summary>One failed action should not take the widget away. A stream of failures means it is of no use any more.</summary>
+    private void Failed(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        var place = e.Exception.StackTrace?.Split('\n').Select(line => OwnFrame().Match(line)).FirstOrDefault(match => match.Success)?.Groups[1].Value;
+        Note(new EventError(e.Exception.GetType().Name, place, null), "window");
+        faults.Enqueue(DateTime.UtcNow);
+        while (DateTime.UtcNow - faults.Peek() > TimeSpan.FromSeconds(30)) faults.Dequeue();
+        if (faults.Count >= 10 || e.Exception is OutOfMemoryException or TypeLoadException)
+        {
+            tray.Dispose();
+            return;
+        }
+        e.Handled = true;
+    }
+
+    [GeneratedRegex(@"((?:LimitsMeter|AppSupport)\.[\w.<>`]+)\(")]
+    private static partial Regex OwnFrame();
+}

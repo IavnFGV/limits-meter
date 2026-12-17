@@ -1,3 +1,5 @@
 dist/
 runtime/
 __pycache__/
+bin/
+obj/
