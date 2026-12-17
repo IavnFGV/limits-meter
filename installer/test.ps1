@@ -11,7 +11,13 @@ $engine = "$app\Rainmeter\Rainmeter.exe"
 $skin = "$app\Rainmeter\Skins\LimitsMeter"
 [void](New-Item $work -ItemType Directory)
 function Check($Condition, $What) { if (-not $Condition) { throw "FAILED: $What" }; Write-Host "ok  $What" }
-function Run($File, $Arguments) { (Start-Process $File -ArgumentList $Arguments -PassThru -Wait).ExitCode }
+function Run($File, $Arguments) {
+    # Not -Wait: it would also wait for Rainmeter, which keeps running.
+    $process = Start-Process $File -ArgumentList $Arguments -PassThru
+    $null = $process.Handle # Without it the exit code is lost.
+    if (-not $process.WaitForExit(120000)) { throw "$File does not finish" }
+    $process.ExitCode
+}
 function Install { Run $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/LOG=`"$work\setup.log`"", "/DIR=`"$app`"") }
 function Test-Window {
     # The skin is really open: Rainmeter has a window for it.

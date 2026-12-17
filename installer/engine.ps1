@@ -79,7 +79,9 @@ function Copy-Skin([string]$Source, [string]$Skins, [string]$Saved) {
 }
 
 function Send-Bang([string]$Engine, [string[]]$Bang) {
-    Start-Process -FilePath $Engine -ArgumentList $Bang -WorkingDirectory (Split-Path $Engine) -Wait
+    # Not -Wait: it also waits for everything the program has started.
+    $process = Start-Process -FilePath $Engine -ArgumentList $Bang -WorkingDirectory (Split-Path $Engine) -PassThru
+    [void]$process.WaitForExit(10000)
 }
 
 function Stop-Engine($Process) {

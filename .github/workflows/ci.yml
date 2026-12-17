@@ -43,6 +43,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: ./package.ps1 -Build $(if ($env:RELEASE -eq 'true') { [int](Get-Content BUILD) } else { 0 })
       - name: Install, update, uninstall
+        timeout-minutes: 8
         shell: cmd
         run: |
           set "PSModulePath="
