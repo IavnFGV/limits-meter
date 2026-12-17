@@ -3,6 +3,7 @@ local model, demoMode, paused, notifications, ratio
 local nextPoll, started, busy, toastBusy, toastQueue, clock, phase, demoStep
 local output, paints, cache, footer, updated
 local ids = {'codex', 'claude'}
+local nextLook, looking
 local problems = {missing=' IS NOT INSTALLED', login=': SIGN IN (RIGHT CLICK)', old=': UPDATE THE CLI', error=': NO DATA'}
 local captions = {codex='Codex', claude='Claude'}
 local steps = {
@@ -43,6 +44,12 @@ local function percent(n)
     return (string.format('%.1f',n):gsub('%.0$',''))..'%'
 end
 
+local function paceLabel(p, now)
+    local pace=M.pace(p,now)
+    if not pace then return '' end
+    return (M.working(p,now) and 'WORKING  ' or '')..(pace>=.05 and string.format('-%.1f%% / MIN',pace) or '')
+end
+
 local function draw(id, now)
     local p, P=model.providers[id], paints[id]
     local row=p.row or {}
@@ -63,7 +70,9 @@ local function draw(id, now)
     text(name..'Short',percent(row.short),p.blocked and '171,185,183' or row.short and row.short<=10 and lowColor or '255,248,232')
     text(name..'WeeklyReset',resetLabel(row.weeklyReset,true,now))
     text(name..'ShortReset',p.blocked and 'HOLD' or resetLabel(row.shortReset,false,now))
-    text(name..'Note',problems[row.state] and name:upper()..problems[row.state] or p.blocked and 'WEEKLY LIMIT REACHED' or row.short and row.short<=10 and '5H QUOTA LOW' or row.weekly and row.weekly<=10 and 'WEEKLY QUOTA LOW' or '')
+    local warning=problems[row.state] and name:upper()..problems[row.state] or p.blocked and 'WEEKLY LIMIT REACHED'
+        or row.short and row.short<=10 and '5H QUOTA LOW' or row.weekly and row.weekly<=10 and 'WEEKLY QUOTA LOW'
+    text(name..'Note',warning or paceLabel(p,now),warning and '255,140,130' or '205,196,172')
 end
 
 local function queueToasts(alerts)
@@ -117,6 +126,15 @@ function PollFinished()
     if not rows then SKIN:Bang('!Log',err or 'Limits Meter: invalid or empty CLI output','Warning') end
 end
 
+-- Cheap look at the session files: starts polling every minute as soon as somebody works.
+function ActivityFinished()
+    looking=false
+    local ages={}
+    for id,age in (SKIN:GetMeasure('SteamActivity'):GetStringValue() or ''):gmatch('(%a+)\t(%d+)') do ages[id]=tonumber(age) end
+    local now=os.time()
+    if M.activity(model,ages,now) and not busy then nextPoll=math.min(nextPoll,math.max(now,started+60)) end
+end
+
 function ToastFinished()
     toastBusy=false
 end
@@ -136,7 +154,7 @@ function Initialize()
     ratio=clamp(tonumber(SKIN:GetVariable('BoilerRatio')) or .20)
     output=SKIN:GetMeasure('SteamPoll')
     cache,paints,toastQueue={},{},{}
-    phase,clock,demoStep,nextPoll=0,os.time()-60,0,0
+    phase,clock,demoStep,nextPoll,nextLook,looking,started=0,os.time()-60,0,0,0,false,0
     busy,toastBusy,footer=false,false,''
     for _,id in ipairs(ids) do
         local n=captions[id]
@@ -152,6 +170,10 @@ function Update()
     local dt=M.frameSeconds
     phase=phase+dt
     if not demoMode and not busy and now>=nextPoll then RefreshNow() end
+    if not demoMode and not looking and now>=nextLook then
+        looking,nextLook=true,now+30
+        SKIN:Bang('!CommandMeasure','SteamActivity','Run')
+    end
     if not toastBusy and #toastQueue>0 then
         toastBusy=true
         SKIN:Bang('!SetVariable','SteamAlertBatch',table.concat(toastQueue,','))
@@ -160,11 +182,12 @@ function Update()
     end
     for _,id in ipairs(ids) do
         local p=model.providers[id]
-        local target=M.visibleRpm(p.target or 0)
+        local target=p.row and (p.row.weekly or p.row.short) and M.rpm(M.pace(p,demoMode and clock or now)) or 0
         p.rpm=(p.rpm or 0)+(target-(p.rpm or 0))*(1-math.exp(-5*dt))
         if math.abs(p.rpm-target)<.035 then p.rpm=target end
         if not paused then
-            p.wave=p.wave+dt*(1.6+math.min(p.rpm,60)*.09)
+            -- Showing a frame is the expensive part, so a machine at rest is perfectly still and costs nothing.
+            if p.rpm>0 or p.fx then p.wave=p.wave+dt*(1.6+math.min(p.rpm,60)*.09) end
             p.angle=(p.angle+p.rpm*dt*math.pi/30)%(2*math.pi)
             p.steam=(p.steam+math.min(p.rpm,60)*dt/90)%1
         end

@@ -195,7 +195,6 @@ end
 local function depth(L,P)
     L.P=P
     L.option('Depth','270 | '..rgba(P.water)..' ; 0 | '..rgba(P.deep)..' ; 1')
-    L.option('Alarm','0,0 | 255,40,48,255 ; 0 | 255,40,48,0 ; 1')
 end
 
 local function alarm(L,name,row,p,phase,x,y,rx,ry)
@@ -242,7 +241,7 @@ local function drawBoil(meter,P,p,phase,v,f,paused)
     L.shape(line(103,102+length*tail,103,102+length*head,3.4,flow and head>tail and rgba(P.foam) or clear))
     local splash=flow and f>.24 and f<.77
     for i=-2,2 do
-        local up=math.abs(math.sin(phase*21+i*1.7))*6
+        local up=splash and math.abs(math.sin(phase*21+i*1.7))*6 or 0
         L.shape(oval(103+i*3.4,level-up,1.1)..fill(splash and rgba(P.foam,220) or clear))
     end
     alarm(L,'short',row.short,p,phase,73,126,46,24)
@@ -328,7 +327,7 @@ end
 function Art.frame(name,P,p,phase,v,tank,f,paused)
     -- Water, fire and steam run at 10 fps; only the wheel and a refill need every frame.
     p.tick=(p.tick or (name=='Codex' and 0 or 1))+1
-    local slow=p.tick<4 or p.tick%3==0
+    local slow=p.tick<4 or p.tick%2==0
     if slow then drawTank(name..'Water',P,p,phase,tank) end
     if slow or f<1 then drawBoil(name..'Boil',P,p,phase,v,f,paused) end
     if slow or (p.rpm or 0)>0 then drawMove(name..'Move',P,p) end

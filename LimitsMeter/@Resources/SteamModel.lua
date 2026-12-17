@@ -36,6 +36,43 @@ local function changedWindow(before, after, key, now)
     return before[key] and after[key] and after[key] > before[key]
 end
 
+-- The services report whole percents, so two polls in a row are usually equal even during hard work.
+-- The pace is therefore measured over the last 15 minutes.
+local span, shortest, fresh = 900, 180, 180
+
+local function measure(p, window, value, now, reset)
+    p.samples = p.samples or {}
+    local list = p.samples[window]
+    if reset or not list then list = {}; p.samples[window] = list end
+    list[#list+1] = {at=now, value=value}
+    while #list > 2 and list[2].at <= now-span do table.remove(list,1) end
+    return math.max(0, list[1].value-value)*60/math.max(shortest, now-list[1].at)
+end
+
+-- ages: seconds since each program last wrote to its session files, nil when unknown.
+-- Returns true when some program has just started working.
+function M.activity(model, ages, now)
+    local started = false
+    for _,id in ipairs(providers) do
+        local p = model.providers[id]
+        local working = ages[id] ~= nil and ages[id] <= fresh
+        if working and not M.working(p,now) then started = true end
+        p.activeUntil = working and now+fresh-ages[id] or nil
+    end
+    if started then model.quiet,model.tier = 0,1 end
+    return started
+end
+
+function M.working(p, now)
+    return p.activeUntil ~= nil and now <= p.activeUntil
+end
+
+-- Percent per minute, or nil when nothing is being spent now.
+function M.pace(p, now)
+    if p.blocked or not (M.working(p,now) or p.droppedAt and now-p.droppedAt <= fresh) then return nil end
+    return p.pace or 0
+end
+
 function M.accept(model, results, now)
     local alerts, activity = {}, false
     for _,id in ipairs(providers) do
@@ -44,22 +81,17 @@ function M.accept(model, results, now)
         if before and before.observed and row.observed and before.observed > row.observed then
             row = {} -- do not roll back to an older cached response
         end
-        local elapsed = before and math.max(1, now - before.received) or 60
-        if before and before.observed and row.observed and row.observed > before.observed then
-            elapsed = row.observed - before.observed
-        end
         local pace = {}
         p.refillFrom = nil
         p.row = row
         for _,window in ipairs(windows) do
             local value = row[window]
             if value then
+                local reset = before and before[window] and changedWindow(before,row,window,now)
+                pace[window] = measure(p,window,value,now,reset)
                 if before and before[window] then
-                    local reset = changedWindow(before,row,window,now)
                     if not reset then
-                        local delta = math.max(0, before[window]-value)
-                        if delta > 0 then activity = true end
-                        pace[window] = delta*60/elapsed
+                        if value < before[window] then activity = true; p.droppedAt = now end
                     elseif window == 'short' and value > before.short then p.refillFrom = before.short end
                 end
                 if value <= 10 and (not p.low[window] or (p.lowReset and p.lowReset[window] and row[window..'Reset'] and row[window..'Reset'] > p.lowReset[window]+jitter)) then
@@ -73,7 +105,8 @@ function M.accept(model, results, now)
         row.received = now
         p.previous = row
         p.blocked = row.weekly == 0
-        p.target = not p.blocked and (pace.short or pace.weekly or 0)*20 or 0
+        p.pace = pace.short or pace.weekly or 0
+        if M.working(p,now) then activity = true end
     end
     if activity then model.quiet,model.tier = 0,1
     else
@@ -91,12 +124,15 @@ function M.volume(weekly,short,ratio)
 end
 
 -- Card coordinates. The cylinder axis passes through the wheel centre (wheelY).
-M.wheelX, M.wheelY, M.frameSeconds = 245, 128, .033
+M.wheelX, M.wheelY, M.frameSeconds = 245, 128, .05
 M.crank, M.conrod, M.pistonRod = 12, 55, 38
 
-function M.visibleRpm(target)
-    -- At 30 fps even the fastest visible turn moves by less than 20 degrees per frame.
-    return math.min(100, target*.42)
+-- Turning at all means "working now"; the speed shows the pace. An even use of the 5h quota (0.33% per minute)
+-- is about 27 rpm. At 20 fps even the fastest turn moves by less than 20 degrees per frame, so the spokes
+-- never seem to turn backwards.
+function M.rpm(pace)
+    if not pace then return 0 end
+    return 12+53*(1-math.exp(-pace))
 end
 
 function M.linkage(angle)
