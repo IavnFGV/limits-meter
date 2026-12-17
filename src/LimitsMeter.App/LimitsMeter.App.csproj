@@ -17,4 +17,16 @@
     <ProjectReference Include="..\AppSupport\AppSupport.csproj" />
     <ProjectReference Include="..\LimitsMeter.Core\LimitsMeter.Core.csproj" />
   </ItemGroup>
+  <!-- The desktop runtime also carries Windows Forms, which is not used here. -->
+  <Target Name="LeaveOutWindowsForms" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <WindowsForms Include="@(RuntimePackAsset)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '^(System\.Windows\.Forms.*|WindowsFormsIntegration|Microsoft\.VisualBasic\.Forms|System\.Design|System\.Drawing\.Design)$'))" />
+      <RuntimePackAsset Remove="@(WindowsForms)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="DoNotPublishWindowsForms" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(WindowsForms)" />
+    </ItemGroup>
+  </Target>
 </Project>

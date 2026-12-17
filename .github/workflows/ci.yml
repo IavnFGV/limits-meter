@@ -17,33 +17,30 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-dotnet@v5
         with:
-          node-version: "22"
+          dotnet-version: 8.0.x
       - uses: actions/cache@v6
         with:
-          path: runtime
-          key: inno-${{ hashFiles('installer/fetch-inno.ps1') }}
-      - name: PowerShell tests
-        shell: cmd
-        run: |
-          set "PSModulePath="
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-SteamData.ps1 || exit /b 1
-          chcp 437 >nul
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-SteamData.ps1 || exit /b 1
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-Engine.ps1 || exit /b 1
-      - name: Lua model tests
-        run: npx --yes --package=fengari-node-cli@0.1.0 fengari tests/Test-SteamModel.lua
+          path: |
+            runtime
+            ~/.nuget/packages
+          key: tools-${{ hashFiles('installer/fetch-inno.ps1', 'src/**/*.csproj') }}
+      - name: Tests
+        run: dotnet test src/LimitsMeter.Tests -c Release -nologo
       - name: Package
         shell: pwsh
         env:
           RELEASE: ${{ inputs.release }}
-        run: ./package.ps1 -Build $(if ($env:RELEASE -eq 'true') { [int](Get-Content BUILD) } else { 0 })
+        run: |
+          $build = if ($env:RELEASE -eq 'true') { [int](Get-Content BUILD) } else { 0 }
+          ./package.ps1 -Build $build -Fast:($env:RELEASE -ne 'true')
+          ./package.ps1 -Build ($build + 1) -Out dist/next -Fast # Only to check that this build can be updated.
       - name: Install, update, uninstall
-        timeout-minutes: 8
+        timeout-minutes: 10
         shell: cmd
         run: |
           set "PSModulePath="

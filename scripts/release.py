@@ -94,7 +94,7 @@ def digest(path):
 def publish(folder):
     full = validate()
     tag, notes = f'v{full}', notes_of(full)
-    setup = folder / f'LimitsMeter-{full}-setup.exe'
+    setup = folder / f'LimitsMeter-{full}-win-x64-setup.exe'
     sums = folder / 'SHA256SUMS.txt'
     sums.write_text(f'{digest(setup)}  {setup.name}\n', encoding='ascii')
     found = subprocess.run(('gh', 'release', 'view', tag, '--json', 'isDraft'), cwd=ROOT, capture_output=True, encoding='utf-8')

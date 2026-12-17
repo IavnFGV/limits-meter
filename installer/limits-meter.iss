@@ -1,8 +1,4 @@
-﻿; Built by package.ps1. Installs for the current user, without administrator rights.
-; Rainmeter that is already there is used as is; otherwise the official one is downloaded into the chosen folder.
-#define RainmeterUrl "https://github.com/rainmeter/rainmeter/releases/download/v5.0.0.5385/Rainmeter-5.0.exe"
-#define RainmeterHash "2282294f775ee9c3f26ff9f4dc0ff155e795011c0b52569d6e1fa50ba52bd1ec"
-
+﻿; Built by package.ps1. Installs for the current user, without administrator rights. .NET is inside.
 [Setup]
 AppId={{B4C5A0D7-52A4-4B7E-8B5D-1B7D0F1C6E92}
 AppName=Limits Meter
@@ -16,15 +12,21 @@ DisableProgramGroupPage=yes
 DefaultGroupName=Limits Meter
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
-; Without it a 32-bit PowerShell starts and cannot see the path of a 64-bit Rainmeter.
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-OutputBaseFilename=LimitsMeter-{#Version}-setup
-Compression=lzma2
+OutputBaseFilename=LimitsMeter-{#Version}-win-x64-setup
+#ifdef Trial
+Compression=lzma2/fast
+#else
+Compression=lzma2/max
+#endif
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\src\LimitsMeter.App\app.ico
+UninstallDisplayIcon={app}\app\LimitsMeter.exe
 UninstallDisplayName=Limits Meter
 SetupLogging=yes
+; Windows' own "close the applications" would also offer to close an editor or a browser.
 CloseApplications=no
 RestartApplications=no
 
@@ -32,74 +34,51 @@ RestartApplications=no
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
-Name: "autostart"; Description: "Запускать виджет вместе с Windows"; Check: OwnEngine
+; Asked once. Later it is changed in the settings of the program, and an update must not undo that.
+Name: "autostart"; Description: "Запускать виджет вместе с Windows"; Check: FirstTime
 
 [InstallDelete]
-Type: filesandordirs; Name: "{app}\skin"
+; Files that the new version no longer has, such as the key for feedback, must not stay.
+Type: filesandordirs; Name: "{app}\app"
 
 [Files]
-Source: "engine.ps1"; Flags: dontcopy
-Source: "{#Payload}\@Resources\SteamUsage.ps1"; Flags: dontcopy
-Source: "engine.ps1"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\*"; DestDir: "{app}\skin"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "processes.ps1"; Flags: dontcopy
+Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Limits Meter"; Filename: "{app}\Rainmeter\Rainmeter.exe"; WorkingDir: "{app}\Rainmeter"; Check: OwnEngine
-Name: "{group}\Версия и обновления"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\skin\@Resources\Updates.ps1"""; Flags: runminimized
-Name: "{userstartup}\Limits Meter"; Filename: "{app}\Rainmeter\Rainmeter.exe"; WorkingDir: "{app}\Rainmeter"; Tasks: autostart; Check: OwnEngine
+Name: "{group}\Limits Meter"; Filename: "{app}\app\LimitsMeter.exe"
+Name: "{group}\Limits Meter, показ на выдуманных данных"; Filename: "{app}\app\LimitsMeter.exe"; Parameters: "--demo"
 
-[UninstallDelete]
-; Our own Rainmeter only. One that was installed before stays untouched.
-Type: filesandordirs; Name: "{app}\Rainmeter"
-Type: files; Name: "{app}\installed.txt"
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LimitsMeter"; ValueData: """{app}\app\LimitsMeter.exe"""; Tasks: autostart
+
+[Run]
+Filename: "{app}\app\LimitsMeter.exe"; Description: "Показать виджет"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\app\LimitsMeter.exe"; Parameters: "{code:RelaunchArguments}"; Flags: nowait runascurrentuser; Check: Relaunch
 
 [Code]
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
 var
   Accounts: TWizardPage;
   Status: array[0..1] of TNewStaticText;
   Buttons: array[0..1] of TNewButton;
   State: array[0..1] of String;
-  EngineKnown, EngineFound: Boolean;
 
-function PowerShell(Script, Arguments: String; Show: Integer; var Code: Integer): Boolean;
+function FirstTime: Boolean;
 begin
-  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -ExecutionPolicy Bypass -File "' + Script + '" ' + Arguments, '', Show, ewWaitUntilTerminated, Code);
+  Result := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B4C5A0D7-52A4-4B7E-8B5D-1B7D0F1C6E92}_is1');
 end;
 
-function ReadText(Name: String): String;
-var
-  Lines: TArrayOfString;
+function Relaunch: Boolean;
 begin
-  Result := '';
-  if LoadStringsFromFile(Name, Lines) and (GetArrayLength(Lines) > 0) then Result := Lines[0];
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
-{ Answers in Text; the result is the exit code of engine.ps1. }
-function Engine(Script, Action, More: String; var Text: String): Integer;
-var
-  Answer: String;
+function RelaunchArguments(Param: String): String;
 begin
-  Answer := ExpandConstant('{tmp}\engine.txt');
-  DeleteFile(Answer);
-  if not PowerShell(Script, '-Action ' + Action + ' -App "' + ExpandConstant('{app}') + '" -Result "' + Answer + '"' + More, SW_HIDE, Result) then
-    Result := 1;
-  Text := ReadText(Answer);
-  Log('engine.ps1 ' + Action + ': ' + IntToStr(Result) + ' ' + Text);
-end;
-
-{ True when the widget will live in a Rainmeter of its own, inside the chosen folder. }
-function OwnEngine: Boolean;
-var
-  Text: String;
-begin
-  if not EngineKnown then begin
-    ExtractTemporaryFile('engine.ps1');
-    EngineFound := (Engine(ExpandConstant('{tmp}\engine.ps1'), 'Find', '', Text) = 0) and
-      (CompareText(Text, ExpandConstant('{app}\Rainmeter\Rainmeter.exe')) <> 0);
-    EngineKnown := True;
-  end;
-  Result := not EngineFound;
+  Result := '--updated';
+  if ExpandConstant('{param:DEMO|0}') = '1' then Result := Result + ' --demo';
 end;
 
 { ---------------------------------------------------------------- page with Codex and Claude }
@@ -108,41 +87,40 @@ begin
   if I = 0 then Result := 'Codex' else Result := 'Claude';
 end;
 
+function Meter(Arguments: String): Boolean;
+var
+  Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{app}\app\LimitsMeter.exe'), Arguments, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure CheckAccounts;
 var
   Lines: TArrayOfString;
-  Answer, Line, Text: String;
-  I, N, P, Code: Integer;
+  Answer, Text: String;
+  I, N: Integer;
 begin
   for I := 0 to 1 do begin
     Status[I].Caption := Title(I) + ': проверяю...';
     Buttons[I].Visible := False;
   end;
   WizardForm.Refresh;
-  Answer := ExpandConstant('{tmp}\usage.txt');
+  Answer := ExpandConstant('{tmp}\accounts.txt');
   DeleteFile(Answer);
-  ExtractTemporaryFile('SteamUsage.ps1');
-  PowerShell(ExpandConstant('{tmp}\SteamUsage.ps1'), '-OutFile "' + Answer + '"', SW_HIDE, Code);
+  Meter('--check "' + Answer + '"');
   if not LoadStringsFromFile(Answer, Lines) then SetArrayLength(Lines, 0);
   for I := 0 to 1 do begin
-    State[I] := 'error';
-    for N := 0 to GetArrayLength(Lines) - 1 do begin
-      Line := Lines[N];
-      if Pos(Lowercase(Title(I)) + #9, Line) <> 1 then continue;
-      repeat
-        P := Pos(#9, Line);
-        if P > 0 then Delete(Line, 1, P);
-      until P = 0;
-      State[I] := Line;
-    end;
+    State[I] := 'Error';
+    for N := 0 to GetArrayLength(Lines) - 1 do
+      if Pos(Title(I) + '=', Lines[N]) = 1 then State[I] := Copy(Lines[N], Length(Title(I)) + 2, 20);
     Text := 'не ответил. Виджет попробует ещё раз сам.';
-    if State[I] = 'ok' then Text := 'всё готово, остатки читаются.';
-    if State[I] = 'missing' then Text := 'программа не найдена. Без неё остатков не будет.';
-    if State[I] = 'login' then Text := 'нужно войти в аккаунт.';
-    if State[I] = 'old' then Text := 'эта версия не умеет показывать остатки, обновите её.';
+    if State[I] = 'Ok' then Text := 'всё готово, остатки читаются.';
+    if State[I] = 'Missing' then Text := 'программа не найдена. Без неё остатков не будет.';
+    if State[I] = 'SignIn' then Text := 'нужно войти в аккаунт.';
+    if State[I] = 'Old' then Text := 'эта версия не умеет показывать остатки, обновите её.';
     Status[I].Caption := Title(I) + ': ' + Text;
-    Buttons[I].Visible := (State[I] = 'missing') or (State[I] = 'login');
-    if State[I] = 'login' then Buttons[I].Caption := 'Войти' else Buttons[I].Caption := 'Как установить';
+    Buttons[I].Visible := (State[I] = 'Missing') or (State[I] = 'SignIn');
+    if State[I] = 'SignIn' then Buttons[I].Caption := 'Войти' else Buttons[I].Caption := 'Как установить';
   end;
 end;
 
@@ -152,8 +130,8 @@ var
   Address: String;
 begin
   I := TNewButton(Sender).Tag;
-  if State[I] = 'login' then begin
-    PowerShell(ExpandConstant('{tmp}\SteamUsage.ps1'), '-Login ' + Lowercase(Title(I)), SW_SHOWNORMAL, Code);
+  if State[I] = 'SignIn' then begin
+    Meter('--login ' + Title(I));
     CheckAccounts;
     exit;
   end;
@@ -171,7 +149,8 @@ var
   I: Integer;
   Again: TNewButton;
 begin
-  Accounts := CreateCustomPage(wpSelectDir, 'Codex и Claude',
+  { After the files: the installed program itself does the checking. }
+  Accounts := CreateCustomPage(wpInstalling, 'Codex и Claude',
     'Виджет спрашивает остатки у программ codex и claude. Хватит и одной из них.');
   for I := 0 to 1 do begin
     Status[I] := TNewStaticText.Create(Accounts);
@@ -196,64 +175,75 @@ begin
   Again.OnClick := @RecheckClick;
 end;
 
-procedure CurPageChanged(PageId: Integer);
+function ShouldSkipPage(PageId: Integer): Boolean;
 begin
-  if PageId = wpSelectDir then EngineKnown := False; { The answer depends on the folder. }
-  if (PageId = Accounts.ID) and not WizardSilent and (State[0] = '') then CheckAccounts;
+  Result := (PageId = Accounts.ID) and WizardSilent;
 end;
 
-{ ---------------------------------------------------------------- installing }
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+procedure CurPageChanged(PageId: Integer);
+begin
+  if (PageId = Accounts.ID) and not WizardSilent then CheckAccounts;
+end;
+
+{ ---------------------------------------------------------------- a running widget }
+function Processes(Script, Arguments: String; var Code: Integer): Boolean;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script + '" -Root "' + ExpandConstant('{app}') +
+    '" -Snapshot "' + ExpandConstant('{tmp}\running.txt') + '"' + Arguments, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ Empty when nothing from the folder is running any more, otherwise the reason to stop. }
+function Free(Script: String; Silent: Boolean): String;
 var
-  Script, Text: String;
   Code: Integer;
+  Names: AnsiString;
 begin
   Result := '';
+  if not DirExists(ExpandConstant('{app}')) then exit;
+  Result := 'Не удалось проверить, запущен ли виджет. Закройте его и повторите.';
+  if not Processes(Script, '', Code) then exit;
+  if Code = 0 then begin
+    Result := '';
+    exit;
+  end;
+  if Code <> 64 then exit;
+  Result := 'Виджет ещё работает. Закройте его и повторите. Файлы не изменены.';
+  LoadStringFromFile(ExpandConstant('{tmp}\running.txt.names'), Names);
+  Log('Running: ' + String(Names));
+  if Silent then exit; { Nobody was asked, so nothing may be stopped. }
+  if MsgBox('Сейчас работает:' + #13#10#13#10 + String(Names) + #13#10 + 'Закрыть и продолжить?',
+    mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then exit;
+  if Processes(Script, ' -Stop', Code) and (Code = 0) then Result := '';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
   if DirExists(ExpandConstant('{app}\.git')) then begin
     Result := 'В этой папке лежит исходный код. Выберите другую.';
     exit;
   end;
-  ExtractTemporaryFile('engine.ps1');
-  Script := ExpandConstant('{tmp}\engine.ps1');
-  Code := Engine(Script, 'Find', '', Text);
-  if Code = 3 then begin
-    Result := 'Работает неподходящий Rainmeter: старый или запущенный из временной папки. Закройте его и повторите.' + #13#10 + Text;
-    if WizardSilent then exit; { Nobody was asked, so nothing may be stopped. }
-    if MsgBox('Сейчас работает Rainmeter, который не подходит: он старый или лежит во временной папке.' + #13#10#13#10 + Text + #13#10#13#10 +
-      'Закрыть его и продолжить?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then exit;
-    if Engine(Script, 'Close', '', Text) <> 0 then begin
-      Result := Text;
-      exit;
-    end;
-    Result := '';
-    Code := Engine(Script, 'Find', '', Text);
-  end;
-  if Code = 2 then
-    try
-      DownloadTemporaryFile('{#RainmeterUrl}', 'rainmeter-setup.exe', '{#RainmeterHash}', nil);
-    except
-      Result := 'Не удалось скачать Rainmeter. Проверьте интернет и повторите.' + #13#10 + GetExceptionMessage;
-    end
-  else if Code <> 0 then Result := 'Не удалось проверить Rainmeter. ' + Text;
+  { The new script, also when an older version is being replaced. }
+  ExtractTemporaryFile('processes.ps1');
+  Result := Free(ExpandConstant('{tmp}\processes.ps1'), WizardSilent);
 end;
 
-procedure CurStepChanged(Step: TSetupStep);
+function InitializeUninstall(): Boolean;
 var
-  Text: String;
+  Reason: String;
 begin
-  if Step <> ssPostInstall then exit;
-  WizardForm.StatusLabel.Caption := 'Запускаю виджет...';
-  if Engine(ExpandConstant('{app}\engine.ps1'), 'Install', ' -Setup "' + ExpandConstant('{tmp}\rainmeter-setup.exe') + '"', Text) <> 0 then
-    RaiseException('Не удалось добавить виджет в Rainmeter. ' + Text);
+  Reason := Free(ExpandConstant('{app}\installer\processes.ps1'), UninstallSilent);
+  Result := Reason = '';
+  if not Result and not UninstallSilent then MsgBox(Reason, mbError, MB_OK);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
-  Text: String;
+  Command: String;
 begin
   if Step <> usUninstall then exit;
-  if Engine(ExpandConstant('{app}\engine.ps1'), 'Remove', '', Text) <> 0 then begin
-    if not UninstallSilent then MsgBox(Text, mbError, MB_OK);
-    Abort;
-  end;
+  { Another copy of the program may have its own line there. }
+  if RegQueryStringValue(HKCU, RunKey, 'LimitsMeter', Command) and
+    (CompareText(Command, '"' + ExpandConstant('{app}\app\LimitsMeter.exe') + '"') = 0) then
+    RegDeleteValue(HKCU, RunKey, 'LimitsMeter');
 end;
