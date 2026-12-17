@@ -1,0 +1,56 @@
+[
+  {
+    "provider": "codex",
+    "source": "oauth",
+    "usage": {
+      "primary": {
+        "used_percent": 12.0,
+        "window_minutes": 300,
+        "is_informational": false
+      },
+      "secondary": {
+        "used_percent": 34.0,
+        "window_minutes": 10080,
+        "is_informational": false
+      },
+      "updated_at": "2026-12-17T12:15:00Z"
+    },
+    "cost": null
+  },
+  {
+    "provider": "claude",
+    "source": "oauth",
+    "usage": {
+      "primary": {
+        "used_percent": 0.0,
+        "window_minutes": 300,
+        "is_informational": true,
+        "reset_description": "No active 5h session"
+      },
+      "secondary": {
+        "used_percent": 20.0,
+        "window_minutes": 10080,
+        "is_informational": false
+      },
+      "updated_at": "2026-12-17T12:15:00Z"
+    },
+    "cost": null
+  },
+  {
+    "provider": "openrouter",
+    "source": "api",
+    "usage": {
+      "primary": {
+        "used_percent": 10.0,
+        "is_informational": false
+      },
+      "updated_at": "2026-12-17T12:15:00Z"
+    },
+    "cost": {
+      "used": 1.0,
+      "currency_code": "USD",
+      "period": "Total account usage",
+      "updated_at": "2026-12-17T12:15:00Z"
+    }
+  }
+]

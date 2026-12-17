@@ -1,0 +1,45 @@
+[
+  {
+    "provider": "codex",
+    "source": "oauth",
+    "usage": {
+      "primary": {
+        "used_percent": 61.5,
+        "window_minutes": 300,
+        "is_informational": false
+      },
+      "secondary": {
+        "used_percent": 30.0,
+        "window_minutes": 10080,
+        "is_informational": false
+      },
+      "updated_at": "2026-12-17T12:10:00Z"
+    },
+    "cost": null
+  },
+  {
+    "provider": "claude",
+    "error": "Authentication required",
+    "errorKind": "needsAuthentication"
+  },
+  {
+    "provider": "openrouter",
+    "source": "api",
+    "usage": {
+      "primary": {
+        "used_percent": 40.0,
+        "reset_description": "$6.80 remaining",
+        "is_informational": false
+      },
+      "updated_at": "2026-12-17T12:10:00Z"
+    },
+    "cost": {
+      "used": 3.2,
+      "currency_code": "USD",
+      "period": "Total account usage",
+      "updated_at": "2026-12-17T12:10:00Z",
+      "balance": 6.8,
+      "balance_updated_at": "2026-12-17T12:10:00Z"
+    }
+  }
+]
