@@ -38,6 +38,9 @@ lua tests/Test-SteamModel.lua
 LimitsMeter/
   LimitsMeter.ini              скин Rainmeter
   SteamMeter.ini               анимированный вариант
+  @Resources/SteamModel.lua    расчёты, расписание опроса, геометрия кривошипа
+  @Resources/SteamMeter.lua    контроллер: данные, анимация, подписи
+  @Resources/SteamArt.lua      рисунок по слоям: статичные строятся один раз, вода и огонь — 10 кадров/с
   @Resources/
     LimitsMeter.ps1            запуск CLI и разбор JSON
 tests/

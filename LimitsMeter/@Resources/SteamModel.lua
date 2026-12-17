@@ -87,7 +87,9 @@ function M.volume(weekly,short,ratio)
     return math.max(0,weekly-short*ratio)
 end
 
-M.wheelX, M.wheelY, M.frameSeconds = 307.5, 100, .033
+-- Card coordinates. The cylinder axis passes through the wheel centre (wheelY).
+M.wheelX, M.wheelY, M.frameSeconds = 245, 128, .033
+M.crank, M.conrod, M.pistonRod = 12, 55, 38
 
 function M.visibleRpm(target)
     -- At 30 fps even the fastest visible turn moves by less than 20 degrees per frame.
@@ -95,9 +97,9 @@ function M.visibleRpm(target)
 end
 
 function M.linkage(angle)
-    local pinX, pinY = M.wheelX+14.5*math.cos(angle), M.wheelY+14.5*math.sin(angle)
-    local slide = pinX-math.sqrt(60^2-(pinY-126.5)^2)
-    return pinX,pinY,slide,slide-17
+    local pinX, pinY = M.wheelX+M.crank*math.cos(angle), M.wheelY+M.crank*math.sin(angle)
+    local slide = pinX-math.sqrt(M.conrod^2-(pinY-M.wheelY)^2)
+    return pinX,pinY,slide,slide-M.pistonRod
 end
 
 return M

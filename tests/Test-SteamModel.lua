@@ -35,10 +35,12 @@ eq(0,data.codex.weekly);eq(6161,data.codex.shortReset);eq(nil,data.claude.short)
 local fail,detail=M.decode('ERROR\r\nCLI failed\r\n');eq(nil,fail);eq('CLI failed',detail)
 for i=0,100 do
     local x,y,slide,piston=M.linkage(i*math.pi/50)
-    assert(math.abs((x-slide)^2+(y-126.5)^2-3600)<1e-8)
-    assert(math.abs(slide-piston-17)<1e-8)
-    assert(x>=M.wheelX-14.5 and x<=M.wheelX+14.5)
-    assert(piston>=217 and piston<=260)
+    assert(math.abs((x-slide)^2+(y-M.wheelY)^2-M.conrod^2)<1e-8)
+    assert(math.abs(slide-piston-M.pistonRod)<1e-8)
+    assert(math.abs((x-M.wheelX)^2+(y-M.wheelY)^2-M.crank^2)<1e-8)
+    -- piston (5 wide) stays in the bore 137..167, crosshead (8 wide) between gland and flywheel
+    assert(piston-2.5>=137 and piston+2.5<=167)
+    assert(slide-4>=173.9 and slide+4<=207)
 end
 
 -- Exercise the Rainmeter controller without launching the GUI or calling the real CLI.
