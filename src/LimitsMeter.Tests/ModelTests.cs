@@ -180,6 +180,7 @@ public class MeterTests
         var meter = Create();
         var told = new List<string>();
         meter.Alert += told.Add;
+        Assert.Equal(("--", "", false), (meter.TextOf(Service.Codex, "").Weekly, meter.TextOf(Service.Codex, "").Note, meter.TextOf(Service.Codex, "").Warning));
         Answer(Service.Codex, 10, 7.5);
         Answer(Service.Claude, null, null, ReadingState.SignIn);
         meter.Tick();

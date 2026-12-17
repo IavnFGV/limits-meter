@@ -94,9 +94,13 @@ internal sealed partial class App : Application
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => tray.Dispose();
         SessionEnding += (_, _) => Shutdown();
-        window.Show();
-        if (updates.Installer.TakeResult(updated) is var (version, problem))
-            tray.Tell("Limits Meter", problem ?? $"Установлена версия {UpdatePage.Title(version)}");
+        // Not here: before the message loop runs, answers would come back on another thread.
+        Startup += (_, _) =>
+        {
+            window.Show();
+            if (updates.Installer.TakeResult(updated) is var (version, problem))
+                tray.Tell("Limits Meter", problem ?? $"Установлена версия {UpdatePage.Title(version)}");
+        };
     }
 
     private void ShowWidget()
@@ -112,8 +116,8 @@ internal sealed partial class App : Application
         new("Анимация", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
         new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
         new(null),
-        new("Войти в Codex", () => _ = SignIn(Service.Codex)),
-        new("Войти в Claude", () => _ = SignIn(Service.Claude)),
+        new("Войти в Codex", () => SignIn(Service.Codex)),
+        new("Войти в Claude", () => SignIn(Service.Claude)),
         new(null),
         new("Настройки…", () => Open(Section.Widget)),
         new("Версия и обновления…", () => Open(Section.Update)),
@@ -122,7 +126,7 @@ internal sealed partial class App : Application
         new("Выйти", Shutdown),
     ];
 
-    private async Task SignIn(Service service)
+    private async void SignIn(Service service)
     {
         if (Cli.Find(service) == null) tray.Tell("Limits Meter", $"Программа {service.ToString().ToLowerInvariant()} не найдена. Сначала установите её.");
         await Cli.SignIn(service);

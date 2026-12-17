@@ -50,7 +50,7 @@ public sealed class Meter
     {
         var now = clock();
         if (!Demo && now >= nextPoll) RefreshNow();
-        if (!Demo && !looking && now >= nextLook) _ = Look(now);
+        if (!Demo && !looking && now >= nextLook) Look(now);
         Aim();
     }
 
@@ -72,7 +72,7 @@ public sealed class Meter
     public void RefreshNow()
     {
         if (Demo) NextSample();
-        else if (!busy) _ = Ask();
+        else if (!busy) Ask();
     }
 
     private void NextSample()
@@ -88,7 +88,8 @@ public sealed class Meter
         }, demoClock);
     }
 
-    private async Task Ask()
+    // Both are void on purpose: an error must reach the window, not stay in a task that nobody looks at.
+    private async void Ask()
     {
         (busy, started) = (true, clock());
         Changed?.Invoke();
@@ -99,7 +100,7 @@ public sealed class Meter
     }
 
     /// <summary>A cheap look at the session files: polling becomes frequent as soon as somebody works.</summary>
-    private async Task Look(long now)
+    private async void Look(long now)
     {
         (looking, nextLook) = (true, now + LookEvery);
         var ages = await look();

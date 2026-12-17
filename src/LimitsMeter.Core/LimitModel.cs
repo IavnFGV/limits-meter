@@ -25,7 +25,8 @@ public sealed class ServiceLimits
     internal Reading? Previous;
     internal long PreviousAt;
 
-    public Reading Now { get; internal set; } = new();
+    /// <summary>Empty until the first answer, and that is not an error.</summary>
+    public Reading Now { get; internal set; } = new(State: ReadingState.Ok);
     /// <summary>Short value before a confirmed refill, only right after it.</summary>
     public double? RefilledFrom { get; internal set; }
     /// <summary>The weekly quota is used up.</summary>

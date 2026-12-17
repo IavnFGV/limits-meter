@@ -101,6 +101,7 @@ internal sealed class MeterWindow : Window
     {
         meter.Tick();
         covered = IsVisible && Native.Covered(handle);
+        seconds.Interval = TimeSpan.FromSeconds(covered ? .25 : 1); // To go on at once when it is seen again.
         if (IsVisible && !covered && !locked) Draw();
         else frames.Stop();
     }

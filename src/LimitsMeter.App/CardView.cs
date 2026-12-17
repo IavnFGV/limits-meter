@@ -159,6 +159,7 @@ internal sealed class CardView : ContainerVisual
     public void Write(CardText value)
     {
         if (value == text) return;
+        Dispatcher.VerifyAccess(); // Before anything is remembered as drawn.
         text = value;
         using var canvas = words.RenderOpen();
         Text(value.Title, 13, 243, 22, Plain, width: 76);
