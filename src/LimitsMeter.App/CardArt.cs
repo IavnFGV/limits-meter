@@ -16,7 +16,7 @@ internal sealed class CardArt
     private const double Gland = Machine.WheelY;
     private static readonly Brush Pin = Palette.Solid(46, 28, 14);
     private static readonly Pen Outline = Line(Palette.Solid(0, 0, 0, 130), 1), BrassEdge = Line(Palette.Solid(20, 14, 8, 170), .7);
-    public static readonly Rect TankGlass = new(27.4, 30.4, 91.2, 101.2), BoilerGlass = new(24.4, 103.4, 97.2, 49.2);
+    public static readonly Rect TankGlass = new(20.4, 17.4, 105.2, 61.2), BoilerGlass = new(24.4, 103.4, 97.2, 49.2);
     private readonly Palette colors;
     private readonly double scale;
 
@@ -28,7 +28,7 @@ internal sealed class CardArt
     public readonly Sprite Piston;
     /// <summary>The origin is the crosshead pin, the other end is the crank pin.</summary>
     public readonly Sprite Rod;
-    public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop;
+    public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop, Even, Nominal;
     public readonly Brush Glass, Foam;
 
     /// <param name="Area">Where the picture lies around its origin.</param>
@@ -40,7 +40,7 @@ internal sealed class CardArt
         this.scale = scale;
         (Glass, Foam) = (Palette.Solid(colors.Glass), Palette.Solid(colors.Foam));
         var all = new Rect(0, 0, Width, Height);
-        var tank = Punch(Image(all, Back), new EllipseGeometry(TankGlass));
+        var tank = Punch(Image(all, Back), new RectangleGeometry(TankGlass, 30.6, 30.6));
         var whole = Punch(Image(all, canvas =>
         {
             canvas.DrawImage(tank, Whole(tank));
@@ -67,6 +67,18 @@ internal sealed class CardArt
         Ember = Make(new Rect(53, Ground - 4, 40, 4), canvas => canvas.DrawLine(Round(Palette.Solid(255, 140, 50), 1),
             new Point(54, Ground - 2.4), new Point(92, Ground - 2.4)));
         Steam = Make(new Rect(0, -8, 30, 16), canvas => canvas.DrawRectangle(Palette.Solid(226, 238, 240), null, new Rect(0, -8, 30, 16)));
+        // Where the water would stand if the quota were used evenly; the point looks into the glass.
+        Even = Make(new Rect(-9, -6, 18, 12), canvas =>
+        {
+            canvas.DrawLine(Round(Palette.Solid(10, 12, 14, 170), 2.6), new Point(1, 0), new Point(7, 0));
+            canvas.DrawLine(Round(Palette.BrassLight, 1.3), new Point(1, 0), new Point(7, 0));
+            canvas.DrawGeometry(Palette.Brass, Line(Palette.Solid(20, 14, 8, 220), .9), Polygon([new(-7.5, -4.8), new(1.5, 0), new(-7.5, 4.8)]));
+        });
+        // The 5-hour number, when the week does not let use all of it.
+        Nominal = Make(new Rect(-48, -1, 96, 2), canvas =>
+        {
+            foreach (var x in new[] { -46, -39, 36, 43 }) canvas.DrawLine(Round(Palette.Solid(Palette.Alpha(colors.Foam, 200)), 1.1), new Point(x, 0), new Point(x + 3, 0));
+        });
         Drop = Make(new Rect(-2, -2, 4, 4), canvas => canvas.DrawEllipse(Foam, null, new Point(), 1.1, 1.1));
     }
 
@@ -99,42 +111,40 @@ internal sealed class CardArt
         Box(canvas, colors.Card, Line(Palette.Solid(colors.Edge), 1.2), 1, 1, 288, 186, 12);
         canvas.DrawEllipse(Palette.Glow((Palette.Alpha(colors.Accent, 46), 0), (Palette.Alpha(colors.Accent, 0), 1)), null, new Point(92, 82), 90, 78);
         canvas.DrawRectangle(colors.Floor, null, new Rect(3, Ground, 284, 13));
-        Shadow(canvas, 76, 76, 6);
-        Leg(canvas, 26, 40, 122, 10, 26);
-        Leg(canvas, 112, 126, 122, 122, 138);
-        // The barrel goes back; then its front ring and the dark lip of the glass.
-        canvas.DrawGeometry(colors.Iron, Line(Palette.Solid(0, 0, 0, 110), 1),
-            Shape("73,24 | LineTo 95,24 | CurveTo 147,81,124,24,147,49 | CurveTo 95,138,147,113,124,138 | LineTo 73,138 | ClosePath 1"));
-        var seam = Shape("86,25 | CurveTo 137,81,116,25,137,50 | CurveTo 86,137,137,112,116,137");
-        canvas.DrawGeometry(null, Round(Palette.Solid(Palette.Alpha(colors.Dark, 170)), 3.2), seam);
-        canvas.DrawGeometry(null, Round(Palette.Solid(Palette.Alpha(colors.High, 95)), 1), Moved(seam, -1, -.6));
-        canvas.DrawEllipse(colors.Steel, Line(Palette.Solid(0, 0, 0, 120), 1), new Point(73, 81), 52, 57);
-        canvas.DrawEllipse(Palette.Solid(colors.Dark), null, new Point(73, 81), 47, 52);
-        for (var i = 0; i < 18; i++)
-            canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 210)), null,
-                new Point(73 + 49.5 * Math.Cos(i * Math.PI / 9), 81 + 54.5 * Math.Sin(i * Math.PI / 9)), 1.05, 1.05);
+        Shadow(canvas, 76, 62, 6);
+        // The tank hangs on a beam, so its bottom is in sight.
+        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 130), .7), 30, 3.5, 86, 4, 1.5);
+        foreach (var x in new[] { 47, 99 })
+        {
+            Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 120), .7), x - 2, 6, 4, 8, 1);
+            Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), x - 6, 10.5, 12, 4, 1.5);
+        }
+        Box(canvas, Palette.Solid(0, 0, 0, 90), null, 16.5, 15, 116, 72, 36);
+        Box(canvas, colors.Steel, Outline, 15, 12, 116, 72, 36);
+        Box(canvas, Palette.Solid(colors.Dark), null, 19, 16, 108, 64, 32);
+        for (var x = 51; x <= 95; x += 11)
+            foreach (var y in new[] { 14, 82 }) canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 210)), null, new Point(x, y), 1, 1);
     }
 
     private void Front(DrawingContext canvas)
     {
-        canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 46), 3.2), Shape("33,65 | CurveTo 59,34,36,49,46,38"));
-        canvas.DrawLine(Round(Palette.Solid(255, 255, 255, 34), 2.6), new Point(30, 83), new Point(30.6, 75));
+        canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 50), 2.6), Shape("26,38 | CurveTo 50,21,29,28,39,21 | LineTo 82,21"));
         // Weekly supply: cloud, clock, tank.
-        Pipe(canvas, "212,26 | LineTo 154,26 | CurveTo 147,33,150,26,147,29 | LineTo 147,51.5 | LineTo 127,51.5", 7);
-        Flange(canvas, 127, 51.5, 4, 12);
+        Pipe(canvas, "212,26 | LineTo 154,26 | CurveTo 147,33,150,26,147,29 | LineTo 147,51.5 | LineTo 133,51.5", 7);
+        Flange(canvas, 132, 51.5, 4, 12);
         Flange(canvas, 193, 26, 4, 12);
         var cloud = Shape("215,38 | CurveTo 211,18,200,38,198,21 | CurveTo 231,11,214,9,224,7 | CurveTo 256,8,237,2,250,2 | " +
                           "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1");
         canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -1, 2));
         canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -2, 0));
         // Supply of the 5-hour boiler: tank, clock, boiler.
-        Pipe(canvas, "130,76.5 | LineTo 147,76.5 | LineTo 147,88 | CurveTo 142,93,147,91,145,93 | LineTo 108,93 | " +
-                     "CurveTo 103,98,105,93,103,95 | LineTo 103,100", 5);
-        Flange(canvas, 130, 76.5, 3.5, 9);
+        Pipe(canvas, "147,76.5 | LineTo 147,86 | CurveTo 142,91,147,89,145,91 | LineTo 103,91", 5);
+        Pipe(canvas, "103,84 | LineTo 103,100", 6);
+        Flange(canvas, 103, 84.6, 14, 4);
         Clock(canvas, 147, 51.5, 128);
         Clock(canvas, 147, 76.5, 92);
-        Leg(canvas, 32, 44, 148, 28, 41);
-        Leg(canvas, 102, 114, 148, 105, 118);
+        Leg(canvas, 32, 45, 148, 24, 39);
+        Leg(canvas, 101, 114, 148, 107, 122);
         Shadow(canvas, 160, 36, 5);
         Shadow(canvas, 245, 42, 6);
         Pipe(canvas, "119,116 | LineTo 119,109 | CurveTo 124,104,119,106,121,104 | LineTo 142,104 | CurveTo 147,109,145,104,147,106 | LineTo 147,118", 5);

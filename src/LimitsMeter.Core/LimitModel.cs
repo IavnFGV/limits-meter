@@ -32,7 +32,7 @@ public sealed class ServiceLimits
     /// <summary>The weekly quota is used up.</summary>
     public bool Blocked { get; internal set; }
     /// <summary>At least one of the two vessels is not empty.</summary>
-    public bool HasWater => !Blocked && Now.Short != null && (Now.Short > 0 || Now.Weekly > 0);
+    public bool HasWater => !Blocked && (Now.Short > 0 || Now.Weekly > 0);
     internal double Measured;
     internal long? ActiveUntil, DroppedAt;
 
@@ -132,7 +132,16 @@ public sealed class LimitModel
     private static Reading Clean(Reading row) => row with { Weekly = Percent(row.Weekly), Short = Percent(row.Short) };
     private static double? Percent(double? value) => value is >= 0 and <= 100 ? value : null;
 
-    /// <summary>Water in the big tank: an estimate of what is left for the week outside the 5-hour boiler.</summary>
-    public static double? Tank(double? weekly, double? shorter, double ratio) =>
-        weekly is not { } all ? null : all == 0 ? 0 : shorter is not { } part ? null : Math.Max(0, all - part * ratio);
+    public const long Week = 604800, FiveHours = 18000;
+
+    /// <summary>
+    /// What can really be spent now, as a part of the 5-hour quota: the week may end before it.
+    /// Ratio is the part of the week that one full 5-hour quota costs.
+    /// </summary>
+    public static double? Boiler(double? weekly, double? shorter, double ratio) =>
+        shorter is not { } left ? null : weekly is { } week && ratio > 0 ? Math.Min(left, week / ratio) : left;
+
+    /// <summary>Percent that would be left now if the quota were used evenly until its reset.</summary>
+    public static double? Even(long? reset, long now, long length) =>
+        reset is { } at && at > now ? Math.Min(100, 100.0 * (at - now) / length) : null;
 }

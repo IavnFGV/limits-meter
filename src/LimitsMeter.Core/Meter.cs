@@ -9,12 +9,13 @@ namespace LimitsMeter.Core;
 public sealed class Meter
 {
     private static readonly (double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort)[] Samples =
-        [(94, 86, 55, 12), (92, 82, 53, 10), (89, 70, 52, 8), (89, 100, 52, 100), (20, 70, 20, 70), (20, 100, 20, 100), (0, 42, 0, 42), (100, 100, 100, 100)];
-    private const long Week = 604800, FiveHours = 18000, LookEvery = 30, Shortest = 60;
+        [(94, 86, 55, 12), (92, 82, 53, 10), (89, 70, 52, 8), (89, 100, 52, 100), (20, 70, 20, 70), (10, 100, 1, 50), (0, 42, 0, 42), (100, 100, 100, 100)];
+    private const long LookEvery = 30, Shortest = 60;
     private readonly Func<long> clock;
     private readonly Func<Task<Dictionary<Service, Reading>>> ask;
     private readonly Func<Task<Dictionary<Service, long>>> look;
     private readonly Machine[] machines = [new(2.4, 0), new(.35, 2)];
+    private readonly long demoWeek, demoHours;
     private long demoClock, nextPoll, nextLook, started;
     private int sample;
     private bool busy, looking;
@@ -24,6 +25,7 @@ public sealed class Meter
     {
         (Demo, this.clock, this.ask, this.look) = (demo, clock, ask, look);
         demoClock = clock() - 60;
+        (demoWeek, demoHours) = (demoClock + LimitModel.Week * 7 / 10, demoClock + LimitModel.FiveHours / 2);
         if (demo) NextSample();
     }
 
@@ -39,7 +41,8 @@ public sealed class Meter
     public event Action? Changed;
     /// <summary>One message for everything that has become low at the same moment.</summary>
     public event Action<string>? Alert;
-    private long Now => Demo ? demoClock : clock();
+    /// <summary>Time of the numbers: in the demo it is made up as well.</summary>
+    public long Now => Demo ? demoClock : clock();
 
     public string Footer => (Demo ? $"DEMO  {sample}/{Samples.Length}  /  click for next sample"
         : busy ? "Asking Codex and Claude..." : $"Updated {updated}  /  next in {Math.Max(0, nextPoll - clock())}s") + (Paused ? "  /  PAUSED" : "");
@@ -80,7 +83,7 @@ public sealed class Meter
         sample = sample % Samples.Length + 1;
         var (codexWeekly, codexShort, claudeWeekly, claudeShort) = Samples[sample - 1];
         demoClock += 60;
-        var (week, hours) = (demoClock - demoClock % Week + Week, demoClock - demoClock % FiveHours + FiveHours);
+        var (week, hours) = (demoWeek, demoHours);
         Accept(new()
         {
             [Service.Codex] = new(codexWeekly, week, codexShort, hours, State: ReadingState.Ok),

@@ -15,6 +15,7 @@ internal sealed class CardView : ContainerVisual
     private readonly Water tank, boiler;
     private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
+    private readonly Part nominal, evenWeekly, evenShort;
     private readonly DrawingVisual stream = new(), words = new();
     private readonly MatrixTransform pouring = new();
     private CardText? text;
@@ -23,13 +24,14 @@ internal sealed class CardView : ContainerVisual
     {
         this.dpi = dpi;
         // Everything under the card shows only through its two holes.
-        var below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(CardArt.BoilerGlass.Left, 30, 97.2, 123)) };
+        var below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(20, 17, 106, 136)) };
         Children.Add(below);
         tank = new Water(art, CardArt.TankGlass, below);
         risers = Many(6, below, art.Bubble);
         weeklyAlarm = Add(below, art.Alarm);
         boiler = new Water(art, CardArt.BoilerGlass, below);
         bubbles = Many(7, below, art.Bubble);
+        nominal = Add(below, art.Nominal);
         using (var canvas = stream.RenderOpen()) canvas.DrawRectangle(art.Foam, null, new Rect(-1.7, 0, 3.4, 1));
         (stream.Opacity, stream.Transform) = (0, pouring);
         below.Children.Add(stream);
@@ -53,6 +55,7 @@ internal sealed class CardView : ContainerVisual
         piston = Add(this, art.Piston);
         rod = Add(this, art.Rod);
         foreach (var part in new[] { wheel, rim, piston, rod }) part.Show(1);
+        (evenWeekly, evenShort) = (Add(this, art.Even), Add(this, art.Even));
         Children.Add(words);
     }
 
@@ -79,21 +82,24 @@ internal sealed class CardView : ContainerVisual
     }
 
     /// <summary>Water, fire and steam. They may be drawn less often than the wheel.</summary>
-    public void Flow(Machine machine, Reading row, bool blocked, double ratio)
+    public void Flow(Machine machine, Reading row, bool blocked, double ratio, long now)
     {
         var lit = row.Short != null && !blocked;
-        var level = blocked ? 0 : machine.Shown(row.Short);
+        var level = blocked ? 0 : LimitModel.Boiler(row.Weekly, machine.Shown(row.Short), ratio);
         var heat = lit ? Math.Pow(Math.Clamp(machine.Rpm / 48, 0, 1), .8) : 0;
         var pressure = Math.Clamp(machine.Rpm / 12, 0, 1);
         var wave = machine.Wave;
-        var supply = LimitModel.Tank(row.Weekly, level, ratio);
         var calm = 1 - pressure; // At rest the water still bubbles a little.
-        Boil(risers, tank.Draw(supply, .9, wave * .55), 104, 34, 11, supply > 0 ? .3 + .15 * pressure : 0, wave * .8);
+        Boil(risers, tank.Draw(row.Weekly, .9, wave * .55), 76, 30, 13, row.Weekly > 0 ? .3 + .15 * pressure : 0, wave * .8);
         // The height of the waves changes in steps, so that their pictures are not made again in every frame.
         var surface = boiler.Draw(level, Math.Round((.7 + 1.3 * heat) * 5) / 5, wave);
         Boil(bubbles, surface, 151, 32, 10.5, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
         Pour(machine, surface);
-        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 72, 44, 36);
+        nominal.Place(1, 0, 0, 1, 73, CardArt.BoilerGlass.Bottom - CardArt.BoilerGlass.Height * (row.Short ?? 0) / 100);
+        nominal.Show(!blocked && !machine.Refilling && row.Short - level >= 3 ? 1 : 0);
+        Mark(evenWeekly, CardArt.TankGlass, LimitModel.Even(row.WeeklyReset, now, LimitModel.Week));
+        Mark(evenShort, CardArt.BoilerGlass, LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours));
+        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 47, 48, 28);
         Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 126, 46, 24);
         warmth.Place((30 + 22 * heat) / 52, 0, 0, (13 + 8 * heat) / 21, 73, 163);
         warmth.Show(lit ? (80 + 110 * heat) / 255 : 0);
@@ -150,6 +156,17 @@ internal sealed class CardView : ContainerVisual
         }
     }
 
+    /// <summary>Slides along the round left end of the vessel.</summary>
+    private static void Mark(Part part, Rect glass, double? even)
+    {
+        if (even is { } value)
+        {
+            var (radius, up) = (glass.Height / 2, glass.Height * (value / 100 - .5));
+            part.Place(1, 0, 0, 1, glass.Left + radius - Math.Sqrt(Math.Max(0, radius * radius - up * up)), glass.Top + radius - up);
+        }
+        part.Show(even == null ? 0 : 1);
+    }
+
     private static void Light(Part part, double? value, double flash, double x, double y, double width, double height)
     {
         part.Place(width / 46, 0, 0, height / 36, x, y);
@@ -163,8 +180,8 @@ internal sealed class CardView : ContainerVisual
         text = value;
         using var canvas = words.RenderOpen();
         Text(value.Title, 13, 243, 22, Plain, width: 76);
-        Text(value.Weekly, 25, 73, 64, value.WeeklyLow ? Red : Cream);
-        Text("WEEKLY", 11, 73, 87, Plain);
+        Text(value.Weekly, 25, 73, 41, value.WeeklyLow ? Red : Cream);
+        Text("WEEKLY", 11, 73, 64, Plain);
         Text(value.Short, 22, 73, 121, value.ShortIdle ? Idle : value.ShortLow ? Red : Cream);
         Text("5H", 11, 73, 142, Plain);
         Text(value.WeeklyReset, 14, 214, 51, Plain);

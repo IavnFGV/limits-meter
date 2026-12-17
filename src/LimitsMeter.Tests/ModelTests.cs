@@ -95,10 +95,14 @@ public class ModelTests
     [Fact]
     public void The_tank_holds_what_is_not_in_the_boiler()
     {
-        Assert.Equal(0, LimitModel.Tank(20, 100, .2));
-        Assert.Equal(6, LimitModel.Tank(20, 70, .2));
-        Assert.Equal(0, LimitModel.Tank(0, null, .2));
-        Assert.Null(LimitModel.Tank(70, null, .2));
+        Assert.Equal(75, LimitModel.Boiler(49, 75, .2));
+        Assert.Equal(50, LimitModel.Boiler(10, 100, .2)!.Value, 6);
+        Assert.Equal(5, LimitModel.Boiler(1, 50, .2)!.Value, 6);
+        Assert.Equal(0, LimitModel.Boiler(0, 42, .2));
+        Assert.Equal(60, LimitModel.Boiler(null, 60, .2));
+        Assert.Equal(50, LimitModel.Even(1000 + LimitModel.FiveHours / 2, 1000, LimitModel.FiveHours));
+        Assert.Null(LimitModel.Even(1000, 1000, LimitModel.Week));
+        Assert.Null(LimitModel.Boiler(70, null, .2));
     }
 }
 
