@@ -87,7 +87,10 @@ local function flange(L,x,y,w,h)
 end
 
 local function clock(L,P,x,y,width)
-    L.shape(rect(x,y-12,width,24,12)..' | Fill Color '..rgba(P.glass,240)..' | StrokeWidth 0.9 | Stroke Color '..rgba(P.edge))
+    -- the same steel frame, dark lip and glass as on the boiler
+    L.shape(rect(x,y-12,width,24,12)..' | Fill LinearGradient Steel | StrokeWidth 1 | Stroke Color 0,0,0,130')
+    L.shape(rect(x+3,y-9,width-6,18,9)..fill(rgba(P.dark)))
+    L.shape(rect(x+4,y-8,width-8,16,8)..fill(rgba(P.glass)))
     L.shape(oval(x,y,10)..' | Fill LinearGradient Brass | StrokeWidth 0.7 | Stroke Color 20,14,8,170')
     L.shape(oval(x,y,7.4)..fill('250,243,224,255'))
     L.shape(line(x,y,x,y-5,1.4,'45,36,28,255'))
@@ -139,7 +142,7 @@ local function drawFront(meter,P)
     -- short window supply: tank > clock > boiler
     L.option('FillPipe','130,76.5 | LineTo 147,76.5 | LineTo 147,88 | CurveTo 142,93,147,91,145,93 | LineTo 108,93 | CurveTo 103,98,105,93,103,95 | LineTo 103,100')
     pipe(L,'FillPipe',5); flange(L,130,76.5,3.5,9)
-    clock(L,P,147,51.5,139); clock(L,P,147,76.5,102)
+    clock(L,P,147,51.5,128); clock(L,P,147,76.5,92)
     -- firebox and boiler supports
     leg(L,'LegC',32,44,148,28,41); leg(L,'LegD',102,114,148,105,118)
     L.shape(oval(160,GROUND,36,5)..glow('Shadow')); L.shape(oval(245,GROUND,42,6)..glow('Shadow'))
