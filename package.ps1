@@ -1,5 +1,6 @@
 # Builds dist/LimitsMeter-<version>-build.<number>-win-x64-setup.exe. Number 0 is a trial that is never published.
 # -Out puts the result elsewhere: the test of updating needs a second build.
+# REPORT_HUB_UPLOAD_TOKEN turns on sending of feedback; without it the program only saves reports.
 param([int]$Build = 0, [string]$Out = 'dist', [switch]$Fast)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -12,6 +13,10 @@ $commit = git rev-parse HEAD
 dotnet publish src/LimitsMeter.App -c Release -r win-x64 --self-contained -o "$payload\app" -nologo -v quiet `
     "-p:InformationalVersion=$full+$commit" -p:IncludeSourceRevisionInInformationalVersion=false -p:PublishReadyToRun=true -p:DebugType=none | Out-Host
 if ($LASTEXITCODE) { throw 'publish failed' }
+if ($env:REPORT_HUB_UPLOAD_TOKEN) {
+    $hub = @{ url = 'https://report-hub-178-104-84-123.nip.io/v1/reports'; token = $env:REPORT_HUB_UPLOAD_TOKEN.Trim() } | ConvertTo-Json
+    [IO.File]::WriteAllText("$payload\app\report-hub.json", $hub)
+}
 Copy-Item installer\processes.ps1, installer\update.ps1 "$payload\installer"
 Copy-Item THIRD-PARTY.md $payload
 $compiler = & ./installer/fetch-inno.ps1 | Select-Object -Last 1

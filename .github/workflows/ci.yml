@@ -10,6 +10,9 @@ on:
       release:
         type: boolean
         default: false
+    secrets:
+      REPORT_HUB_UPLOAD_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -37,8 +40,12 @@ jobs:
         shell: pwsh
         env:
           RELEASE: ${{ inputs.release }}
+          REPORT_HUB_UPLOAD_TOKEN: ${{ secrets.REPORT_HUB_UPLOAD_TOKEN }}
         run: |
           $build = if ($env:RELEASE -eq 'true') { [int](Get-Content BUILD) } else { 0 }
+          # Only a release carries the key of feedback; it must not be forgotten there.
+          if ($env:RELEASE -ne 'true') { $env:REPORT_HUB_UPLOAD_TOKEN = $null }
+          elseif (-not $env:REPORT_HUB_UPLOAD_TOKEN) { throw 'REPORT_HUB_UPLOAD_TOKEN is not set' }
           ./package.ps1 -Build $build -Fast:($env:RELEASE -ne 'true')
           ./package.ps1 -Build ($build + 1) -Out dist/next -Fast # Only to check that this build can be updated.
       - name: Install, update, uninstall
