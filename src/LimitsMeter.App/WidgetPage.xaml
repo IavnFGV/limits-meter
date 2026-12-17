@@ -4,10 +4,10 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
         <StackPanel Margin="0,0,12,0">
             <TextBlock Text="Виджет" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
-            <CheckBox x:Name="AutostartBox" Content="Запускать вместе с Windows" Click="SwitchAutostart" Margin="0,0,0,10"/>
-            <CheckBox x:Name="TopmostBox" Content="Держать поверх других окон" Click="Edited" Margin="0,0,0,10"/>
-            <CheckBox x:Name="MotionBox" Content="Анимация" Click="Edited" Margin="0,0,0,10"/>
-            <CheckBox x:Name="NotificationsBox" Content="Уведомлять, когда остаётся 10 % или меньше" Click="Edited"/>
+            <CheckBox x:Name="AutostartBox" Content="Запускать вместе с Windows" Checked="SwitchAutostart" Unchecked="SwitchAutostart" Margin="0,0,0,10"/>
+            <CheckBox x:Name="TopmostBox" Content="Держать поверх других окон" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
+            <CheckBox x:Name="MotionBox" Content="Анимация" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
+            <CheckBox x:Name="NotificationsBox" Content="Уведомлять, когда остаётся 10 % или меньше" Checked="Edited" Unchecked="Edited"/>
 
             <TextBlock Text="Размер" FontWeight="SemiBold" Margin="0,20,0,6"/>
             <ComboBox x:Name="SizeBox" Width="160" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Размер"/>

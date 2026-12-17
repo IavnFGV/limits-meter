@@ -85,11 +85,14 @@ public partial class WidgetPage : UserControl
 
     private void SwitchAutostart(object sender, RoutedEventArgs e)
     {
+        if (drawing || current == null) return;
         try { Autostart.On = AutostartBox.IsChecked == true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             ProblemText.Text = "Windows не разрешила изменить автозапуск.";
         }
+        drawing = true;
         AutostartBox.IsChecked = Autostart.On;
+        drawing = false;
     }
 }

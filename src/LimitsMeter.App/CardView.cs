@@ -28,7 +28,7 @@ internal sealed class CardView : ContainerVisual
     {
         this.dpi = dpi;
         // Everything under the card shows only through its two holes.
-        below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 114, 139)) };
+        below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 117, 139)) };
         Children.Add(below);
         tank = new Water(art, CardArt.TankGlass, below);
         risers = Many(6, below, art.Bubble);
@@ -105,7 +105,7 @@ internal sealed class CardView : ContainerVisual
         var wave = machine.Wave;
         Divide(ratio);
         var calm = 1 - pressure; // At rest the water still bubbles a little.
-        Boil(risers, tank.Draw(row.Weekly, .9, wave * .55), 81, 30, 13, row.Weekly > 0 ? .3 + .15 * pressure : 0, wave * .8);
+        Boil(risers, tank.Draw(row.Weekly, .9, wave * .55), 70, 30, 13, row.Weekly > 0 ? .3 + .15 * pressure : 0, wave * .8);
         // The height of the waves changes in steps, so that their pictures are not made again in every frame.
         var surface = boiler.Draw(level, Math.Round((.7 + 1.3 * heat) * 5) / 5, wave);
         Boil(bubbles, surface, 151, 36, 9.3, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
@@ -114,8 +114,8 @@ internal sealed class CardView : ContainerVisual
         nominal.Show(!blocked && !machine.Refilling && row.Short - level >= LimitModel.Visible ? 1 : 0);
         Mark(evenWeekly, CardArt.TankGlass, LimitModel.Even(row.WeeklyReset, now, LimitModel.Week));
         Mark(evenShort, CardArt.BoilerGlass, LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours));
-        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 46, 52, 32);
-        Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 128, 42, 22);
+        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 74, 42, 52, 28);
+        Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 130, 42, 21);
         warmth.Place((30 + 22 * heat) / 52, 0, 0, (13 + 8 * heat) / 21, 73, 163);
         warmth.Show(lit ? (80 + 110 * heat) / 255 : 0);
         ember.Show(lit ? (90 + 150 * heat) / 255 : 0);
@@ -165,14 +165,14 @@ internal sealed class CardView : ContainerVisual
         var part = machine.Refill;
         var (head, tail) = (Math.Clamp((part - .12) / .12, 0, 1), Math.Clamp((part - .64) / .16, 0, 1));
         var flows = machine.Refilling && head > tail;
-        var length = Math.Max(1, surface - 106);
-        if (flows) pouring.Matrix = new Matrix(1, 0, 0, length * (head - tail), 103, 106 + length * tail);
+        var length = Math.Max(1, surface - 114);
+        if (flows) pouring.Matrix = new Matrix(1, 0, 0, length * (head - tail), CardArt.Inlet + 3, 114 + length * tail);
         stream.Opacity = flows ? 1 : 0;
         var splash = machine.Refilling && part is > .24 and < .77;
         for (var i = -2; i <= 2; i++)
         {
             drops[i + 2].Show(splash ? .86 : 0);
-            if (splash) drops[i + 2].Place(1, 0, 0, 1, 103 + i * 3.4, surface - Math.Abs(Math.Sin(machine.Phase * 21 + i * 1.7)) * 6);
+            if (splash) drops[i + 2].Place(1, 0, 0, 1, CardArt.Inlet + 3 + i * 3.4, surface - Math.Abs(Math.Sin(machine.Phase * 21 + i * 1.7)) * 6);
         }
     }
 
@@ -218,12 +218,12 @@ internal sealed class CardView : ContainerVisual
         text = value;
         using var canvas = words.RenderOpen();
         Text(value.Title, 13, 243, 22, Plain, width: 76);
-        Text(value.Weekly, value.Weekly.Length > 3 ? 23 : 28, 73, 40, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
-        Text("НЕДЕЛЯ", 11, 73, 66, Plain);
-        Text(value.Short, 20, 73, 123, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
-        Text("5 ЧАСОВ", 10, 73, 142, Plain);
-        Text(value.WeeklyReset, 14, 214, 51, Plain);
-        Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, 196, 76, Plain);
+        Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
+        Text("НЕДЕЛЯ", 11, 74, 60, Plain);
+        Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
+        Text("5 ЧАСОВ", 10, 73, 143, Plain);
+        Text(value.WeeklyReset, 14, 214, 55.5, Plain);
+        Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, CardArt.Inlet + 49, 90.5, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
         if (value.Kind != NoteKind.None) Lamp(value.Kind == NoteKind.Alarm);
         var note = Text(value.Note, 10, 25, 170, value.Kind == NoteKind.Alarm ? Warning : Amber, left: true);
