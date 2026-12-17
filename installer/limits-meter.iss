@@ -59,11 +59,6 @@ Filename: "{app}\app\LimitsMeter.exe"; Parameters: "{code:RelaunchArguments}"; F
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
-var
-  Accounts: TWizardPage;
-  Status: array[0..1] of TNewStaticText;
-  Buttons: array[0..1] of TNewButton;
-  State: array[0..1] of String;
 
 function FirstTime: Boolean;
 begin
@@ -79,110 +74,6 @@ function RelaunchArguments(Param: String): String;
 begin
   Result := '--updated';
   if ExpandConstant('{param:DEMO|0}') = '1' then Result := Result + ' --demo';
-end;
-
-{ ---------------------------------------------------------------- page with Codex and Claude }
-function Title(I: Integer): String;
-begin
-  if I = 0 then Result := 'Codex' else Result := 'Claude';
-end;
-
-function Meter(Arguments: String): Boolean;
-var
-  Code: Integer;
-begin
-  Result := Exec(ExpandConstant('{app}\app\LimitsMeter.exe'), Arguments, '', SW_HIDE, ewWaitUntilTerminated, Code);
-end;
-
-procedure CheckAccounts;
-var
-  Lines: TArrayOfString;
-  Answer, Text: String;
-  I, N: Integer;
-begin
-  for I := 0 to 1 do begin
-    Status[I].Caption := Title(I) + ': проверяю...';
-    Buttons[I].Visible := False;
-  end;
-  WizardForm.Refresh;
-  Answer := ExpandConstant('{tmp}\accounts.txt');
-  DeleteFile(Answer);
-  Meter('--check "' + Answer + '"');
-  if not LoadStringsFromFile(Answer, Lines) then SetArrayLength(Lines, 0);
-  for I := 0 to 1 do begin
-    State[I] := 'Error';
-    for N := 0 to GetArrayLength(Lines) - 1 do
-      if Pos(Title(I) + '=', Lines[N]) = 1 then State[I] := Copy(Lines[N], Length(Title(I)) + 2, 20);
-    Text := 'не ответил. Виджет попробует ещё раз сам.';
-    if State[I] = 'Ok' then Text := 'всё готово, остатки читаются.';
-    if State[I] = 'Missing' then Text := 'программа не найдена. Без неё остатков не будет.';
-    if State[I] = 'SignIn' then Text := 'нужно войти в аккаунт.';
-    if State[I] = 'Old' then Text := 'эта версия не умеет показывать остатки, обновите её.';
-    Status[I].Caption := Title(I) + ': ' + Text;
-    Buttons[I].Visible := (State[I] = 'Missing') or (State[I] = 'SignIn');
-    if State[I] = 'SignIn' then Buttons[I].Caption := 'Войти' else Buttons[I].Caption := 'Как установить';
-  end;
-end;
-
-procedure AccountClick(Sender: TObject);
-var
-  I, Code: Integer;
-  Address: String;
-begin
-  I := TNewButton(Sender).Tag;
-  if State[I] = 'SignIn' then begin
-    Meter('--login ' + Title(I));
-    CheckAccounts;
-    exit;
-  end;
-  if I = 0 then Address := 'https://developers.openai.com/codex/cli' else Address := 'https://code.claude.com/docs/en/setup';
-  ShellExec('open', Address, '', '', SW_SHOWNORMAL, ewNoWait, Code);
-end;
-
-procedure RecheckClick(Sender: TObject);
-begin
-  CheckAccounts;
-end;
-
-procedure InitializeWizard;
-var
-  I: Integer;
-  Again: TNewButton;
-begin
-  { After the files: the installed program itself does the checking. }
-  Accounts := CreateCustomPage(wpInstalling, 'Codex и Claude',
-    'Виджет спрашивает остатки у программ codex и claude. Хватит и одной из них.');
-  for I := 0 to 1 do begin
-    Status[I] := TNewStaticText.Create(Accounts);
-    Status[I].Parent := Accounts.Surface;
-    Status[I].Top := ScaleY(8 + I * 64);
-    Status[I].Width := Accounts.SurfaceWidth;
-    Buttons[I] := TNewButton.Create(Accounts);
-    Buttons[I].Parent := Accounts.Surface;
-    Buttons[I].Top := ScaleY(28 + I * 64);
-    Buttons[I].Width := ScaleX(120);
-    Buttons[I].Height := ScaleY(25);
-    Buttons[I].Tag := I;
-    Buttons[I].Visible := False;
-    Buttons[I].OnClick := @AccountClick;
-  end;
-  Again := TNewButton.Create(Accounts);
-  Again.Parent := Accounts.Surface;
-  Again.Top := ScaleY(148);
-  Again.Width := ScaleX(140);
-  Again.Height := ScaleY(25);
-  Again.Caption := 'Проверить снова';
-  Again.OnClick := @RecheckClick;
-end;
-
-function ShouldSkipPage(PageId: Integer): Boolean;
-begin
-  Result := (PageId = Accounts.ID) and WizardSilent;
-end;
-
-procedure CurPageChanged(PageId: Integer);
-begin
-  if (PageId = Accounts.ID) and not WizardSilent then CheckAccounts;
 end;
 
 { ---------------------------------------------------------------- a running widget }

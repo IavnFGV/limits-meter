@@ -31,6 +31,8 @@ jobs:
           key: tools-${{ hashFiles('installer/fetch-inno.ps1', 'src/**/*.csproj') }}
       - name: Tests
         run: dotnet test src/LimitsMeter.Tests -c Release -nologo
+        env:
+          LIVE_INSTALL: 1 # Installs codex and claude as the widget does on a fresh computer.
       - name: Package
         shell: pwsh
         env:

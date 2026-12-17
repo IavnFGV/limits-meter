@@ -20,6 +20,7 @@ internal sealed class MeterWindow : Window
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
     private readonly Func<IReadOnlyList<MenuItem>> menu;
+    private readonly Action connect;
     private readonly Stage stage = new();
     private readonly DispatcherTimer frames, seconds;
     private readonly Stopwatch clock = new();
@@ -32,9 +33,9 @@ internal sealed class MeterWindow : Window
     private readonly ToolTip hint = new() { Placement = PlacementMode.Mouse, MaxWidth = 330 };
     private (Service Service, bool Weekly)? pointed;
 
-    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu)
+    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action connect)
     {
-        (this.meter, this.settings, this.moved, this.menu) = (meter, settings, moved, menu);
+        (this.meter, this.settings, this.moved, this.menu, this.connect) = (meter, settings, moved, menu, connect);
         Title = "Limits Meter";
         (WindowStyle, ResizeMode, ShowActivated) = (WindowStyle.None, ResizeMode.NoResize, false);
         Background = Palette.Solid(7, 11, 16);
@@ -199,13 +200,15 @@ internal sealed class MeterWindow : Window
     {
         (pointed, hint.IsOpen) = (null, false);
         rest.Stop();
-        var low = stage.Root.Transform.Inverse!.Transform(e.GetPosition(stage)).Y >= FooterTop;
+        var line = stage.Root.Transform.Inverse!.Transform(e.GetPosition(stage)).Y;
+        var low = line >= FooterTop;
         var before = Native.Cursor();
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // Returns when the button is released.
         var after = Native.Cursor();
         if (Math.Abs(after.X - before.X) < 4 && Math.Abs(after.Y - before.Y) < 4)
         {
             if (low) meter.RefreshNow();
+            else if (App.Unconnected(meter.Model[line < Second ? Service.Codex : Service.Claude].Now.State)) connect();
             return;
         }
         var (width, height) = Pixels;

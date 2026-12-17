@@ -20,6 +20,8 @@ public sealed record Settings
     public string ClaudeColor { get; init; } = "#D78763";
     /// <summary>Percent of the natural size, 290 x 398 pixels.</summary>
     public int Size { get; init; } = 100;
+    /// <summary>The way to connect Codex and Claude has been shown by itself once.</summary>
+    public bool Introduced { get; init; }
     public bool Topmost { get; init; }
     public bool Paused { get; init; }
     public bool Notifications { get; init; } = true;

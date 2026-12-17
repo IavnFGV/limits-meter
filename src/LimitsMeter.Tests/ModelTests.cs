@@ -295,7 +295,7 @@ public class MeterTests
         Assert.Equal("Лимит 5 часов исчерпан", meter.TextOf(Service.Codex, "").Note);
         meter.RefreshNow();
         Assert.Equal("Codex: нет данных", meter.TextOf(Service.Codex, "").Note);
-        Assert.Equal("Claude: войдите (правый клик)", meter.TextOf(Service.Claude, "").Note);
+        Assert.Equal("Claude: войдите, нажмите здесь", meter.TextOf(Service.Claude, "").Note);
         meter.RefreshNow();
         meter.Tick();
         Assert.StartsWith("Пример 1 из 11", meter.Footer);
@@ -315,7 +315,7 @@ public class MeterTests
         meter.Tick();
         Assert.Equal(1, asked);
         Assert.Equal("Codex: лимит недели на исходе, осталось 10%\nCodex: лимит 5 часов на исходе, осталось 7.5%", Assert.Single(told));
-        Assert.Equal("Claude: войдите (правый клик)", meter.TextOf(Service.Claude, "").Note);
+        Assert.Equal("Claude: войдите, нажмите здесь", meter.TextOf(Service.Claude, "").Note);
         Assert.Equal("--", meter.TextOf(Service.Claude, "").Weekly);
         now += 60;
         meter.Tick();

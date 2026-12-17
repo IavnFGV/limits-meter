@@ -7,23 +7,28 @@ using LimitsMeter.Core;
 
 namespace LimitsMeter.App;
 
-internal enum Section { Widget, Update, Feedback }
+internal enum Section { Widget, Connect, Update, Feedback }
 
 /// <summary>Who the program is, what is new and how to get it.</summary>
 internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownload Download, UpdateInstall Installer);
 
 public partial class SettingsWindow : Window
 {
-    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<Service, double?> share, Updates updates, Feedback feedback, Action exit)
+    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<Service, double?> share, IReadOnlyList<Connection> connections, Updates updates, Feedback feedback, Action exit)
     {
         InitializeComponent();
         WidgetScreen.Use(current, apply, share);
+        ConnectScreen.Use(connections);
         UpdateScreen.Use(updates, exit);
         UpdateScreen.Changed += () => NewDot.Visibility = updates.Checker.State == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
         FeedbackScreen.Use(feedback);
         VersionText.Text = $"Версия {UpdatePage.Title(updates.App.Version)}";
         SourceInitialized += (_, _) => Native.DarkTitle(new WindowInteropHelper(this).Handle);
-        Closed += (_, _) => UpdateScreen.Stop();
+        Closed += (_, _) =>
+        {
+            UpdateScreen.Stop();
+            ConnectScreen.Stop();
+        };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
 
@@ -40,9 +45,10 @@ public partial class SettingsWindow : Window
 
     private void SelectSection(object sender, SelectionChangedEventArgs e)
     {
-        UIElement[] screens = [WidgetScreen, UpdateScreen, FeedbackScreen];
+        UIElement[] screens = [WidgetScreen, ConnectScreen, UpdateScreen, FeedbackScreen];
         for (var i = 0; i < screens.Length; i++)
             screens[i].Visibility = i == Navigation.SelectedIndex ? Visibility.Visible : Visibility.Collapsed;
+        if (Navigation.SelectedIndex == (int)Section.Connect) ConnectScreen.Begin();
         if (Navigation.SelectedIndex == (int)Section.Update) UpdateScreen.Begin();
     }
 }

@@ -28,13 +28,14 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
         var row = limits.Now;
         var broken = row.State switch
         {
-            ReadingState.Missing => $"{service} не установлен",
-            ReadingState.SignIn => $"{service}: войдите (правый клик)",
+            ReadingState.Missing => $"{service} не подключён",
+            ReadingState.SignIn => $"{service}: войдите, нажмите здесь",
             ReadingState.Old => $"{service}: обновите программу",
             ReadingState.Error => $"{service}: нет данных",
             _ => null,
         };
-        if (broken != null) return (broken, NoteKind.Alarm);
+        // One program is enough, so a missing one is not an alarm.
+        if (broken != null) return (broken, row.State == ReadingState.Missing ? NoteKind.None : NoteKind.Alarm);
         if (limits.Blocked) return ("Лимит недели исчерпан", NoteKind.Alarm);
         if (row.Short <= 0) return ("Лимит 5 часов исчерпан", NoteKind.Alarm);
         if (limits.Age(now) is { } age) return ($"Данные {age / 60} мин назад", NoteKind.Caution);

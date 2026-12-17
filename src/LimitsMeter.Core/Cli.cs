@@ -16,8 +16,11 @@ public sealed class Cli(string dataFolder)
             foreach (var extension in new[] { ".exe", ".cmd", ".bat" })
                 if (File.Exists(Path.Combine(folder, name + extension))) return Path.Combine(folder, name + extension);
         // A program installed a minute ago may not be in our PATH yet.
+        var local = Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "";
         string[] usual =
         [
+            Path.Combine(local, "Programs", "OpenAI", "Codex", "bin", name + ".exe"),
+            Path.Combine(local, "Microsoft", "WinGet", "Links", name + ".exe"),
             Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? "", ".local", "bin", name + ".exe"),
             Path.Combine(Environment.GetEnvironmentVariable("APPDATA") ?? "", "npm", name + ".cmd"),
         ];
@@ -25,13 +28,46 @@ public sealed class Cli(string dataFolder)
     }
 
     /// <summary>Opens the sign-in of the program itself in a console window and waits until it is closed.</summary>
-    public static async Task SignIn(Service service)
+    public static async Task SignIn(Service service, CancellationToken stop = default)
     {
         if (Find(service) is not { } path) return;
         var command = service == Service.Claude ? "auth login" : "login";
         using var process = Process.Start(new ProcessStartInfo(SystemFile("cmd.exe"), $"/d /s /c \"\"{path}\" {command}\"")
             { UseShellExecute = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
-        if (process != null) await process.WaitForExitAsync();
+        if (process != null) await Finish(process, stop);
+    }
+
+    /// <summary>Runs the official installer of the program without a window. True when the program is there afterwards.</summary>
+    public static async Task<bool> Install(Service service, CancellationToken stop)
+    {
+        var address = service == Service.Claude ? "https://claude.ai/install.ps1" : "https://chatgpt.com/codex/install.ps1";
+        var start = new ProcessStartInfo(SystemFile(@"WindowsPowerShell\v1.0\powershell.exe"))
+        {
+            WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+        };
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+            $"$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; Invoke-RestMethod {address} | Invoke-Expression" })
+            start.ArgumentList.Add(argument);
+        start.Environment.Remove("PSModulePath"); // That of PowerShell 7 hides the built-in commands.
+        start.Environment["CODEX_NON_INTERACTIVE"] = "1";
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start");
+        process.StandardInput.Close();
+        process.BeginOutputReadLine(); // Read and dropped, or a full pipe would stop it.
+        process.BeginErrorReadLine();
+        await Finish(process, stop);
+        return process.ExitCode == 0 && Find(service) != null;
+    }
+
+    private static async Task Finish(Process process, CancellationToken stop)
+    {
+        try { await process.WaitForExitAsync(stop); }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } // Only what has been started here.
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            throw;
+        }
     }
 
     public Conversation Start(string path, string arguments)

@@ -6,7 +6,7 @@ namespace LimitsMeter.Tests;
 public sealed class UsageTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 12, 17, 19, 0, 0, DateTimeKind.Local);
-    private static readonly string[] Names = ["PATH", "USERPROFILE", "APPDATA", "FAKE_MODE", "FAKE_CALLS"];
+    private static readonly string[] Names = ["PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "FAKE_MODE", "FAKE_CALLS"];
     private readonly string work = Directory.CreateTempSubdirectory("limits meter ").FullName;
     private readonly string?[] before = [.. Names.Select(Environment.GetEnvironmentVariable)];
 
@@ -52,6 +52,7 @@ public sealed class UsageTests : IDisposable
         Environment.SetEnvironmentVariable("FAKE_CALLS", calls);
         Environment.SetEnvironmentVariable("USERPROFILE", work);
         Environment.SetEnvironmentVariable("APPDATA", work);
+        Environment.SetEnvironmentVariable("LOCALAPPDATA", work);
         Environment.SetEnvironmentVariable("PATH", bin);
         var usage = new Usage(Path.Combine(work, "data"));
 
@@ -71,6 +72,13 @@ public sealed class UsageTests : IDisposable
 
         Environment.SetEnvironmentVariable("PATH", Path.Combine(work, "nothing here"));
         Assert.All((await Read("good")).Values, row => Assert.Equal(ReadingState.Missing, row.State));
+        // Fresh installations are found although PATH does not know them yet.
+        foreach (var (service, file) in new[] { (Service.Codex, @"Programs\OpenAI\Codex\bin\codex.exe"), (Service.Claude, @".local\bin\claude.exe") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(work, file))!);
+            File.WriteAllText(Path.Combine(work, file), "");
+            Assert.Equal(Path.Combine(work, file), Cli.Find(service));
+        }
 
         async Task<Dictionary<Service, Reading>> Read(string mode)
         {

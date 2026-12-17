@@ -236,7 +236,7 @@ internal sealed class CardView : ContainerVisual
         Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, CardArt.Inlet + 49, 90.5, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
         if (value.Kind != NoteKind.None) Lamp(value.Kind == NoteKind.Alarm);
-        var note = Text(value.Note, 10, 25, 170, value.Kind == NoteKind.Alarm ? Warning : Amber, left: true);
+        var note = Text(value.Note, 10, 25, 170, value.Kind switch { NoteKind.Alarm => Warning, NoteKind.Caution => Amber, _ => Calm }, left: true);
         if (25 + note < 222) Text(value.Pace, 9, 279, 178.5, Calm, right: true); // Next to a long forecast there is no room for it.
 
         // The sign and the plate tell an alarm also to those who do not see the difference of colors.

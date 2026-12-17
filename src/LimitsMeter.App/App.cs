@@ -17,6 +17,7 @@ internal sealed partial class App : Application
     private readonly Feedback feedback;
     private readonly Updates updates;
     private readonly Meter meter;
+    private readonly IReadOnlyList<Connection> connections;
     private readonly MeterWindow window;
     private readonly TrayIcon tray;
     private readonly ReadingState[] states = [ReadingState.Ok, ReadingState.Ok];
@@ -27,13 +28,8 @@ internal sealed partial class App : Application
     [STAThread]
     private static int Main(string[] arguments)
     {
-        // For the installer: what it can tell about codex and claude, and the sign-in.
+        // For the check of the installer: asks codex and claude once, without a window.
         if (arguments is ["--check", var file]) return Check(file);
-        if (arguments is ["--login", var name] && Enum.TryParse<Service>(name, ignoreCase: true, out var service))
-        {
-            Cli.SignIn(service).GetAwaiter().GetResult();
-            return 0;
-        }
         // --demo 3 starts with the third sample.
         var demo = arguments.Contains("--demo");
         var sample = demo && int.TryParse(arguments.ElementAtOrDefault(Array.IndexOf(arguments, "--demo") + 1), out var number) ? number : 1;
@@ -88,10 +84,11 @@ internal sealed partial class App : Application
             demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds())) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Pause(settings.Paused);
+        connections = [.. LimitModel.Services.Select(service => Connect(service, usage))];
         tray = new TrayIcon(() => { if (window!.IsVisible) window.Hide(); else ShowWidget(); }, Items);
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
         meter.Changed += Told;
-        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items);
+        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, () => Open(Section.Connect));
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => tray.Dispose();
         SessionEnding += (_, _) => Shutdown();
@@ -117,8 +114,7 @@ internal sealed partial class App : Application
         new("Анимация", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
         new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
         new(null),
-        new("Войти в Codex", () => SignIn(Service.Codex)),
-        new("Войти в Claude", () => SignIn(Service.Claude)),
+        new("Подключить Codex и Claude…", () => Open(Section.Connect)),
         new(null),
         new("Настройки…", () => Open(Section.Widget)),
         new("Версия и обновления…", () => Open(Section.Update)),
@@ -127,18 +123,32 @@ internal sealed partial class App : Application
         new("Выйти", Shutdown),
     ];
 
-    private async void SignIn(Service service)
+    private Connection Connect(Service service, Usage usage)
     {
-        if (Cli.Find(service) == null) tray.Tell("Limits Meter", $"Программа {service.ToString().ToLowerInvariant()} не найдена. Сначала установите её.");
-        await Cli.SignIn(service);
-        if (!meter.Demo) meter.RefreshNow();
+        var connection = meter.Demo ? Rehearsal(service)
+            : new Connection(service, () => Task.Run(() => usage.Read(service)), stop => Cli.Install(service, stop), stop => Cli.SignIn(service, stop));
+        connection.Changed += () =>
+        {
+            // The widget learns at once what has been connected here.
+            if (!meter.Demo && connection.Step == ConnectStep.Ready && meter.Model[service].Now.State != ReadingState.Ok) meter.RefreshNow();
+        };
+        return connection;
+    }
+
+    /// <summary>In the demo the same way is shown, but nothing is installed.</summary>
+    private static Connection Rehearsal(Service service)
+    {
+        var state = ReadingState.Missing;
+        return new Connection(service, async () => { await Task.Delay(700); return new Reading(84, null, 62, null, State: state); },
+            async stop => { await Task.Delay(4000, stop); state = ReadingState.SignIn; return true; },
+            async stop => { await Task.Delay(3000, stop); state = ReadingState.Ok; });
     }
 
     private void Open(Section section)
     {
         if (settingsWindow == null)
         {
-            settingsWindow = new SettingsWindow(() => settings, Change, meter.MeasuredShare, updates, feedback, Shutdown);
+            settingsWindow = new SettingsWindow(() => settings, Change, meter.MeasuredShare, connections, updates, feedback, Shutdown);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Open(section);
@@ -168,7 +178,12 @@ internal sealed partial class App : Application
             Note(row.State == ReadingState.Ok ? null : new EventError(row.State.ToString(), null, null), $"poll_{service}".ToLowerInvariant());
         }
         tray.Tip(string.Join("\n", lines));
+        if (meter.Demo || settings.Introduced || !LimitModel.Services.All(service => Unconnected(meter.Model[service].Now.State))) return;
+        Change(settings with { Introduced = true });
+        Open(Section.Connect);
     }
+
+    internal static bool Unconnected(ReadingState state) => state is ReadingState.Missing or ReadingState.SignIn or ReadingState.Old;
 
     private void Note(EventError? error, string operation) =>
         journal.Add(new JournalEvent(Guid.NewGuid().ToString(), error == null ? "succeeded" : "failed", operation, error));
