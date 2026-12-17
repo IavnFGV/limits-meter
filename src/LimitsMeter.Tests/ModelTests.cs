@@ -87,7 +87,7 @@ public class ModelTests
     {
         Accept(Row(50, 50) with { Observed = 500 });
         Accept(Row(60, 60) with { Observed = 400 });
-        Assert.Null(Codex.Now.Weekly);
+        Assert.Equal(50, Codex.Now.Weekly);
         Accept(Row(101, -1));
         Assert.Equal((null, null), (Codex.Now.Weekly, Codex.Now.Short));
     }
@@ -103,6 +103,101 @@ public class ModelTests
         Assert.Equal(50, LimitModel.Even(1000 + LimitModel.FiveHours / 2, 1000, LimitModel.FiveHours));
         Assert.Null(LimitModel.Even(1000, 1000, LimitModel.Week));
         Assert.Null(LimitModel.Boiler(70, null, .2));
+    }
+
+    [Fact]
+    public void A_failed_poll_keeps_the_last_good_numbers_for_half_an_hour()
+    {
+        Accept(Row(50, 40, now + 90000, now + 1000));
+        Accept(null);
+        Assert.Equal((50, 40, null), (Codex.Now.Weekly, Codex.Now.Short, Codex.Age(now))); // One minute is not worth telling.
+        now += 600;
+        Accept(null);
+        Assert.Equal(720, Codex.Age(now));
+        Assert.Equal("DATA 12 MIN OLD", Text().Note);
+        now += 400;
+        Accept(null);
+        Assert.Equal((50, null), (Codex.Now.Weekly, Codex.Now.Short)); // Its reset has passed.
+        now += 800;
+        Accept(null);
+        Assert.Equal((null, ReadingState.Error), (Codex.Now.Weekly, Codex.Now.State));
+        Accept(Row(50, 40));
+        Accept(new Reading(State: ReadingState.SignIn));
+        Assert.Null(Codex.Now.Weekly); // This one is told at once.
+    }
+
+    private CardText Text() => CardText.For("", Service.Codex, Codex, now, .2, TimeZoneInfo.Utc);
+
+    [Fact]
+    public void The_week_is_foretold_only_when_it_does_not_last()
+    {
+        now = 1_797_500_040 - 60; // Thursday, 2026-12-17 09:34 UTC
+        var start = now + 60 - 2 * 86400;
+        Accept(Row(60, 90, start + LimitModel.Week));
+        // 40% in two days: the other 60% last three days more.
+        Assert.Equal(now + 3 * 86400, Codex.WeekEnds(now));
+        Assert.Equal(("WEEK ENDS ~SUN 10:00", NoteKind.Caution), (Text().Note, Text().Kind));
+        Accept(Row(75, 90, start + LimitModel.Week));
+        Assert.Null(Codex.WeekEnds(now));
+        Assert.Equal(("", NoteKind.None), (Text().Note, Text().Kind));
+        model = new();
+        Accept(Row(60, 90, now + 60 + LimitModel.Week - 3600)); // Too early to tell.
+        Assert.Null(Codex.WeekEnds(now));
+    }
+
+    [Fact]
+    public void Five_hours_are_foretold_only_during_work()
+    {
+        now = 1_797_500_040;
+        var reset = now + 3 * 3600;
+        Accept(Row(90, 50, null, reset));
+        Assert.Null(Codex.ShortEnds(now));
+        for (var i = 1; i <= 5; i++) Accept(Row(90, 50 - i, null, reset));
+        Assert.Equal(now + 45 * 60, Codex.ShortEnds(now)); // 1% a minute.
+        Assert.Equal(("5H ENDS ~10:30", "-1.0% / MIN"), (Text().Note, Text().Pace));
+        now += 900;
+        Assert.Null(Codex.ShortEnds(now));
+    }
+
+    [Fact]
+    public void An_empty_or_useless_boiler_is_told_in_words()
+    {
+        Accept(Row(60, 0));
+        Assert.Equal(("5H EMPTY", NoteKind.Alarm), (Text().Note, Text().Kind));
+        Accept(Row(12, 100));
+        Assert.Equal(("WEEK IS THE LIMIT", NoteKind.Caution), (Text().Note, Text().Kind));
+    }
+}
+
+public sealed class HistoryTests : IDisposable
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("limits-meter-").FullName;
+    private string File => Path.Combine(folder, "history.csv");
+    public void Dispose() => Directory.Delete(folder, true);
+
+    [Fact]
+    public void The_share_of_the_boiler_is_measured_and_survives_a_restart()
+    {
+        long now = 1_797_500_000, week = now + 400_000, hours = now + 10_000;
+        var history = new History(File, now);
+        history.Add(Service.Codex, Row(90, 100), now);
+        history.Add(Service.Codex, Row(84, 60), now += 600);
+        Assert.Null(history.Share(Service.Codex)); // Too little yet.
+        hours += 18_000;
+        history.Add(Service.Codex, Row(84, 100), now += 600); // A refill is not a use.
+        history.Add(Service.Codex, Row(75, 40), now += 600);
+        history.Add(Service.Codex, Row(75, 40), now += 600);
+        Assert.Equal(.15, history.Share(Service.Codex)!.Value, 6);
+        Assert.Null(history.Share(Service.Claude));
+        Assert.Equal(4, System.IO.File.ReadAllLines(File).Length);
+
+        System.IO.File.AppendAllText(File, "half a li\n");
+        Assert.Equal(.15, new History(File, now).Share(Service.Codex)!.Value, 6);
+        Assert.Equal(4, System.IO.File.ReadAllLines(File).Length);
+        Assert.Null(new History(File, now + 40 * 86400).Share(Service.Codex));
+        Assert.Empty(System.IO.File.ReadAllLines(File));
+
+        Reading Row(double weekly, double shorter) => new(weekly, week, shorter, hours, State: ReadingState.Ok);
     }
 }
 
@@ -166,15 +261,21 @@ public class MeterTests
         Assert.Equal(("94%", "12%"), (meter.TextOf(Service.Codex, "").Weekly, meter.TextOf(Service.Claude, "").Short));
         meter.RefreshNow();
         var low = meter.TextOf(Service.Claude, "");
-        Assert.Equal(("10%", true, "5H QUOTA LOW"), (low.Short, low.ShortLow, low.Note));
+        Assert.Equal(("10%", true, NoteKind.Alarm), (low.Short, low.ShortLow, low.Kind));
+        Assert.StartsWith("5H ENDS ~", low.Note);
         for (var i = 0; i < 5; i++) meter.RefreshNow();
         var blocked = meter.TextOf(Service.Claude, "");
-        Assert.Equal(("42%", "HOLD", "WEEKLY LIMIT REACHED"), (blocked.Short, blocked.ShortReset, blocked.Note));
-        Assert.StartsWith("DEMO  7/8", meter.Footer);
+        Assert.Equal(("42%", "↑ WEEK", "WEEKLY LIMIT REACHED"), (blocked.Short, blocked.ShortReset, blocked.Note));
+        Assert.StartsWith("DEMO  7/11", meter.Footer);
+        for (var i = 0; i < 3; i++) meter.RefreshNow();
+        Assert.Equal(("DATA 12 MIN OLD", true), (meter.TextOf(Service.Claude, "").Note, meter.TextOf(Service.Claude, "").Faded));
+        Assert.Equal("5H EMPTY", meter.TextOf(Service.Codex, "").Note);
         meter.RefreshNow();
+        Assert.Equal("CODEX: NO DATA", meter.TextOf(Service.Codex, "").Note);
+        Assert.Equal("CLAUDE: SIGN IN (RIGHT CLICK)", meter.TextOf(Service.Claude, "").Note);
         meter.RefreshNow();
         meter.Tick();
-        Assert.StartsWith("DEMO  1/8", meter.Footer);
+        Assert.StartsWith("DEMO  1/11", meter.Footer);
         Assert.Equal(0, asked);
     }
 
@@ -184,7 +285,7 @@ public class MeterTests
         var meter = Create();
         var told = new List<string>();
         meter.Alert += told.Add;
-        Assert.Equal(("--", "", false), (meter.TextOf(Service.Codex, "").Weekly, meter.TextOf(Service.Codex, "").Note, meter.TextOf(Service.Codex, "").Warning));
+        Assert.Equal(("--", "", NoteKind.None), (meter.TextOf(Service.Codex, "").Weekly, meter.TextOf(Service.Codex, "").Note, meter.TextOf(Service.Codex, "").Kind));
         Answer(Service.Codex, 10, 7.5);
         Answer(Service.Claude, null, null, ReadingState.SignIn);
         meter.Tick();
@@ -215,7 +316,6 @@ public class MeterTests
         now += 30;
         meter.Tick();
         Assert.True(meter.Moving);
-        Assert.Equal("WORKING  ", meter.TextOf(Service.Codex, "").Note);
         meter.Pause(true);
         Assert.False(meter.Moving || meter.Alive(Service.Codex) || meter.Alive(Service.Claude));
         Assert.EndsWith("PAUSED", meter.Footer);

@@ -23,7 +23,8 @@ public sealed class ServiceLimits
 
     internal readonly Window WeeklyWindow = new(), ShortWindow = new();
     internal Reading? Previous;
-    internal long PreviousAt;
+    internal long GoodAt;
+    internal bool Failed;
 
     /// <summary>Empty until the first answer, and that is not an error.</summary>
     public Reading Now { get; internal set; } = new(State: ReadingState.Ok);
@@ -38,6 +39,31 @@ public sealed class ServiceLimits
 
     public bool Working(long now) => ActiveUntil is { } until && now <= until;
 
+    /// <summary>Seconds since the last good answer when later polls have failed; null while that is not worth telling.</summary>
+    public long? Age(long now) => Failed && Now.State == ReadingState.Ok && now - GoodAt >= 120 ? now - GoodAt : null;
+
+    /// <summary>When the week runs out at the average speed since its beginning; null when it lasts until the reset or it is too early to tell.</summary>
+    public long? WeekEnds(long now) => Average(Now.Weekly, Now.WeeklyReset, now, LimitModel.Week, 12 * 3600, 3600);
+
+    /// <summary>The same for the 5-hour quota, only during work: by the last minutes if they show enough, else by the average.</summary>
+    public long? ShortEnds(long now)
+    {
+        if (Pace(now) == null || Now.Short is not { } left || Now.ShortReset is not { } reset) return null;
+        var samples = ShortWindow.Samples;
+        if (samples.Count < 2 || samples[0].Value - left < 4) return Average(left, reset, now, LimitModel.FiveHours, 1800, 600);
+        var seconds = Math.Max(LimitModel.Shortest, samples[^1].At - samples[0].At);
+        return Before(now + left * seconds / (samples[0].Value - left), reset, 600);
+    }
+
+    private static long? Average(double? value, long? reset, long now, long length, long least, long margin)
+    {
+        if (value is not { } left || reset is not { } at || left > 95) return null;
+        var passed = now - (at - length);
+        return passed < least || at <= now ? null : Before(now + left * passed / (100 - left), at, margin);
+    }
+
+    private static long? Before(double end, long reset, long margin) => end < reset - margin ? (long)end : null;
+
     /// <summary>Percent per minute, or null when nothing is being spent now.</summary>
     public double? Pace(long now) =>
         Blocked || !(Working(now) || DroppedAt is { } at && now - at <= LimitModel.Fresh) ? null : Measured;
@@ -51,9 +77,12 @@ public sealed class ServiceLimits
 public sealed class LimitModel
 {
     internal const long Fresh = 180;
-    private const long Span = 900, Shortest = 180;
+    /// <summary>The boiler is drawn lower than its number only when the difference can be seen.</summary>
+    public const double Visible = 3;
+    internal const long Shortest = 180;
+    private const long Span = 900, Trusted = 1800;
     /// <summary>The same reset is reported a little differently each time; a real one moves by hours.</summary>
-    private const long Jitter = 600;
+    internal const long Jitter = 600;
     private const double LowLevel = 10;
     private static readonly int[] Schedule = [60, 120, 300, 600];
     private int tier, quiet;
@@ -90,11 +119,18 @@ public sealed class LimitModel
             var before = item.Previous;
             if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
             item.RefilledFrom = null;
+            item.Failed = row.State == ReadingState.Error;
+            if (item.Failed && item.Now.State == ReadingState.Ok && item.GoodAt > 0 && now - item.GoodAt <= Trusted)
+            {
+                Keep(item, now);
+                if (item.Working(now)) activity = true;
+                continue;
+            }
+            if (!item.Failed) item.GoodAt = now;
             item.Now = row;
             var weekly = Take(item, service, before, row, weekly: true, now, alerts, ref activity);
             var shorter = Take(item, service, before, row, weekly: false, now, alerts, ref activity);
             item.Previous = row;
-            item.PreviousAt = now;
             item.Blocked = row.Weekly == 0;
             item.Measured = shorter ?? weekly ?? 0;
             if (item.Working(now)) activity = true;
@@ -102,6 +138,14 @@ public sealed class LimitModel
         if (activity) (quiet, tier) = (0, 0);
         else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
         return (Schedule[tier], alerts);
+    }
+
+    /// <summary>One failed poll is no reason to lose good numbers. What has been reset since then is not known any more.</summary>
+    private static void Keep(ServiceLimits item, long now)
+    {
+        if (item.Now.WeeklyReset <= now) item.Now = item.Now with { Weekly = null, WeeklyReset = null };
+        if (item.Now.ShortReset <= now) item.Now = item.Now with { Short = null, ShortReset = null };
+        item.Blocked = item.Now.Weekly == 0;
     }
 
     private static double? Take(ServiceLimits item, Service service, Reading? before, Reading row, bool weekly, long now,

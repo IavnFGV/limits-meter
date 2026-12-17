@@ -153,7 +153,7 @@ internal sealed class MeterWindow : Window
     {
         var (card, machine, limits) = (cards[(int)service], meter.MachineOf(service), meter.Model[service]);
         card.Turn(machine);
-        card.Flow(machine, limits.Now, limits.Blocked, settings.BoilerShare / 100.0, meter.Now);
+        card.Flow(machine, limits, meter.ShareOf(service), meter.Now);
     }
 
     private void Press(object sender, MouseButtonEventArgs e)

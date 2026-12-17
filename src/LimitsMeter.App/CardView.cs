@@ -10,13 +10,16 @@ internal sealed class CardView : ContainerVisual
 {
     private static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
     private static readonly Brush Cream = Palette.Solid(255, 248, 232), Plain = Palette.Solid(255, 244, 219), Red = Palette.Solid(255, 111, 113),
-        Idle = Palette.Solid(171, 185, 183), Warning = Palette.Solid(255, 140, 130), Calm = Palette.Solid(205, 196, 172), Halo = Palette.Solid(6, 14, 20, 120);
+        Idle = Palette.Solid(171, 185, 183), Warning = Palette.Solid(255, 140, 130), Calm = Palette.Solid(205, 196, 172), Amber = Palette.Solid(255, 196, 92),
+        Plate = Palette.Solid(92, 14, 20, 235), LampRed = Palette.Solid(226, 44, 48), LampAmber = Palette.Solid(236, 160, 44), Matte = Palette.Solid(104, 112, 118, 120), Halo = Palette.Solid(6, 14, 20, 120);
     private readonly double dpi;
     private readonly Water tank, boiler;
     private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
     private readonly Part nominal, evenWeekly, evenShort;
     private readonly DrawingVisual stream = new(), words = new(), scale = new();
+    private readonly DrawingVisual noWeek = new(), noHours = new();
+    private readonly ContainerVisual below;
     private double scaled;
     private readonly MatrixTransform pouring = new();
     private CardText? text;
@@ -25,7 +28,7 @@ internal sealed class CardView : ContainerVisual
     {
         this.dpi = dpi;
         // Everything under the card shows only through its two holes.
-        var below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 114, 139)) };
+        below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 114, 139)) };
         Children.Add(below);
         tank = new Water(art, CardArt.TankGlass, below);
         risers = Many(6, below, art.Bubble);
@@ -39,6 +42,11 @@ internal sealed class CardView : ContainerVisual
         below.Children.Add(stream);
         drops = Many(5, below, art.Drop);
         shortAlarm = Add(below, art.Alarm);
+        foreach (var (visual, glass) in new[] { (noWeek, CardArt.TankGlass), (noHours, CardArt.BoilerGlass) })
+        {
+            using (var canvas = visual.RenderOpen()) canvas.DrawRectangle(Matte, null, glass);
+            below.Children.Add(visual);
+        }
 
         var card = new DrawingVisual();
         using (var canvas = card.RenderOpen()) canvas.DrawImage(art.Card, new Rect(0, 0, CardArt.Width, CardArt.Height));
@@ -84,9 +92,13 @@ internal sealed class CardView : ContainerVisual
     }
 
     /// <summary>Water, fire and steam. They may be drawn less often than the wheel.</summary>
-    public void Flow(Machine machine, Reading row, bool blocked, double ratio, long now)
+    public void Flow(Machine machine, ServiceLimits limits, double ratio, long now)
     {
-        var lit = row.Short != null && !blocked;
+        var (row, blocked) = (limits.Now, limits.Blocked);
+        Fade(below, limits.Age(now) != null ? .5 : 1);
+        Fade(noWeek, row.Weekly == null ? 1 : 0); // Grey glass: not known, which is not the same as empty.
+        Fade(noHours, row.Short == null ? 1 : 0);
+        var lit = row.Short > 0 && !blocked;
         var level = blocked ? 0 : LimitModel.Boiler(row.Weekly, machine.Shown(row.Short), ratio);
         var heat = lit ? Math.Pow(Math.Clamp(machine.Rpm / 48, 0, 1), .8) : 0;
         var pressure = Math.Clamp(machine.Rpm / 12, 0, 1);
@@ -99,7 +111,7 @@ internal sealed class CardView : ContainerVisual
         Boil(bubbles, surface, 151, 36, 9.3, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
         Pour(machine, surface);
         nominal.Place(1, 0, 0, 1, 73, CardArt.BoilerGlass.Bottom - CardArt.BoilerGlass.Height * (row.Short ?? 0) / 100);
-        nominal.Show(!blocked && !machine.Refilling && row.Short - level >= 3 ? 1 : 0);
+        nominal.Show(!blocked && !machine.Refilling && row.Short - level >= LimitModel.Visible ? 1 : 0);
         Mark(evenWeekly, CardArt.TankGlass, LimitModel.Even(row.WeeklyReset, now, LimitModel.Week));
         Mark(evenShort, CardArt.BoilerGlass, LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours));
         Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 46, 52, 32);
@@ -129,6 +141,11 @@ internal sealed class CardView : ContainerVisual
             part.Place(width / 5, 0, -lean / 18, tall / 18, 73 + i * (5 + 3.4 * heat), CardArt.Ground - 2);
             part.Show(lit ? 1 : 0);
         }
+    }
+
+    private static void Fade(ContainerVisual visual, double opacity)
+    {
+        if (visual.Opacity != opacity) visual.Opacity = opacity;
     }
 
     private static void Boil(Part[] bubbles, double surface, double bottom, double left, double step, double strength, double wave)
@@ -201,19 +218,32 @@ internal sealed class CardView : ContainerVisual
         text = value;
         using var canvas = words.RenderOpen();
         Text(value.Title, 13, 243, 22, Plain, width: 76);
-        Text(value.Weekly, value.Weekly.Length > 3 ? 23 : 28, 73, 40, value.WeeklyLow ? Red : Cream);
+        Text(value.Weekly, value.Weekly.Length > 3 ? 23 : 28, 73, 40, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
         Text("WEEKLY", 11, 73, 66, Plain);
-        Text(value.Short, 20, 73, 123, value.ShortIdle ? Idle : value.ShortLow ? Red : Cream);
+        Text(value.Short, 20, 73, 123, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
         Text("5H", 10, 73, 142, Plain);
         Text(value.WeeklyReset, 14, 214, 51, Plain);
         Text(value.ShortReset, 14, 196, 76, Plain);
-        Text(value.Note, 10, 12, 170, value.Warning ? Warning : Calm, left: true);
+        if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
+        if (value.Kind != NoteKind.None) Lamp(value.Kind == NoteKind.Alarm);
+        Text(value.Note, 10, 25, 170, value.Kind == NoteKind.Alarm ? Warning : Amber, left: true);
+        Text(value.Pace, 9, 279, 178.5, Calm, right: true);
 
-        void Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false)
+        // The sign and the plate tell an alarm also to those who do not see the difference of colors.
+        void Lamp(bool alarm)
+        {
+            canvas.DrawEllipse(Palette.Brass, null, new Point(15.5, 178.2), 5.6, 5.6);
+            canvas.DrawEllipse(alarm ? LampRed : LampAmber, null, new Point(15.5, 178.2), 4.4, 4.4);
+            if (!alarm) return;
+            canvas.DrawRoundedRectangle(Cream, null, new Rect(14.8, 175.2, 1.4, 3.7), .7, .7);
+            canvas.DrawEllipse(Cream, null, new Point(15.5, 180.6), .8, .8);
+        }
+
+        void Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false)
         {
             if (line == "") return;
             var main = Format(brush);
-            var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / 2, y - main.Height / 2 - 1);
+            var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / (right ? 1 : 2), y - main.Height / 2 - 1);
             var edge = Format(Halo);
             foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) }) canvas.DrawText(edge, new Point(place.X + dx, place.Y + dy));
             canvas.DrawText(main, place);

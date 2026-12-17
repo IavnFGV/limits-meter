@@ -23,12 +23,12 @@ internal sealed class Palette
         Glass = Mix(accent, Rgb(6, 11, 16), .92);
         Foam = Mix(accent, Colors.White, .45);
         // Darkening a warm accent with blue makes mud, so the liquid is a richer, darker accent instead.
-        (Water, Deep) = (Liquid(.74), Liquid(.27));
+        (Water, Deep) = (Liquid(.63), Liquid(.27));
         CardLow = Mix(accent, Rgb(7, 11, 16), .95);
         Steel = Down((High, 0), (Mid, .28), (Low, 1));
         Iron = Down((Mid, 0), (Low, .35), (Dark, 1));
         Card = Down((Mix(accent, Rgb(20, 28, 36), .90), 0), (CardLow, 1));
-        Cloud = Down((Mix(accent, Colors.White, .22), 0), (Mix(accent, Rgb(10, 30, 42), .42), 1));
+        Cloud = Down((Mix(accent, Colors.White, .10), 0), (Mix(accent, Rgb(10, 30, 42), .30), .45), (Mix(accent, Rgb(10, 30, 42), .60), 1));
         Floor = Down((Alpha(Edge, 70), 0), (Alpha(Edge, 0), 1));
 
         Color Metal(byte r, byte g, byte b) => Mix(Rgb(r, g, b), accent, .16);

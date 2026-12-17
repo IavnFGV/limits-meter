@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using LimitsMeter.Core;
 
 namespace LimitsMeter.App;
 
@@ -11,14 +12,15 @@ public partial class WidgetPage : UserControl
     private static readonly int[] Sizes = [75, 100, 125, 150, 175, 200, 250, 300];
     private Func<Settings>? current;
     private Func<Settings, bool>? apply;
+    private Func<Service, double?>? share;
     private bool drawing;
 
     public WidgetPage() => InitializeComponent();
 
     /// <param name="apply">False when the choice works but could not be saved.</param>
-    internal void Use(Func<Settings> current, Func<Settings, bool> apply)
+    internal void Use(Func<Settings> current, Func<Settings, bool> apply, Func<Service, double?> share)
     {
-        (this.current, this.apply) = (current, apply);
+        (this.current, this.apply, this.share) = (current, apply, share);
         Draw();
     }
 
@@ -35,6 +37,8 @@ public partial class WidgetPage : UserControl
         (CodexNameBox.Text, ClaudeNameBox.Text) = (settings.CodexName, settings.ClaudeName);
         (CodexColorBox.Text, ClaudeColorBox.Text) = (settings.CodexColor, settings.ClaudeColor);
         ShareBox.Text = $"{settings.BoilerShare}";
+        MeasuredText.Text = "По вашей истории: " + string.Join(", ", LimitModel.Services.Select(service =>
+            $"{service} — {(share!(service) is { } part ? $"{part * 100:0} %" : "пока мало данных")}")) + ".";
         drawing = false;
         DrawColors();
     }

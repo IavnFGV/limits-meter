@@ -8,27 +8,36 @@ namespace LimitsMeter.Core;
 /// </summary>
 public sealed class Meter
 {
-    private static readonly (double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort)[] Samples =
-        [(94, 86, 55, 12), (92, 82, 53, 10), (89, 70, 52, 8), (89, 100, 52, 100), (20, 70, 20, 70), (10, 100, 1, 50), (0, 42, 0, 42), (100, 100, 100, 100)];
+    private sealed record Sample(double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort,
+        ReadingState Codex = ReadingState.Ok, ReadingState Claude = ReadingState.Ok, long After = 60);
+
+    private static readonly Sample[] Samples =
+    [
+        new(94, 86, 55, 12), new(92, 82, 53, 10), new(89, 70, 52, 8), new(89, 100, 52, 100), new(20, 70, 20, 70), new(10, 100, 1, 50),
+        new(0, 42, 0, 42), new(100, 100, 100, 100), new(60, 0, 82, 64),
+        new(null, null, null, null, ReadingState.Error, ReadingState.Error, After: 720), // The last good numbers stay for a while.
+        new(null, null, null, null, ReadingState.Error, ReadingState.SignIn, After: 1500),
+    ];
     private const long LookEvery = 30, Shortest = 60;
     private readonly Func<long> clock;
     private readonly Func<Task<Dictionary<Service, Reading>>> ask;
     private readonly Func<Task<Dictionary<Service, long>>> look;
     private readonly Machine[] machines = [new(2.4, 0), new(.35, 2)];
-    private readonly long demoWeek, demoHours;
-    private long demoClock, nextPoll, nextLook, started;
+    private readonly History history;
+    private long demoWeek, demoHours, demoClock, nextPoll, nextLook, started;
     private int sample;
     private bool busy, looking;
     private string updated = "--";
 
-    public Meter(bool demo, Func<long> clock, Func<Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look)
+    public Meter(bool demo, Func<long> clock, Func<Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null)
     {
         (Demo, this.clock, this.ask, this.look) = (demo, clock, ask, look);
+        this.history = history ?? new History(null, 0);
         demoClock = clock() - 60;
-        (demoWeek, demoHours) = (demoClock + LimitModel.Week * 7 / 10, demoClock + LimitModel.FiveHours / 2);
         if (demo) NextSample();
     }
 
+    public static int SampleCount => Samples.Length;
     public bool Demo { get; }
     public bool Paused { get; private set; }
     public LimitModel Model { get; } = new();
@@ -47,7 +56,12 @@ public sealed class Meter
     public string Footer => (Demo ? $"DEMO  {sample}/{Samples.Length}  /  click for next sample"
         : busy ? "Asking Codex and Claude..." : $"Updated {updated}  /  next in {Math.Max(0, nextPoll - clock())}s") + (Paused ? "  /  PAUSED" : "");
 
-    public CardText TextOf(Service service, string title) => CardText.For(title, service, Model[service], Now);
+    /// <summary>Used until the history is long enough to measure the share of each service.</summary>
+    public double UsualShare { get; set; } = .2;
+    public double ShareOf(Service service) => MeasuredShare(service) ?? UsualShare;
+    public double? MeasuredShare(Service service) => history.Share(service);
+
+    public CardText TextOf(Service service, string title) => CardText.For(title, service, Model[service], Now, ShareOf(service));
 
     public void Tick()
     {
@@ -81,13 +95,13 @@ public sealed class Meter
     private void NextSample()
     {
         sample = sample % Samples.Length + 1;
-        var (codexWeekly, codexShort, claudeWeekly, claudeShort) = Samples[sample - 1];
-        demoClock += 60;
-        var (week, hours) = (demoWeek, demoHours);
+        var next = Samples[sample - 1];
+        demoClock += next.After;
+        if (sample == 1) (demoWeek, demoHours) = (demoClock + LimitModel.Week * 7 / 10, demoClock + LimitModel.FiveHours / 2);
         Accept(new()
         {
-            [Service.Codex] = new(codexWeekly, week, codexShort, hours, State: ReadingState.Ok),
-            [Service.Claude] = new(claudeWeekly, week, claudeShort, hours, State: ReadingState.Ok),
+            [Service.Codex] = new(next.CodexWeekly, demoWeek, next.CodexShort, demoHours, State: next.Codex),
+            [Service.Claude] = new(next.ClaudeWeekly, demoWeek, next.ClaudeShort, demoHours, State: next.Claude),
         }, demoClock);
     }
 
@@ -98,7 +112,7 @@ public sealed class Meter
         Changed?.Invoke();
         var answers = await ask();
         busy = false;
-        updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        if (answers.Values.Any(answer => answer.State == ReadingState.Ok)) updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         Accept(answers, clock());
     }
 
@@ -117,10 +131,15 @@ public sealed class Meter
     {
         var (interval, alerts) = Model.Accept(answers, now);
         nextPoll = Math.Max(now + 1, started + interval);
+        if (!Demo)
+            foreach (var service in LimitModel.Services)
+                if (!Model[service].Failed && Model[service].Now.State == ReadingState.Ok) history.Add(service, Model[service].Now, now);
         if (!Paused)
         {
             foreach (var service in LimitModel.Services)
                 if (Model[service] is { Blocked: false, RefilledFrom: { } from }) MachineOf(service).StartRefill(from);
+            foreach (var service in LimitModel.Services)
+                if (Model[service].Now.Short == null) MachineOf(service).Settle(); // Nothing to pour any more.
             foreach (var alert in alerts) MachineOf(alert.Service).Flash(alert.Weekly);
         }
         Aim();
@@ -135,8 +154,9 @@ public sealed class Meter
         foreach (var service in LimitModel.Services)
         {
             var limits = Model[service];
-            var known = limits.Now.Weekly != null || limits.Now.Short != null;
-            MachineOf(service).TargetRpm = known ? Machine.RpmFor(limits.Pace(Now)) : 0;
+            // No steam without water: an empty 5-hour quota stops the engine.
+            var runs = limits.Now.Short is null ? limits.Now.Weekly != null : limits.Now.Short > 0;
+            MachineOf(service).TargetRpm = runs ? Machine.RpmFor(limits.Pace(Now)) : 0;
         }
     }
 }

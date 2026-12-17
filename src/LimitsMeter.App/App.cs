@@ -84,8 +84,9 @@ internal sealed partial class App : Application
         DispatcherUnhandledException += Failed;
 
         var usage = new Usage(folder);
-        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), () => Task.Run(() => usage.ReadAll()), () => Task.Run(Activity.Ages));
-        for (var i = 1; i < Math.Min(sample, 8); i++) meter.RefreshNow();
+        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), () => Task.Run(() => usage.ReadAll()), () => Task.Run(Activity.Ages),
+            demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds())) { UsualShare = settings.BoilerShare / 100.0 };
+        for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Pause(settings.Paused);
         tray = new TrayIcon(() => { if (window!.IsVisible) window.Hide(); else ShowWidget(); }, Items);
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
@@ -137,7 +138,7 @@ internal sealed partial class App : Application
     {
         if (settingsWindow == null)
         {
-            settingsWindow = new SettingsWindow(() => settings, Change, updates, feedback, Shutdown);
+            settingsWindow = new SettingsWindow(() => settings, Change, meter.MeasuredShare, updates, feedback, Shutdown);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Open(section);
@@ -148,6 +149,7 @@ internal sealed partial class App : Application
     {
         if (value.Paused != settings.Paused) meter.Pause(value.Paused);
         settings = value;
+        meter.UsualShare = value.BoilerShare / 100.0;
         window.Use(value);
         if (settingsWindow is { IsActive: false }) settingsWindow.Redraw();
         return value.Save(settingsFile);

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using AppSupport;
+using LimitsMeter.Core;
 
 namespace LimitsMeter.App;
 
@@ -13,10 +14,10 @@ internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownloa
 
 public partial class SettingsWindow : Window
 {
-    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Updates updates, Feedback feedback, Action exit)
+    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<Service, double?> share, Updates updates, Feedback feedback, Action exit)
     {
         InitializeComponent();
-        WidgetScreen.Use(current, apply);
+        WidgetScreen.Use(current, apply, share);
         UpdateScreen.Use(updates, exit);
         UpdateScreen.Changed += () => NewDot.Visibility = updates.Checker.State == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
         FeedbackScreen.Use(feedback);

@@ -23,7 +23,7 @@ public sealed record Settings
     public bool Topmost { get; init; }
     public bool Paused { get; init; }
     public bool Notifications { get; init; } = true;
-    /// <summary>How much of the week one full 5-hour quota takes, in percent. It only moves the water in the tank.</summary>
+    /// <summary>How much of the week one full 5-hour quota takes, in percent. A first guess, until the history can tell.</summary>
     public int BoilerShare { get; init; } = 20;
     /// <summary>The place for every set of monitors that was ever connected.</summary>
     public Dictionary<string, Place> Places { get; init; } = [];
