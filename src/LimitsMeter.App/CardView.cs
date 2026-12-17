@@ -129,21 +129,22 @@ internal sealed class CardView : ContainerVisual
             Burn(flames[i + 2], i, 2.6 + 2.1 * heat, tall, lean);
             Burn(cores[i + 2], i, 1.4 + 1.1 * heat, tall * .58, lean * .5);
         }
-        var (right, left) = Machine.Exhaust(machine.Angle);
+        var (right, left) = Machine.Strokes(machine.Angle);
         for (var i = 0; i < puffs.Length; i++)
         {
-            // Three clouds for each stroke, one after another.
+            // One puff of three clouds when the piston has squeezed this half to the end.
             var top = i < 3;
-            var age = Math.Clamp(((top ? right : left) - .02 - i % 3 * .13) / .6, 0, 1);
+            var age = Math.Clamp(((top ? right : left) - .46 - i % 3 * .035) / .46, 0, 1);
             var curl = Math.Sin(i * 2.2 + age * 3) * 2 * age;
             if (top) puffs[i].Place((3.8 + 7.5 * age) / 10.5, 0, 0, (3.4 + 6.5 * age) / 9.3, 175 + 22 * age, 104 - 11 * age * age + curl);
             else puffs[i].Place((3.4 + 5 * age) / 10.5, 0, 0, (3 + 4.5 * age) / 9.3, 130 - 13 * age, 154 - 3 * age * age + curl / 2);
             puffs[i].Show(pressure * .95 * (1 - age) * Math.Clamp(age * 9, 0, 1));
         }
-        // Fresh steam is bright behind the piston, the other half of the cylinder is being emptied.
-        var push = .5 - .5 * Math.Clamp(3 * Math.Sin(machine.Angle), -1, 1);
-        steam.Show((30 + 75 * pressure * push) / 255);
-        spent.Show((30 + 75 * pressure * (1 - push)) / 255);
+        steam.Show((25 + 135 * pressure * Squeezed(left)) / 255);
+        spent.Show((25 + 135 * pressure * Squeezed(right)) / 255);
+
+        // The steam gets denser in front of the piston and is gone with the puff.
+        static double Squeezed(double stroke) => stroke < .48 ? stroke / .48 : Math.Max(0, 1 - (stroke - .48) / .08);
 
         void Burn(Part part, int i, double width, double tall, double lean)
         {

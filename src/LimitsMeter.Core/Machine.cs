@@ -35,10 +35,10 @@ public sealed class Machine(double angle, double wave)
     }
 
     /// <summary>
-    /// Part of the turn since each half of the cylinder began to let its steam out. Right: while the piston goes
-    /// to the wheel. Left: while it comes back, half a turn later.
+    /// Part of the turn since the piston began to squeeze each half of the cylinder: up to .5 it squeezes,
+    /// then the steam is let out. Right: while the piston goes to the wheel. Left: half a turn later.
     /// </summary>
-    public static (double Right, double Left) Exhaust(double angle)
+    public static (double Right, double Left) Strokes(double angle)
     {
         var left = angle / (2 * Math.PI);
         left -= Math.Floor(left);
