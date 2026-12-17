@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Media;
 
 namespace LimitsMeter.App;
 
@@ -36,6 +37,21 @@ internal static class Native
     {
         var on = 1;
         _ = DwmSetWindowAttribute(window, 20, ref on, sizeof(int));
+    }
+
+    /// <summary>Theme the native caption without replacing its buttons, system menu or resize behavior.</summary>
+    public static void TintedTitle(IntPtr window, Color background, Color foreground)
+    {
+        if (window == IntPtr.Zero || SystemParameters.HighContrast) return;
+        DarkTitle(window); // Also gives a dark caption on older builds without explicit caption colors.
+        RoundCorners(window);
+        const int captionColor = 35, textColor = 36;
+        var fill = ColorRef(background);
+        var ink = ColorRef(foreground);
+        _ = DwmSetWindowAttribute(window, captionColor, ref fill, sizeof(int));
+        _ = DwmSetWindowAttribute(window, textColor, ref ink, sizeof(int));
+
+        static int ColorRef(Color color) => color.R | (color.G << 8) | (color.B << 16);
     }
 
     /// <summary>Takes the window off the taskbar and Alt+Tab. An owner would do the same, but would hide it from the installer.</summary>

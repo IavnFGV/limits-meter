@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LimitsMeter.Core;
@@ -36,6 +37,7 @@ internal sealed partial class HistoryWindow : Window
         this.history.Changed += SampleChanged;
         chart.SizeChanged += (_, _) => QueueRebuild();
         DpiChanged += (_, _) => QueueRebuild();
+        SourceInitialized += (_, _) => ApplyFrame();
         Loaded += (_, _) => QueueRebuild();
         Closed += (_, _) =>
         {
@@ -73,7 +75,12 @@ internal sealed partial class HistoryWindow : Window
         Kicker.Text = $"LIMITS METER  /  {(demo ? "ДЕМО" : paper ? "БУМАЖНАЯ ЛЕНТА" : "ИСТОРИЯ")}";
         Heading.Text = paper ? "Самописец лимитов" : "История лимитов";
         Heading.FontFamily = new FontFamily(paper ? "Georgia" : "Segoe UI");
+        ApplyFrame();
     }
+
+    private void ApplyFrame() => Native.TintedTitle(new WindowInteropHelper(this).Handle,
+        palette.IsPaper ? Color.FromRgb(51, 40, 30) : Color.FromRgb(21, 26, 34),
+        palette.IsPaper ? Color.FromRgb(249, 232, 199) : Color.FromRgb(232, 239, 248));
 
     private void QueueRebuild()
     {
