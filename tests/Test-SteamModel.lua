@@ -71,4 +71,8 @@ eq(3,#commands);eq('SteamPoll:Run',commands[3])
 eq('WEEKLY LIMIT REACHED',opts['CodexNote:Text'])
 response='ERROR\nfixture failure\n';RefreshNow();PollFinished();Update()
 eq('--',opts['CodexWeekly:Text']);eq('--',opts['CodexShort:Text'])
+response='OK\ncodex\t-\t-\t-\t-\t-\tlogin\nclaude\t-\t-\t-\t-\t-\tmissing\n';RefreshNow();PollFinished();Update()
+eq('CODEX: SIGN IN (RIGHT CLICK)',opts['CodexNote:Text']);eq('CLAUDE IS NOT INSTALLED',opts['ClaudeNote:Text'])
+-- a reset reported a minute later is still the same reset
+m=M.new();accept(rows(50,9,90000,9000));_,alerts=accept(rows(50,8,90060,9060));eq(0,#alerts);eq(20,m.providers.codex.target)
 print('PASS Steam model, adaptive polling, thresholds, slider-crank and controller')

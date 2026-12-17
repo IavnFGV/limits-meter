@@ -17,18 +17,21 @@ function M.decode(output)
     if text:sub(1,3) ~= 'OK\n' then return nil, text:match('^ERROR\n([^\n]+)') end
     local result = {}
     for row in text:gmatch('[^\n]+') do
-        local id,w,wr,s,sr,observed = row:match('^(%a+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)$')
+        local id,w,wr,s,sr,observed,state = row:match('^(%a+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t?(%a*)$')
         if (id == 'codex' or id == 'claude') and not result[id] then
-            result[id] = {weekly=number(w), short=number(s), weeklyReset=tonumber(wr), shortReset=tonumber(sr), observed=tonumber(observed)}
+            result[id] = {weekly=number(w), short=number(s), weeklyReset=tonumber(wr), shortReset=tonumber(sr), observed=tonumber(observed), state=state}
         end
     end
     if not result.codex or not result.claude then return nil end
     return result
 end
 
+-- The services report the same reset a little differently each time; a real one moves by hours.
+local jitter = 600
+
 local function changedWindow(before, after, key, now)
     local one, two = before[key..'Reset'], after[key..'Reset']
-    if one and two and two > one then return true end
+    if one and two and two > one+jitter then return true end
     if one and (after.observed or now) >= one then return true end
     return before[key] and after[key] and after[key] > before[key]
 end
@@ -59,7 +62,7 @@ function M.accept(model, results, now)
                         pace[window] = delta*60/elapsed
                     elseif window == 'short' and value > before.short then p.refillFrom = before.short end
                 end
-                if value <= 10 and (not p.low[window] or (p.lowReset and p.lowReset[window] and row[window..'Reset'] and row[window..'Reset'] > p.lowReset[window])) then
+                if value <= 10 and (not p.low[window] or (p.lowReset and p.lowReset[window] and row[window..'Reset'] and row[window..'Reset'] > p.lowReset[window]+jitter)) then
                     alerts[#alerts+1] = {id=id, window=window, value=value}
                 end
                 p.low[window] = value <= 10

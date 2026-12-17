@@ -3,6 +3,7 @@ local model, demoMode, paused, notifications, ratio
 local nextPoll, started, busy, toastBusy, toastQueue, clock, phase, demoStep
 local output, paints, cache, footer, updated
 local ids = {'codex', 'claude'}
+local problems = {missing=' IS NOT INSTALLED', login=': SIGN IN (RIGHT CLICK)', old=': UPDATE THE CLI', error=': NO DATA'}
 local captions = {codex='Codex', claude='Claude'}
 local steps = {
     {{94,86},{55,12}}, {{92,82},{53,10}}, {{89,70},{52,8}},
@@ -62,7 +63,7 @@ local function draw(id, now)
     text(name..'Short',percent(row.short),p.blocked and '171,185,183' or row.short and row.short<=10 and lowColor or '255,248,232')
     text(name..'WeeklyReset',resetLabel(row.weeklyReset,true,now))
     text(name..'ShortReset',p.blocked and 'HOLD' or resetLabel(row.shortReset,false,now))
-    text(name..'Note',p.blocked and 'WEEKLY LIMIT REACHED' or row.short and row.short<=10 and '5H QUOTA LOW' or row.weekly and row.weekly<=10 and 'WEEKLY QUOTA LOW' or '')
+    text(name..'Note',problems[row.state] and name:upper()..problems[row.state] or p.blocked and 'WEEKLY LIMIT REACHED' or row.short and row.short<=10 and '5H QUOTA LOW' or row.weekly and row.weekly<=10 and 'WEEKLY QUOTA LOW' or '')
 end
 
 local function queueToasts(alerts)
@@ -101,7 +102,7 @@ function RefreshNow()
     if demoMode then DemoNext();return end
     if busy then return end
     busy,started=true,os.time()
-    footer='Reading codexbar-cli...'
+    footer='Asking Codex and Claude...'
     SKIN:Bang('!CommandMeasure','SteamPoll','Run')
 end
 

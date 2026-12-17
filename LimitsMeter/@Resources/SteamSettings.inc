@@ -1,7 +1,6 @@
 [Variables]
-; Demo does not call the CLI or send Windows notifications. Use Live for real data.
-DataMode=Demo
-CliPath=C:\Tools\Win-CodexBar\codexbar-cli.exe
+; Live asks the codex and claude command line tools. Demo shows made-up samples.
+DataMode=Live
 CodexName=Codex
 ClaudeName=Claude
 CodexColor=69,188,175
