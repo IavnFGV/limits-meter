@@ -217,12 +217,12 @@ internal sealed class CardView : ContainerVisual
         Dispatcher.VerifyAccess(); // Before anything is remembered as drawn.
         text = value;
         using var canvas = words.RenderOpen();
-        Text(value.Title, 13, 243, 22, Plain, width: 76);
+        Text(value.Title, 13, 225, 22, Plain, width: 76);
         Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
         Text("НЕДЕЛЯ", 11, 74, 60, Plain);
         Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
         Text("5 ЧАСОВ", 10, 73, 143, Plain);
-        Text(value.WeeklyReset, 14, 214, 55.5, Plain);
+        Text(value.WeeklyReset, 14, 222, 53.5, Plain);
         Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, CardArt.Inlet + 49, 90.5, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
         if (value.Kind != NoteKind.None) Lamp(value.Kind == NoteKind.Alarm);

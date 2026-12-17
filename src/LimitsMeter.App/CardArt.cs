@@ -131,20 +131,15 @@ internal sealed class CardArt
     private void Front(DrawingContext canvas)
     {
         canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 50), 2.6), Shape("22,36 | CurveTo 47,18,25,26,35,18 | LineTo 84,18"));
-        // Weekly supply: from the cloud straight into the tank. The clock hangs on the pipe.
-        Pipe(canvas, "147,26 | LineTo 147,50", 5);
-        Pipe(canvas, "212,26 | LineTo 133,26", 7);
-        Flange(canvas, 135, 26, 4, 12);
-        Flange(canvas, 147, 31.5, 10, 4);
-        Flange(canvas, 193, 26, 4, 12);
+        // Weekly supply: the cloud stands over its clock, and a short pipe leads from there into the tank.
+        Pipe(canvas, "158,54 | LineTo 136,54", 6);
+        Flange(canvas, 138, 54, 4, 11);
         var cloud = Shape("215,38 | CurveTo 211,18,200,38,198,21 | CurveTo 231,11,214,9,224,7 | CurveTo 256,8,237,2,250,2 | " +
                           "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1");
-        canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -1, 2));
-        canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -2, 0));
+        canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -19, 2));
+        canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -20, 0));
         // Supply of the 5-hour boiler: down from the tank through the clock.
-        Pipe(canvas, $"{Inlet},76 | LineTo {Inlet},114", 6);
-        Clock(canvas, 147, 56, 128);
-        Clock(canvas, Inlet, 91, 92);
+        Clock(canvas, 158, 54, 124);
         Leg(canvas, 32, 45, 148, 24, 39);
         Leg(canvas, 101, 114, 148, 107, 122);
         Shadow(canvas, 160, 36, 5);
@@ -153,7 +148,10 @@ internal sealed class CardArt
         Box(canvas, Palette.Solid(0, 0, 0, 90), null, 24.5, 107, 100, 54, 27);
         Box(canvas, colors.Steel, Outline, 23, 104, 100, 54, 27);
         Box(canvas, Palette.Solid(colors.Dark), null, 27, 108, 92, 46, 23);
-        Flange(canvas, Inlet, 111, 13, 4.5);
+        // Drawn over the boiler, so that the pipe is seen to go right into it.
+        Pipe(canvas, $"{Inlet},76 | LineTo {Inlet},113", 6);
+        Flange(canvas, Inlet, 106, 12, 4);
+        Clock(canvas, Inlet, 91, 92);
         // Base, wheel stand, crosshead guides, cylinder and its exhaust pipe.
         Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), 134, Ground - 5, 150, 5, 1.5);
         Leg(canvas, 239, 244, 126, 215, 230);
