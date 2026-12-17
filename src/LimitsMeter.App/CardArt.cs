@@ -16,7 +16,7 @@ internal sealed class CardArt
     private const double Gland = Machine.WheelY;
     private static readonly Brush Pin = Palette.Solid(46, 28, 14);
     private static readonly Pen Outline = Line(Palette.Solid(0, 0, 0, 130), 1), BrassEdge = Line(Palette.Solid(20, 14, 8, 170), .7);
-    public static readonly Rect TankGlass = new(20.4, 17.4, 105.2, 61.2), BoilerGlass = new(24.4, 103.4, 97.2, 49.2);
+    public static readonly Rect TankGlass = new(16.4, 14.4, 113.2, 69.2), BoilerGlass = new(28.4, 107.4, 89.2, 45.2);
     private readonly Palette colors;
     private readonly double scale;
 
@@ -40,16 +40,16 @@ internal sealed class CardArt
         this.scale = scale;
         (Glass, Foam) = (Palette.Solid(colors.Glass), Palette.Solid(colors.Foam));
         var all = new Rect(0, 0, Width, Height);
-        var tank = Punch(Image(all, Back), new RectangleGeometry(TankGlass, 30.6, 30.6));
+        var tank = Punch(Image(all, Back), new RectangleGeometry(TankGlass, 34.6, 34.6));
         var whole = Punch(Image(all, canvas =>
         {
             canvas.DrawImage(tank, Whole(tank));
             Front(canvas);
-        }), new RectangleGeometry(BoilerGlass, 23.6, 23.6));
+        }), new RectangleGeometry(BoilerGlass, 22.6, 22.6));
         Card = Frozen(Image(all, canvas =>
         {
             canvas.DrawImage(whole, Whole(whole));
-            canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 52), 2.4), Shape("29,118 | CurveTo 47,106.5,31,110,38,106.5 | LineTo 70,106.5"));
+            canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 52), 2.4), Shape("33,121 | CurveTo 50,110.5,35,114,42,110.5 | LineTo 72,110.5"));
         }));
         Wheel = Make(new Rect(-36, -36, 72, 72), Spokes);
         Rim = Make(new Rect(-40, -40, 80, 80), Ring);
@@ -77,7 +77,7 @@ internal sealed class CardArt
         // The 5-hour number, when the week does not let use all of it.
         Nominal = Make(new Rect(-48, -1, 96, 2), canvas =>
         {
-            foreach (var x in new[] { -46, -39, 36, 43 }) canvas.DrawLine(Round(Palette.Solid(Palette.Alpha(colors.Foam, 200)), 1.1), new Point(x, 0), new Point(x + 3, 0));
+            foreach (var x in new[] { -42, -36, 33, 39 }) canvas.DrawLine(Round(Palette.Solid(Palette.Alpha(colors.Foam, 200)), 1.1), new Point(x, 0), new Point(x + 3, 0));
         });
         Drop = Make(new Rect(-2, -2, 4, 4), canvas => canvas.DrawEllipse(Foam, null, new Point(), 1.1, 1.1));
     }
@@ -113,45 +113,44 @@ internal sealed class CardArt
         canvas.DrawRectangle(colors.Floor, null, new Rect(3, Ground, 284, 13));
         Shadow(canvas, 76, 62, 6);
         // The tank hangs on a beam, so its bottom is in sight.
-        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 130), .7), 30, 3.5, 86, 4, 1.5);
+        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 130), .7), 30, 2, 86, 3.5, 1.5);
         foreach (var x in new[] { 47, 99 })
         {
-            Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 120), .7), x - 2, 6, 4, 8, 1);
-            Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), x - 6, 10.5, 12, 4, 1.5);
+            Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 120), .7), x - 2, 4, 4, 6, 1);
+            Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), x - 6, 7.5, 12, 3.5, 1.5);
         }
-        Box(canvas, Palette.Solid(0, 0, 0, 90), null, 16.5, 15, 116, 72, 36);
-        Box(canvas, colors.Steel, Outline, 15, 12, 116, 72, 36);
-        Box(canvas, Palette.Solid(colors.Dark), null, 19, 16, 108, 64, 32);
+        Box(canvas, Palette.Solid(0, 0, 0, 90), null, 12.5, 12, 124, 80, 40);
+        Box(canvas, colors.Steel, Outline, 11, 9, 124, 80, 40);
+        Box(canvas, Palette.Solid(colors.Dark), null, 15, 13, 116, 72, 36);
         for (var x = 51; x <= 95; x += 11)
-            foreach (var y in new[] { 14, 82 }) canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 210)), null, new Point(x, y), 1, 1);
+            foreach (var y in new[] { 11, 87 }) canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 210)), null, new Point(x, y), 1, 1);
     }
 
     private void Front(DrawingContext canvas)
     {
-        canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 50), 2.6), Shape("26,38 | CurveTo 50,21,29,28,39,21 | LineTo 82,21"));
+        canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 50), 2.6), Shape("23,38 | CurveTo 50,18,26,26,37,18 | LineTo 84,18"));
         // Weekly supply: cloud, clock, tank.
-        Pipe(canvas, "212,26 | LineTo 154,26 | CurveTo 147,33,150,26,147,29 | LineTo 147,51.5 | LineTo 133,51.5", 7);
-        Flange(canvas, 132, 51.5, 4, 12);
+        Pipe(canvas, "212,26 | LineTo 154,26 | CurveTo 147,33,150,26,147,29 | LineTo 147,51.5 | LineTo 135,51.5", 7);
         Flange(canvas, 193, 26, 4, 12);
         var cloud = Shape("215,38 | CurveTo 211,18,200,38,198,21 | CurveTo 231,11,214,9,224,7 | CurveTo 256,8,237,2,250,2 | " +
                           "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1");
         canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -1, 2));
         canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -2, 0));
         // Supply of the 5-hour boiler: tank, clock, boiler.
-        Pipe(canvas, "147,76.5 | LineTo 147,86 | CurveTo 142,91,147,89,145,91 | LineTo 103,91", 5);
-        Pipe(canvas, "103,84 | LineTo 103,100", 6);
-        Flange(canvas, 103, 84.6, 14, 4);
+        Pipe(canvas, "147,76.5 | LineTo 147,91 | CurveTo 142,96,147,94,145,96 | LineTo 103,96", 5);
+        Pipe(canvas, "103,88 | LineTo 103,105", 6);
+        Flange(canvas, 103, 89, 14, 4);
         Clock(canvas, 147, 51.5, 128);
         Clock(canvas, 147, 76.5, 92);
         Leg(canvas, 32, 45, 148, 24, 39);
         Leg(canvas, 101, 114, 148, 107, 122);
         Shadow(canvas, 160, 36, 5);
         Shadow(canvas, 245, 42, 6);
-        Pipe(canvas, "119,116 | LineTo 119,109 | CurveTo 124,104,119,106,121,104 | LineTo 142,104 | CurveTo 147,109,145,104,147,106 | LineTo 147,118", 5);
-        Box(canvas, Palette.Solid(0, 0, 0, 90), null, 20.5, 101.5, 108, 60, 29);
-        Box(canvas, colors.Steel, Outline, 19, 98, 108, 60, 29);
-        Box(canvas, Palette.Solid(colors.Dark), null, 23, 102, 100, 52, 25);
-        Flange(canvas, 103, 98.4, 16, 5);
+        Pipe(canvas, "115,120 | LineTo 115,110 | CurveTo 120,105,115,107,117,105 | LineTo 142,105 | CurveTo 147,110,145,105,147,107 | LineTo 147,118", 5);
+        Box(canvas, Palette.Solid(0, 0, 0, 90), null, 24.5, 105.5, 100, 56, 28);
+        Box(canvas, colors.Steel, Outline, 23, 102, 100, 56, 28);
+        Box(canvas, Palette.Solid(colors.Dark), null, 27, 106, 92, 48, 24);
+        Flange(canvas, 103, 102.8, 16, 5);
         // Base, wheel stand, crosshead guides, cylinder and its exhaust pipe.
         Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), 134, Ground - 5, 150, 5, 1.5);
         Leg(canvas, 239, 244, 126, 215, 230);

@@ -16,7 +16,8 @@ internal sealed class CardView : ContainerVisual
     private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
     private readonly Part nominal, evenWeekly, evenShort;
-    private readonly DrawingVisual stream = new(), words = new();
+    private readonly DrawingVisual stream = new(), words = new(), scale = new();
+    private double scaled;
     private readonly MatrixTransform pouring = new();
     private CardText? text;
 
@@ -24,11 +25,12 @@ internal sealed class CardView : ContainerVisual
     {
         this.dpi = dpi;
         // Everything under the card shows only through its two holes.
-        var below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(20, 17, 106, 136)) };
+        var below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 114, 139)) };
         Children.Add(below);
         tank = new Water(art, CardArt.TankGlass, below);
         risers = Many(6, below, art.Bubble);
         weeklyAlarm = Add(below, art.Alarm);
+        below.Children.Add(scale);
         boiler = new Water(art, CardArt.BoilerGlass, below);
         bubbles = Many(7, below, art.Bubble);
         nominal = Add(below, art.Nominal);
@@ -89,18 +91,19 @@ internal sealed class CardView : ContainerVisual
         var heat = lit ? Math.Pow(Math.Clamp(machine.Rpm / 48, 0, 1), .8) : 0;
         var pressure = Math.Clamp(machine.Rpm / 12, 0, 1);
         var wave = machine.Wave;
+        Divide(ratio);
         var calm = 1 - pressure; // At rest the water still bubbles a little.
-        Boil(risers, tank.Draw(row.Weekly, .9, wave * .55), 76, 30, 13, row.Weekly > 0 ? .3 + .15 * pressure : 0, wave * .8);
+        Boil(risers, tank.Draw(row.Weekly, .9, wave * .55), 81, 30, 13, row.Weekly > 0 ? .3 + .15 * pressure : 0, wave * .8);
         // The height of the waves changes in steps, so that their pictures are not made again in every frame.
         var surface = boiler.Draw(level, Math.Round((.7 + 1.3 * heat) * 5) / 5, wave);
-        Boil(bubbles, surface, 151, 32, 10.5, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
+        Boil(bubbles, surface, 151, 36, 9.3, lit && level > 6 ? .745 * heat + .4 * calm : 0, wave);
         Pour(machine, surface);
         nominal.Place(1, 0, 0, 1, 73, CardArt.BoilerGlass.Bottom - CardArt.BoilerGlass.Height * (row.Short ?? 0) / 100);
         nominal.Show(!blocked && !machine.Refilling && row.Short - level >= 3 ? 1 : 0);
         Mark(evenWeekly, CardArt.TankGlass, LimitModel.Even(row.WeeklyReset, now, LimitModel.Week));
         Mark(evenShort, CardArt.BoilerGlass, LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours));
-        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 47, 48, 28);
-        Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 126, 46, 24);
+        Light(weeklyAlarm, row.Weekly, machine.FlashOf(weekly: true), 73, 46, 52, 32);
+        Light(shortAlarm, row.Short, machine.FlashOf(weekly: false), 73, 128, 42, 22);
         warmth.Place((30 + 22 * heat) / 52, 0, 0, (13 + 8 * heat) / 21, 73, 163);
         warmth.Show(lit ? (80 + 110 * heat) / 255 : 0);
         ember.Show(lit ? (90 + 150 * heat) / 255 : 0);
@@ -145,14 +148,32 @@ internal sealed class CardView : ContainerVisual
         var part = machine.Refill;
         var (head, tail) = (Math.Clamp((part - .12) / .12, 0, 1), Math.Clamp((part - .64) / .16, 0, 1));
         var flows = machine.Refilling && head > tail;
-        var length = Math.Max(1, surface - 102);
-        if (flows) pouring.Matrix = new Matrix(1, 0, 0, length * (head - tail), 103, 102 + length * tail);
+        var length = Math.Max(1, surface - 106);
+        if (flows) pouring.Matrix = new Matrix(1, 0, 0, length * (head - tail), 103, 106 + length * tail);
         stream.Opacity = flows ? 1 : 0;
         var splash = machine.Refilling && part is > .24 and < .77;
         for (var i = -2; i <= 2; i++)
         {
             drops[i + 2].Show(splash ? .86 : 0);
             if (splash) drops[i + 2].Place(1, 0, 0, 1, 103 + i * 3.4, surface - Math.Abs(Math.Sin(machine.Phase * 21 + i * 1.7)) * 6);
+        }
+    }
+
+    /// <summary>Divisions at the right end of the tank: each is one full 5-hour boiler.</summary>
+    private void Divide(double ratio)
+    {
+        if (ratio == scaled) return;
+        scaled = ratio;
+        using var canvas = scale.RenderOpen();
+        if (ratio < .04) return; // Too many to tell them apart.
+        var (glass, radius) = (CardArt.TankGlass, CardArt.TankGlass.Height / 2);
+        var (dark, light) = (new Pen(Palette.Solid(6, 14, 20, 150), 3), new Pen(Palette.Solid(255, 244, 219, 215), 1.4));
+        for (var part = ratio; part < .999; part += ratio)
+        {
+            var up = glass.Height * (part - .5);
+            var (right, y) = (glass.Right - radius + Math.Sqrt(radius * radius - up * up), glass.Top + radius - up);
+            canvas.DrawLine(dark, new Point(right - 11, y), new Point(right, y));
+            canvas.DrawLine(light, new Point(right - 10, y), new Point(right, y));
         }
     }
 
@@ -180,10 +201,10 @@ internal sealed class CardView : ContainerVisual
         text = value;
         using var canvas = words.RenderOpen();
         Text(value.Title, 13, 243, 22, Plain, width: 76);
-        Text(value.Weekly, 25, 73, 41, value.WeeklyLow ? Red : Cream);
-        Text("WEEKLY", 11, 73, 64, Plain);
-        Text(value.Short, 22, 73, 121, value.ShortIdle ? Idle : value.ShortLow ? Red : Cream);
-        Text("5H", 11, 73, 142, Plain);
+        Text(value.Weekly, value.Weekly.Length > 3 ? 23 : 28, 73, 40, value.WeeklyLow ? Red : Cream);
+        Text("WEEKLY", 11, 73, 66, Plain);
+        Text(value.Short, 20, 73, 123, value.ShortIdle ? Idle : value.ShortLow ? Red : Cream);
+        Text("5H", 10, 73, 142, Plain);
         Text(value.WeeklyReset, 14, 214, 51, Plain);
         Text(value.ShortReset, 14, 196, 76, Plain);
         Text(value.Note, 10, 12, 170, value.Warning ? Warning : Calm, left: true);
