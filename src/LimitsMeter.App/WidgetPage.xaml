@@ -6,8 +6,19 @@
             <TextBlock Text="Виджет" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,12"/>
             <CheckBox x:Name="AutostartBox" Content="Запускать вместе с Windows" Checked="SwitchAutostart" Unchecked="SwitchAutostart" Margin="0,0,0,10"/>
             <CheckBox x:Name="TopmostBox" Content="Держать поверх других окон" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
-            <CheckBox x:Name="MotionBox" Content="Анимация" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
+            <CheckBox x:Name="MotionBox" Content="Анимация паровой машины" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
             <CheckBox x:Name="NotificationsBox" Content="Уведомлять, когда остаётся 10 % или меньше" Checked="Edited" Unchecked="Edited"/>
+
+            <TextBlock Text="Вид на рабочем столе" FontWeight="SemiBold" Margin="0,20,0,6"/>
+            <ComboBox x:Name="ViewBox" Width="180" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Вид на рабочем столе">
+                <ComboBoxItem Content="Паровая машина"/>
+                <ComboBoxItem Content="Простой"/>
+            </ComboBox>
+            <TextBlock Text="Горячая клавиша быстрого просмотра" FontWeight="SemiBold" Margin="0,14,0,6"/>
+            <ComboBox x:Name="PeekKeyBox" Width="180" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Горячая клавиша быстрого просмотра"/>
+            <TextBlock Text="Показывает простой вид рядом с часами на 5 секунд." TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+            <TextBlock x:Name="PeekKeyWarning" Visibility="Collapsed" Text="Сочетание занято или недоступно. Выберите другое либо откройте быстрый просмотр из трея."
+                       TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Warning}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
 
             <TextBlock Text="Размер" FontWeight="SemiBold" Margin="0,20,0,6"/>
             <ComboBox x:Name="SizeBox" Width="160" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Размер"/>

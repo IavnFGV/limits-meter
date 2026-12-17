@@ -10,9 +10,9 @@ namespace LimitsMeter.App;
 internal sealed class TrayIcon : IDisposable
 {
     private const uint Add = 0, Modify = 1, Delete = 2, SetVersion = 4;
-    private const int Callback = 0x8001, ContextMenu = 0x7B, Selected = 0x400, KeySelected = 0x401;
+    private const int Callback = 0x8001, ContextMenu = 0x7B, Selected = 0x400, KeySelected = 0x401, Hotkey = 0x0312, PeekId = 1;
     private static readonly Uri Picture = new("pack://application:,,,/LimitsMeter;component/app.ico");
-    private readonly Action click;
+    private readonly Action click, peek;
     private readonly Func<IReadOnlyList<MenuItem>> menu;
     private readonly HwndSource source;
     private readonly HwndSourceHook receive; // The source itself holds it weakly.
@@ -22,16 +22,29 @@ internal sealed class TrayIcon : IDisposable
     private string tip = "Limits Meter";
     private long clicked;
     private bool present, disposed;
+    private string registered = "";
+    public string ActivePeekKey => registered;
 
-    public TrayIcon(Action click, Func<IReadOnlyList<MenuItem>> menu)
+    public TrayIcon(Action click, Func<IReadOnlyList<MenuItem>> menu, Action peek)
     {
-        (this.click, this.menu) = (click, menu);
+        (this.click, this.menu, this.peek) = (click, menu, peek);
         // A hidden window of its own, not a message-only one: those are not told that Explorer has restarted.
         source = new HwndSource(new HwndSourceParameters("LimitsMeterTray") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80 });
         source.AddHook(receive = Receive);
         icon = MakeIcon();
         retry.Tick += (_, _) => Put(); // Explorer may be slow right after the sign-in to Windows.
         Put();
+    }
+
+    public bool SetPeekKey(string key)
+    {
+        if (key == registered) return true;
+        if (registered != "") UnregisterHotKey(source.Handle, PeekId);
+        if (key == "" || Register(key)) { registered = key; return true; }
+        registered = "";
+        return false;
+
+        bool Register(string letter) => RegisterHotKey(source.Handle, PeekId, 0x4003, letter[0]); // No repeat, Ctrl+Alt.
     }
 
     public void Tip(string text)
@@ -65,7 +78,12 @@ internal sealed class TrayIcon : IDisposable
 
     private IntPtr Receive(IntPtr window, int message, IntPtr word, IntPtr data, ref bool handled)
     {
-        if (message == taskbarCreated) Put();
+        if (message == Hotkey && word == (IntPtr)PeekId)
+        {
+            handled = true;
+            peek();
+        }
+        else if (message == taskbarCreated) Put();
         else if (message == Callback)
         {
             handled = true;
@@ -101,6 +119,7 @@ internal sealed class TrayIcon : IDisposable
         disposed = true;
         Send(Delete);
         retry.Stop();
+        if (registered != "") UnregisterHotKey(source.Handle, PeekId);
         DestroyIcon(icon);
         source.Dispose();
     }
@@ -129,4 +148,6 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("user32.dll")] private static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
 }

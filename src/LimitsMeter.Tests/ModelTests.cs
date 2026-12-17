@@ -204,9 +204,10 @@ public sealed class HistoryTests : IDisposable
 
         System.IO.File.AppendAllText(File, "half a li\n");
         Assert.Equal(.15, new History(File, now).Share(Service.Codex)!.Value, 6);
-        Assert.Equal(4, System.IO.File.ReadAllLines(File).Length);
-        Assert.Null(new History(File, now + 40 * 86400).Share(Service.Codex));
-        Assert.Empty(System.IO.File.ReadAllLines(File));
+        var after = new History(File, now + 40 * 86400);
+        Assert.Null(after.Share(Service.Codex)); // The boiler still learns only from recent data.
+        Assert.Equal(4, after.Samples(Service.Codex).Count);
+        Assert.Equal(5, System.IO.File.ReadAllLines(File).Length); // Loading doesn't rewrite the CSV.
 
         Reading Row(double weekly, double shorter) => new(weekly, week, shorter, hours, State: ReadingState.Ok);
     }

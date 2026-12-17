@@ -48,6 +48,8 @@ public sealed class Meter
     public bool Alive(Service service) => !Paused && (MachineOf(service).Moving || Model[service].HasWater);
     /// <summary>The numbers or the state of the machines have changed.</summary>
     public event Action? Changed;
+    /// <summary>An actual poll or demo sample finished, including a failed reading.</summary>
+    public event Action? ReadingsChanged;
     /// <summary>One message for everything that has become low at the same moment.</summary>
     public event Action<string>? Alert;
     /// <summary>Time of the numbers: in the demo it is made up as well.</summary>
@@ -66,6 +68,17 @@ public sealed class Meter
 
     /// <summary>What the level and the line in a vessel mean; null when there are no numbers.</summary>
     public string? HintOf(Service service, bool weekly) => CardText.Hint(Model[service], Now, weekly, ShareOf(service));
+
+    /// <summary>When the next background check is due; a static widget needs no display heartbeat.</summary>
+    public TimeSpan? UntilNextTick
+    {
+        get
+        {
+            if (Demo || (busy && looking)) return null;
+            var due = busy ? nextLook : looking ? nextPoll : Math.Min(nextPoll, nextLook);
+            return TimeSpan.FromSeconds(Math.Max(.05, due - clock()));
+        }
+    }
 
     public void Tick()
     {
@@ -147,6 +160,7 @@ public sealed class Meter
             foreach (var alert in alerts) MachineOf(alert.Service).Flash(alert.Weekly);
         }
         Aim();
+        ReadingsChanged?.Invoke();
         Changed?.Invoke();
         if (alerts.Count > 0 && !Demo)
             Alert?.Invoke(string.Join("\n", alerts.Select(alert =>

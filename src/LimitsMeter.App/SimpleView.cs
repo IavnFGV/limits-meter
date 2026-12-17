@@ -1,0 +1,152 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.App;
+
+/// <summary>Two static rows in the B+ layout, used by either the desktop widget or the peek window.</summary>
+internal sealed class SimpleView(double dpi = 1) : DrawingVisual
+{
+    public const int Width = 312, Height = 123;
+    private const double MinWidth = 290, Padding = 13, ColumnGap = 16, BarHeight = 7;
+    private static readonly FontFamily Family = new("Segoe UI");
+    private static readonly Typeface Plain = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+        Bold = new(Family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+    private static readonly Brush Plate = Palette.Solid(25, 35, 49), Track = Palette.Solid(57, 71, 89),
+        Ink = Palette.Solid(243, 247, 252), Muted = Palette.Solid(185, 202, 221), Good = Palette.Solid(165, 226, 198),
+        Amber = Palette.Solid(255, 207, 123), Alarm = Palette.Solid(255, 155, 151), Shade = Palette.Solid(25, 35, 49, 182);
+    private static readonly Pen Border = Line(Palette.Solid(58, 76, 96), 1), Rule = Line(Palette.Solid(51, 67, 87), 1),
+        EvenMark = Line(Brushes.White, 1, new DashStyle([2.4, 1.6], 0)), EvenShade = Line(Shade, 2),
+        Forecast = Line(Amber, 1.2);
+
+    private (SimpleCard Claude, SimpleCard Codex, Color ClaudeColor, Color CodexColor, Rect Bounds, double Dpi)? drawn;
+
+    public void Write(Meter meter, Settings settings) => Write(meter, settings, new Rect(0, 0, Width, Height), dpi);
+
+    /// <summary>Bounds are in the same logical coordinates as the host's other drawing visuals.</summary>
+    public void Write(Meter meter, Settings settings, Rect bounds, double pixelsPerDip)
+    {
+        var now = meter.Now;
+        var claude = SimpleCard.For(settings.ClaudeName, meter.Model[Service.Claude], now);
+        var codex = SimpleCard.For(settings.CodexName, meter.Model[Service.Codex], now);
+        var claudeColor = Settings.ColorOf(settings.ClaudeColor) ?? Palette.Rgb(215, 135, 99);
+        var codexColor = Settings.ColorOf(settings.CodexColor) ?? Palette.Rgb(69, 188, 175);
+        var next = (claude, codex, claudeColor, codexColor, bounds, pixelsPerDip);
+        if (next == drawn) return;
+
+        using var canvas = RenderOpen();
+        drawn = next;
+        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return;
+        var scale = Math.Min(1, Math.Min(bounds.Width / MinWidth, bounds.Height / Height));
+        var (width, height) = (bounds.Width / scale, bounds.Height / scale);
+        var middle = height / 2;
+        canvas.PushClip(new RectangleGeometry(bounds));
+        canvas.PushTransform(new MatrixTransform(scale, 0, 0, scale, bounds.X, bounds.Y));
+        canvas.DrawRoundedRectangle(Plate, Border, new Rect(.5, .5, width - 1, height - 1), 12, 12);
+        canvas.DrawLine(Rule, new Point(Padding - 2, middle), new Point(width - Padding + 2, middle));
+        Row(claude, Service.Claude, claudeColor, middle / 2 - Height / 4.0);
+        Row(codex, Service.Codex, codexColor, middle * 1.5 - Height / 4.0);
+        canvas.Pop();
+        canvas.Pop();
+
+        void Row(SimpleCard card, Service service, Color accent, double y)
+        {
+            var fill = Palette.Solid(accent);
+            var logoBrush = Palette.Solid(Palette.Mix(accent, Colors.White, .23));
+            var right = width - Padding;
+            var status = Format(card.Status, 11.5, card.Tone switch
+            {
+                SimpleStatus.Good => Good,
+                SimpleStatus.Caution => Amber,
+                SimpleStatus.Alarm => Alarm,
+                _ => Muted,
+            }, width: (right - Padding) * .63);
+            var statusX = right - status.Width;
+            Center(status, statusX, y + 18);
+
+            const double sign = 12, nameX = Padding + sign + 5;
+            canvas.PushTransform(new MatrixTransform(sign / Logos.Side, 0, 0, sign / Logos.Side, Padding + 1, y + 12));
+            canvas.DrawGeometry(logoBrush, null, Logos.Of(service));
+            canvas.Pop();
+            Center(Format(card.Name, 14, Ink, bold: true, width: statusX - nameX - 7), nameX, y + 18);
+
+            var column = (right - Padding - ColumnGap) / 2;
+            Gauge(card.Week, "Неделя", Padding);
+            Gauge(card.Short, "5 часов", Padding + column + ColumnGap);
+
+            void Gauge(SimpleGauge data, string label, double x)
+            {
+                var (lineY, barY) = (y + 36, y + 44);
+                var info = card.Faded ? Muted : Ink;
+                Center(Format(label, 11, Muted), x + 1, lineY);
+                const double percentX = 46;
+                var percent = Format(data.Percent, 13, info, bold: true);
+                Center(percent, x + percentX, lineY);
+                if (data.Reset.Length > 0)
+                {
+                    var resetX = Math.Max(77, percentX + percent.Width + 4);
+                    var space = column - resetX;
+                    var reset = Format(data.Reset, 11, Muted);
+                    if (reset.Width > space)
+                        reset = Format(data.Reset, Math.Max(9, 11 * space / (reset.Width + 1)), Muted, width: space);
+                    Center(reset, x + resetX, lineY);
+                }
+
+                canvas.DrawRoundedRectangle(Track, null, new Rect(x, barY, column, BarHeight), 3.5, 3.5);
+                if (data.Left is > 0 and { } level)
+                {
+                    var filled = column * level / 100;
+                    var radius = Math.Min(3.5, filled / 2);
+                    canvas.DrawRoundedRectangle(card.Faded ? Muted : fill, null, new Rect(x, barY, filled, BarHeight), radius, 3.5);
+                }
+
+                if (data.Even is { } even)
+                {
+                    var mark = Position(even, 1);
+                    var top = new Point(mark, barY - 2.5);
+                    var bottom = new Point(mark, barY + BarHeight + 1);
+                    canvas.DrawLine(EvenShade, top, bottom);
+                    canvas.DrawLine(EvenMark, top, bottom);
+                }
+
+                if (data.AtReset is { } atReset)
+                {
+                    const double radius = 2.9;
+                    var (cx, cy) = (Position(atReset, radius + .6), barY + BarHeight / 2);
+                    var diamond = new StreamGeometry();
+                    using (var shape = diamond.Open())
+                    {
+                        shape.BeginFigure(new Point(cx, cy - radius), true, true);
+                        shape.PolyLineTo([new(cx + radius, cy), new(cx, cy + radius), new(cx - radius, cy)], true, false);
+                    }
+                    diamond.Freeze();
+                    canvas.DrawGeometry(Shade, Forecast, diamond);
+                }
+
+                double Position(double percent, double inset) => x + Math.Clamp(column * percent / 100, inset, column - inset);
+            }
+        }
+
+        FormattedText Format(string text, double points, Brush brush, bool bold = false, double width = 0)
+        {
+            var line = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                bold ? Bold : Plain, points, brush, Math.Max(.1, pixelsPerDip * scale));
+            if (width > 0) (line.MaxTextWidth, line.MaxLineCount, line.Trimming) = (width, 1, TextTrimming.CharacterEllipsis);
+            return line;
+        }
+
+        void Center(FormattedText line, double x, double y) => canvas.DrawText(line, new Point(x, y - line.Height / 2));
+    }
+
+    public static Service? ServiceAt(Point point, Rect bounds) => !bounds.Contains(point) ? null
+        : point.Y < bounds.Top + bounds.Height / 2 ? Service.Claude : Service.Codex;
+
+    private static Pen Line(Brush brush, double width, DashStyle? dash = null)
+    {
+        var pen = new Pen(brush, width);
+        if (dash != null) pen.DashStyle = dash;
+        pen.Freeze();
+        return pen;
+    }
+}

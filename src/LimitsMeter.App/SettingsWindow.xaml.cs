@@ -14,10 +14,11 @@ internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownloa
 
 public partial class SettingsWindow : Window
 {
-    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<Service, double?> share, IReadOnlyList<Connection> connections, Updates updates, Feedback feedback, Action exit)
+    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<bool> peekKeyAvailable, Func<Service, double?> share,
+        IReadOnlyList<Connection> connections, Updates updates, Feedback feedback, Action exit)
     {
         InitializeComponent();
-        WidgetScreen.Use(current, apply, share);
+        WidgetScreen.Use(current, apply, peekKeyAvailable, share);
         ConnectScreen.Use(connections);
         UpdateScreen.Use(updates, exit);
         UpdateScreen.Changed += () => NewDot.Visibility = updates.Checker.State == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;

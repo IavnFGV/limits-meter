@@ -21,34 +21,38 @@ internal sealed class MeterWindow : Window
     private readonly Action<Place, string> moved;
     private readonly Func<IReadOnlyList<MenuItem>> menu;
     private readonly Action connect;
+    private readonly bool peek;
     private readonly Stage stage = new();
     private readonly DispatcherTimer frames, seconds;
     private readonly Stopwatch clock = new();
     private Settings settings;
     private CardView[] cards = [];
     private FooterView? footer;
+    private SimpleView? simple;
     private IntPtr handle;
     private bool covered, locked;
     private readonly DispatcherTimer rest = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly ToolTip hint = new() { Placement = PlacementMode.Mouse, MaxWidth = 330 };
     private (Service Service, bool Weekly)? pointed;
 
-    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action connect)
+    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action connect, bool peek = false)
     {
         (this.meter, this.settings, this.moved, this.menu, this.connect) = (meter, settings, moved, menu, connect);
+        this.peek = peek;
         Title = "Limits Meter";
         (WindowStyle, ResizeMode, ShowActivated) = (WindowStyle.None, ResizeMode.NoResize, false);
         Background = Palette.Solid(7, 11, 16);
-        Topmost = settings.Topmost;
+        Topmost = peek || settings.Topmost;
         Content = stage;
         frames = new DispatcherTimer(DispatcherPriority.Render);
         frames.Tick += (_, _) => Frame();
         seconds = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
         seconds.Tick += (_, _) => Beat();
-        meter.Changed += Draw;
-        SystemEvents.SessionSwitch += Switched;
-        IsVisibleChanged += (_, _) => Beat();
-        MouseLeftButtonDown += Press;
+        meter.Changed += Changed;
+        meter.ReadingsChanged += DrawSimple;
+        if (!peek) SystemEvents.SessionSwitch += Switched;
+        IsVisibleChanged += (_, _) => { Plan(); if (IsVisible) Draw(); else { frames.Stop(); Point(null); } };
+        if (!peek) MouseLeftButtonDown += Press;
         MouseMove += (_, e) => Point(VesselAt(e.GetPosition(stage)));
         MouseLeave += (_, _) => Point(null);
         rest.Tick += (_, _) => Explain();
@@ -63,33 +67,45 @@ internal sealed class MeterWindow : Window
         };
         Closed += (_, _) =>
         {
-            meter.Changed -= Draw;
-            SystemEvents.SessionSwitch -= Switched; // It is static and would hold the window.
+            meter.Changed -= Changed;
+            meter.ReadingsChanged -= DrawSimple;
+            if (!peek) SystemEvents.SessionSwitch -= Switched; // It is static and would hold the window.
             frames.Stop();
             seconds.Stop();
             Point(null);
         };
-        seconds.Start();
+        Plan();
     }
 
-    private double Zoom => settings.Size / 100.0;
-    private (int Width, int Height) Pixels => ((int)Math.Round(FullWidth * Zoom), (int)Math.Round(FullHeight * Zoom));
+    private bool Simple => peek || settings.SimpleView;
+    private double Zoom => peek ? 1 : settings.Size / 100.0;
+    private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : FullWidth) * Zoom),
+        (int)Math.Round((Simple ? SimpleView.Height : FullHeight) * Zoom));
+
+    public void ShowPeek()
+    {
+        if (!IsVisible) Show();
+        Put();
+        Draw();
+    }
 
     public void Use(Settings value)
     {
         var old = settings;
         settings = value;
-        Topmost = value.Topmost;
-        if (old.Size != value.Size) Put();
-        if ((old.Size, old.CodexColor, old.ClaudeColor) != (value.Size, value.CodexColor, value.ClaudeColor)) Build();
+        Topmost = peek || value.Topmost;
+        if (!peek && (old.Size != value.Size || old.SimpleView != value.SimpleView)) Put();
+        if ((old.Size, old.SimpleView, old.CodexColor, old.ClaudeColor) != (value.Size, value.SimpleView, value.CodexColor, value.ClaudeColor)) Build();
+        Plan();
         Draw();
     }
 
     /// <summary>The place remembered for these monitors, or the nearest visible one.</summary>
     private void Put()
     {
+        if (handle == IntPtr.Zero) return;
         var (width, height) = Pixels;
-        var place = Native.Fit(settings.Places.GetValueOrDefault(Native.Monitors()), width, height);
+        var place = peek ? Native.NearClock(width, height) : Native.Fit(settings.Places.GetValueOrDefault(Native.Monitors()), width, height);
         Native.Move(handle, place.Left, place.Top, width, height);
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         stage.Root.Transform = new ScaleTransform(Zoom / dpi, Zoom / dpi); // Sizes are in pixels, the same on every monitor.
@@ -98,7 +114,19 @@ internal sealed class MeterWindow : Window
     /// <summary>All pictures are made here, once for these colors and this size.</summary>
     private void Build()
     {
+        frames.Stop();
+        Point(null);
         stage.Root.Children.Clear();
+        simple = null;
+        cards = [];
+        footer = null;
+        if (Simple)
+        {
+            simple = new SimpleView(Zoom);
+            stage.Root.Children.Add(simple);
+            Draw();
+            return;
+        }
         var accents = new[] { settings.CodexColor, settings.ClaudeColor }.Select(text => Settings.ColorOf(text)!.Value);
         cards = [.. accents.Select((accent, i) => new CardView(new CardArt(accent, Zoom), Logos.Of((Service)i), Zoom) { Offset = new Vector(0, i * Second) })];
         footer = new FooterView(Zoom);
@@ -109,11 +137,34 @@ internal sealed class MeterWindow : Window
 
     private void Beat()
     {
+        seconds.Stop();
         meter.Tick();
-        covered = IsVisible && Native.Covered(handle);
-        seconds.Interval = TimeSpan.FromSeconds(covered ? .25 : 1); // To go on at once when it is seen again.
-        if (IsVisible && !covered && !locked) Draw();
-        else frames.Stop();
+        if (!Simple && IsVisible)
+        {
+            covered = Native.Covered(handle);
+            if (!covered && !locked) Draw();
+            else frames.Stop();
+        }
+        Plan();
+    }
+
+    private void Changed()
+    {
+        if (!Simple) Draw();
+        Plan();
+    }
+
+    private void DrawSimple()
+    {
+        if (Simple) Draw();
+    }
+
+    private void Plan()
+    {
+        if (peek) return;
+        seconds.Stop();
+        var next = !Simple && IsVisible ? TimeSpan.FromSeconds(covered ? .25 : 1) : meter.UntilNextTick;
+        if (next is { } delay) { seconds.Interval = delay; seconds.Start(); }
     }
 
     private void Switched(object sender, SessionSwitchEventArgs e) => Dispatcher.BeginInvoke(() =>
@@ -125,7 +176,13 @@ internal sealed class MeterWindow : Window
 
     private void Draw()
     {
-        if (cards.Length == 0 || !IsVisible) return;
+        if (!IsVisible) return;
+        if (Simple)
+        {
+            simple?.Write(meter, settings);
+            return;
+        }
+        if (cards.Length == 0) return;
         foreach (var service in LimitModel.Services)
             cards[(int)service].Write(meter.TextOf(service, service == Service.Codex ? settings.CodexName : settings.ClaudeName));
         footer!.Write(meter.Footer);
@@ -168,6 +225,7 @@ internal sealed class MeterWindow : Window
 
     private (Service, bool)? VesselAt(Point place)
     {
+        if (Simple) return null;
         var dot = stage.Root.Transform.Inverse!.Transform(place);
         foreach (var service in LimitModel.Services)
         {
@@ -201,14 +259,15 @@ internal sealed class MeterWindow : Window
         (pointed, hint.IsOpen) = (null, false);
         rest.Stop();
         var line = stage.Root.Transform.Inverse!.Transform(e.GetPosition(stage)).Y;
-        var low = line >= FooterTop;
+        var low = !Simple && line >= FooterTop;
         var before = Native.Cursor();
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // Returns when the button is released.
         var after = Native.Cursor();
         if (Math.Abs(after.X - before.X) < 4 && Math.Abs(after.Y - before.Y) < 4)
         {
             if (low) meter.RefreshNow();
-            else if (App.Unconnected(meter.Model[line < Second ? Service.Codex : Service.Claude].Now.State)) connect();
+            else if (App.Unconnected(meter.Model[Simple ? (line < SimpleView.Height / 2 ? Service.Claude : Service.Codex)
+                : (line < Second ? Service.Codex : Service.Claude)].Now.State)) connect();
             return;
         }
         var (width, height) = Pixels;

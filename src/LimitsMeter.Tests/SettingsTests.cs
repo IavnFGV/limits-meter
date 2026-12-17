@@ -30,4 +30,27 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(100, Settings.Load(File).Size);
         Assert.True(System.IO.File.Exists(File + ".broken"));
     }
+
+    [Fact]
+    public void View_and_history_preferences_survive_restart()
+    {
+        var defaults = Settings.Load(File);
+        Assert.Equal((false, true, false, "L"), (defaults.SimpleView, defaults.WidgetVisible, defaults.PaperHistory, defaults.PeekKey));
+        var chosen = defaults with { SimpleView = true, WidgetVisible = false, PaperHistory = true, PeekKey = "K" };
+        Assert.True(chosen.Save(File));
+        var restored = Settings.Load(File);
+        Assert.Equal((true, false, true, "K"), (restored.SimpleView, restored.WidgetVisible, restored.PaperHistory, restored.PeekKey));
+        Assert.True((chosen with { PeekKey = "" }).Save(File));
+        Assert.Empty(Settings.Load(File).PeekKey);
+    }
+
+    [Theory]
+    [InlineData("F12")]
+    [InlineData("ю")]
+    [InlineData(null)]
+    public void Invalid_shortcut_in_settings_uses_default(string? key)
+    {
+        System.IO.File.WriteAllText(File, System.Text.Json.JsonSerializer.Serialize(new { PeekKey = key }));
+        Assert.Equal("L", Settings.Load(File).PeekKey);
+    }
 }

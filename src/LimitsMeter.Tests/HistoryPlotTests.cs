@@ -1,0 +1,178 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using LimitsMeter.App;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.Tests;
+
+public sealed class HistoryPlotTests
+{
+    private const long Now = 1_798_000_000;
+
+    [Fact]
+    public void The_cache_keeps_old_and_partial_samples_and_recovers_from_a_truncated_tail()
+    {
+        var folder = Directory.CreateTempSubdirectory("limits-meter-chart-").FullName;
+        var path = Path.Combine(folder, "usage.csv");
+        try
+        {
+            var old = Now - 51 * 86400;
+            var contents = $"{Now - 600},Claude,39.5,,81,\n{old},Claude,22,,66,\n{old},Codex,90,,95,\n{Now},Claude,NaN,,101,\nnot quite";
+            File.WriteAllText(path, contents);
+            var history = new History(path, Now);
+            Assert.Equal(contents, File.ReadAllText(path));
+            Assert.Equal(new[] { old, Now - 600 }, history.Samples(Service.Claude).Select(sample => sample.At));
+            var changed = new List<Service>();
+            history.Changed += changed.Add;
+            history.Add(Service.Claude, new(36.5, State: ReadingState.Ok), Now);
+            history.Add(Service.Claude, new(36.5, State: ReadingState.Ok), Now + 300);
+            history.Add(Service.Claude, new(36.5, Now + 86400, State: ReadingState.Ok), Now + 600);
+            Assert.Equal(new[] { Service.Claude, Service.Claude }, changed);
+            Assert.StartsWith(contents + "\n", File.ReadAllText(path));
+            var reloaded = new History(path, Now + 600);
+            Assert.Equal(4, reloaded.Samples(Service.Claude).Count);
+            Assert.Equal(36.5, reloaded.Samples(Service.Claude)[^1].Reading.Weekly);
+            Assert.Null(reloaded.Samples(Service.Claude)[^1].Reading.Short);
+            Assert.Single(reloaded.Samples(Service.Codex));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void Range_and_period_select_their_own_records_and_honor_the_recording_start()
+    {
+        var history = new History(null, Now);
+        var old = Now - 42 * 86400;
+        history.Add(Service.Codex, new(40, Short: 30, State: ReadingState.Ok), old);
+        history.Add(Service.Codex, new(50, State: ReadingState.Ok), Now - 2 * 86400);
+        history.Add(Service.Codex, new(Short: 20, State: ReadingState.Ok), Now - 500);
+        history.Add(Service.Claude, new(80, Short: 70, State: ReadingState.Ok), Now);
+
+        var rows = history.Samples(Service.Codex);
+        var all = HistoryPlot.Build(rows, HistoryPeriod.Weekly, HistoryRange.All, Now, 800);
+        Assert.Equal(old, all.Start);
+        Assert.Equal(2, all.Count);
+        Assert.Equal(new HistoryPoint(old, 40), all.First);
+        Assert.Equal(50, all.Last!.Value.Left);
+        var recent = HistoryPlot.Build(rows, HistoryPeriod.Weekly, HistoryRange.Recent, Now, 800);
+        Assert.Equal(Now - LimitModel.Week, recent.Start);
+        Assert.Equal(1, recent.Count);
+        var shorter = HistoryPlot.Build(rows, HistoryPeriod.Short, HistoryRange.Recent, Now, 800);
+        Assert.Equal(Now - 86400, shorter.Start);
+        Assert.Equal(new HistoryPoint(Now - 500, 20), shorter.Last);
+        Assert.Equal(1, shorter.Count);
+        Assert.Empty(shorter.Forecast);
+        Assert.Empty(shorter.Even);
+    }
+
+    [Fact]
+    public void Reset_is_vertical_and_forecast_is_based_on_the_latest_window_and_starts_at_the_last_sample()
+    {
+        var reset = Now - 1500;
+        var next = reset + LimitModel.FiveHours;
+        var history = new History(null, Now);
+        Add(reset - 200, 8, reset);
+        Add(reset + 300, 89, next);
+        Add(reset + 900, 45, next);
+        var plot = HistoryPlot.Build(history.Samples(Service.Codex), HistoryPeriod.Short, HistoryRange.All, Now, 800);
+
+        Assert.Equal(new[] { 8.0, 100.0 }, plot.Recorded.Where(point => point.At == reset).Select(point => point.Left));
+        Assert.Contains(plot.Even, point => point.At == reset && point.Left == 0);
+        Assert.Contains(plot.Even, point => point.At == reset && point.Left == 100);
+        Assert.Equal(plot.Last, plot.Forecast[0]);
+        Assert.Equal(reset + 900 + (45 * 600 / 44.0), plot.Forecast[1].At, 6);
+        Assert.Equal(new HistoryPoint(next, 0), plot.Forecast[^1]);
+
+        void Add(long at, double left, long deadline) => history.Add(Service.Codex, new(Short: left, ShortReset: deadline, State: ReadingState.Ok), at);
+    }
+
+    [Fact]
+    public void A_long_gap_after_a_known_reset_is_not_drawn_as_one_long_slope()
+    {
+        var reset = Now - 9 * 3600;
+        var history = new History(null, Now);
+        history.Add(Service.Claude, new(Short: 30, ShortReset: reset, State: ReadingState.Ok), reset - 1200);
+        history.Add(Service.Claude, new(Short: 20, ShortReset: Now + 1200, State: ReadingState.Ok), Now);
+        var plot = HistoryPlot.Build(history.Samples(Service.Claude), HistoryPeriod.Short, HistoryRange.All, Now, 800);
+        Assert.True(plot.Recorded[^1].BreakBefore);
+        Assert.Empty(plot.Forecast);
+    }
+
+    [Fact]
+    public void Dense_history_keeps_extremes_without_creating_geometry_for_every_record()
+    {
+        var history = new History(null, Now);
+        const int count = 30000;
+        for (var i = 0; i < count; i++)
+        {
+            var left = i % 100 != 0 ? 50 + i % 2 : 1;
+            history.Add(Service.Codex, new(Weekly: left, State: ReadingState.Ok), Now - count + i);
+        }
+        var plot = HistoryPlot.Build(history.Samples(Service.Codex), HistoryPeriod.Weekly, HistoryRange.All, Now, 200);
+        Assert.Equal(count, plot.Count);
+        Assert.InRange(plot.Recorded.Count, 200, 800);
+        Assert.Contains(plot.Recorded, point => point.Left == 1);
+        Assert.Contains(plot.Recorded, point => point.Left == 51);
+        Assert.Equal(plot.Last!.Value.Left, plot.Recorded[^1].Left);
+    }
+
+    [Fact]
+    public void Synthetic_history_has_both_services_and_ranges_and_renders_in_both_themes()
+    {
+        var demo = HistoryDemo.Create(Now);
+        foreach (var service in LimitModel.Services)
+        foreach (var period in Enum.GetValues<HistoryPeriod>())
+        {
+            var all = HistoryPlot.Build(demo.Samples(service), period, HistoryRange.All, Now, 650);
+            var recent = HistoryPlot.Build(demo.Samples(service), period, HistoryRange.Recent, Now, 650);
+            Assert.True(all.First!.Value.At < recent.First!.Value.At);
+            Assert.True(all.Count > recent.Count);
+            Assert.NotEmpty(all.Even);
+        }
+        Exception? error = null;
+        var sta = new Thread(() =>
+        {
+            try
+            {
+                var chart = new HistoryChart();
+                chart.Measure(new(680, 300));
+                chart.Arrange(new Rect(0, 0, 680, 300));
+                var plot = HistoryPlot.Build(demo.Samples(Service.Codex), HistoryPeriod.Weekly, HistoryRange.Recent, Now, chart.Columns);
+                var dark = Render(HistoryPalette.Dark);
+                var paper = Render(HistoryPalette.Paper);
+                Assert.NotEqual(dark, paper);
+                var saved = new List<bool>();
+                var meter = new Meter(true, () => Now, () => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+                var window = new HistoryWindow(null, meter, paper: true, saved.Add);
+                var darkChoice = Assert.IsType<RadioButton>(window.FindName("DarkOption"));
+                var paperChoice = Assert.IsType<RadioButton>(window.FindName("PaperOption"));
+                Assert.True(paperChoice.IsChecked);
+                Assert.Empty(saved); // Loading the preference doesn't cause a redundant write.
+                darkChoice.IsChecked = true;
+                Assert.Equal(new[] { false }, saved);
+                window.Close();
+
+                byte[] Render(HistoryPalette palette)
+                {
+                    chart.Rebuild(plot, palette);
+                    chart.UpdateLayout();
+                    var image = new RenderTargetBitmap(680, 300, 96, 96, PixelFormats.Pbgra32);
+                    image.Render(chart);
+                    var sample = new byte[4];
+                    image.CopyPixels(new Int32Rect(1, 1, 1, 1), sample, 4, 0);
+                    Assert.Equal(255, sample[3]);
+                    return sample;
+                }
+            }
+            catch (Exception caught) { error = caught; }
+            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(error);
+    }
+}

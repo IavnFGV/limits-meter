@@ -24,6 +24,11 @@ public sealed record Settings
     public bool Introduced { get; init; }
     public bool Topmost { get; init; }
     public bool Paused { get; init; }
+    public bool SimpleView { get; init; }
+    public bool WidgetVisible { get; init; } = true;
+    public bool PaperHistory { get; init; }
+    /// <summary>Letter used with Ctrl+Alt; an empty string disables the shortcut.</summary>
+    public string PeekKey { get; init; } = "L";
     public bool Notifications { get; init; } = true;
     /// <summary>How much of the week one full 5-hour quota takes, in percent. A first guess, until the history can tell.</summary>
     public int BoilerShare { get; init; } = 20;
@@ -44,6 +49,7 @@ public sealed record Settings
         CodexColor = ColorOf(CodexColor) == null ? new Settings().CodexColor : CodexColor,
         ClaudeColor = ColorOf(ClaudeColor) == null ? new Settings().ClaudeColor : ClaudeColor,
         Size = Math.Clamp(Size, 50, 400), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
+        PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };
 
     private static string Name(string? name, string usual) => string.IsNullOrWhiteSpace(name) ? usual : name.Trim();

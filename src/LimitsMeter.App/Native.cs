@@ -72,6 +72,25 @@ internal static class Native
         return new(Math.Max(work.Left, Math.Min(wanted.Left, work.Right - width)), Math.Max(work.Top, Math.Min(wanted.Top, work.Bottom - height)));
     }
 
+    public static Place NearClock(int width, int height)
+    {
+        var bar = FindWindow("Shell_TrayWnd", null);
+        if (bar == IntPtr.Zero || !GetWindowRect(bar, out var area)) return Fit(null, width, height);
+        var monitor = MonitorFromRect(ref area, 2);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info)) return Fit(null, width, height);
+        var (work, screen) = (info.Work, info.Screen);
+        var notify = FindWindowEx(bar, IntPtr.Zero, "TrayNotifyWnd", null);
+        if (notify == IntPtr.Zero || !GetWindowRect(notify, out var clock)) clock = area;
+        const int gap = 8;
+        var vertical = area.Right - area.Left < area.Bottom - area.Top;
+        var left = vertical ? (area.Left <= screen.Left + gap ? work.Left + gap : work.Right - width - gap) : clock.Right - width - gap;
+        var top = vertical ? clock.Bottom - height - gap
+            : area.Top <= screen.Top + gap ? Math.Max(work.Top, area.Bottom) + gap : Math.Min(work.Bottom, area.Top) - height - gap;
+        return new(Math.Clamp(left, work.Left, Math.Max(work.Left, work.Right - width)),
+            Math.Clamp(top, work.Top, Math.Max(work.Top, work.Bottom - height)));
+    }
+
     /// <summary>Nothing of the window can be seen: other windows are over it or it is on another desktop.</summary>
     public static bool Covered(IntPtr window)
     {
@@ -103,4 +122,6 @@ internal static class Native
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Dot dot);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint kind);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Dot dot);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string kind, string? title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string? title);
 }

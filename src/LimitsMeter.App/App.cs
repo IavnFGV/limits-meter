@@ -17,6 +17,7 @@ internal sealed partial class App : Application
     private readonly Feedback feedback;
     private readonly Updates updates;
     private readonly Meter meter;
+    private readonly History? history;
     private readonly IReadOnlyList<Connection> connections;
     private readonly MeterWindow window;
     private readonly TrayIcon tray;
@@ -24,6 +25,9 @@ internal sealed partial class App : Application
     private readonly Queue<DateTime> faults = [];
     private Settings settings;
     private SettingsWindow? settingsWindow;
+    private HistoryWindow? historyWindow;
+    private MeterWindow? peekWindow;
+    private readonly DispatcherTimer peekTimeout = new() { Interval = TimeSpan.FromSeconds(5) };
 
     [STAThread]
     private static int Main(string[] arguments)
@@ -80,22 +84,25 @@ internal sealed partial class App : Application
         DispatcherUnhandledException += Failed;
 
         var usage = new Usage(folder);
+        history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), () => Task.Run(() => usage.ReadAll()), () => Task.Run(Activity.Ages),
-            demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds())) { UsualShare = settings.BoilerShare / 100.0 };
+            history) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Pause(settings.Paused);
         connections = [.. LimitModel.Services.Select(service => Connect(service, usage))];
-        tray = new TrayIcon(() => { if (window!.IsVisible) window.Hide(); else ShowWidget(); }, Items);
+        tray = new TrayIcon(ToggleWidget, Items, Peek);
+        peekTimeout.Tick += (_, _) => StopPeek();
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
         meter.Changed += Told;
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, () => Open(Section.Connect));
         window.Closed += (_, _) => Shutdown();
-        Exit += (_, _) => tray.Dispose();
+        Exit += (_, _) => { peekTimeout.Stop(); tray.Dispose(); };
         SessionEnding += (_, _) => Shutdown();
         // Not here: before the message loop runs, answers would come back on another thread.
         Startup += (_, _) =>
         {
-            window.Show();
+            if (settings.WidgetVisible) window.Show();
+            if (!tray.SetPeekKey(settings.PeekKey) && !demo) KeyBusy(settings.PeekKey);
             if (updates.Installer.TakeResult(updated) is var (version, problem))
                 tray.Tell("Limits Meter", problem ?? $"Установлена версия {UpdatePage.Title(version)}");
         };
@@ -103,15 +110,63 @@ internal sealed partial class App : Application
 
     private void ShowWidget()
     {
+        if (!settings.WidgetVisible) Change(settings with { WidgetVisible = true });
         window.Show();
         window.Activate();
     }
 
+    private void ToggleWidget()
+    {
+        if (!window.IsVisible) { ShowWidget(); return; }
+        window.Hide();
+        Change(settings with { WidgetVisible = false });
+    }
+
+    private void Pin(bool simple)
+    {
+        StopPeek();
+        if (!settings.WidgetVisible || settings.SimpleView != simple)
+            Change(settings with { SimpleView = simple, WidgetVisible = true });
+        ShowWidget();
+    }
+
+    private void Peek()
+    {
+        peekWindow ??= new MeterWindow(meter, settings, (_, _) => { }, Items, () => Open(Section.Connect), peek: true);
+        peekWindow.ShowPeek();
+        peekTimeout.Stop();
+        peekTimeout.Start();
+    }
+
+    private void StopPeek()
+    {
+        peekTimeout.Stop();
+        peekWindow?.Hide();
+    }
+
+    private void OpenHistory()
+    {
+        StopPeek();
+        if (historyWindow == null)
+        {
+            historyWindow = new HistoryWindow(history, meter, settings.PaperHistory, paper => Change(settings with { PaperHistory = paper }));
+            historyWindow.Closed += (_, _) => historyWindow = null;
+        }
+        historyWindow.Show();
+        if (historyWindow.WindowState == WindowState.Minimized) historyWindow.WindowState = WindowState.Normal;
+        historyWindow.Activate();
+    }
+
     private IReadOnlyList<MenuItem> Items() =>
     [
-        new(window.IsVisible ? "Скрыть виджет" : "Показать виджет", () => { if (window.IsVisible) window.Hide(); else ShowWidget(); }, Main: !window.IsVisible),
+        new(window.IsVisible ? "Скрыть виджет" : "Показать виджет", ToggleWidget, Main: !window.IsVisible),
+        new("Быстрый просмотр", Peek),
+        new("Закрепить простой вид", () => Pin(true), Checked: window.IsVisible && settings.SimpleView),
+        new("Закрепить паровую машину", () => Pin(false), Checked: window.IsVisible && !settings.SimpleView),
+        new("История замеров…", OpenHistory),
+        new(null),
         new(meter.Demo ? "Следующий пример" : "Обновить данные", meter.RefreshNow),
-        new("Анимация", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
+        new("Анимация паровой машины", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
         new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
         new(null),
         new("Подключить Codex и Claude…", () => Open(Section.Connect)),
@@ -148,7 +203,8 @@ internal sealed partial class App : Application
     {
         if (settingsWindow == null)
         {
-            settingsWindow = new SettingsWindow(() => settings, Change, meter.MeasuredShare, connections, updates, feedback, Shutdown);
+            settingsWindow = new SettingsWindow(() => settings, Change, () => tray.ActivePeekKey == settings.PeekKey,
+                meter.MeasuredShare, connections, updates, feedback, Shutdown);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Open(section);
@@ -157,13 +213,17 @@ internal sealed partial class App : Application
     /// <summary>The choice works at once, also when it could not be saved.</summary>
     private bool Change(Settings value)
     {
+        if (value.PeekKey != settings.PeekKey && !tray.SetPeekKey(value.PeekKey)) KeyBusy(value.PeekKey);
         if (value.Paused != settings.Paused) meter.Pause(value.Paused);
         settings = value;
         meter.UsualShare = value.BoilerShare / 100.0;
         window.Use(value);
+        peekWindow?.Use(value);
         if (settingsWindow is { IsActive: false }) settingsWindow.Redraw();
         return value.Save(settingsFile);
     }
+
+    private void KeyBusy(string letter) => tray.Tell("Limits Meter", $"Не удалось включить Ctrl+Alt+{letter}: сочетание занято или недоступно. Быстрый просмотр доступен из меню трея.");
 
     private void Told()
     {

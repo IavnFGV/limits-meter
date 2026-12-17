@@ -10,17 +10,23 @@ namespace LimitsMeter.App;
 public partial class WidgetPage : UserControl
 {
     private static readonly int[] Sizes = [75, 100, 125, 150, 175, 200, 250, 300];
+    private static readonly string[] Shortcuts = ["Отключена", .. Enumerable.Range('A', 26).Select(key => $"Ctrl+Alt+{(char)key}")];
     private Func<Settings>? current;
     private Func<Settings, bool>? apply;
+    private Func<bool>? peekKeyAvailable;
     private Func<Service, double?>? share;
     private bool drawing;
 
-    public WidgetPage() => InitializeComponent();
+    public WidgetPage()
+    {
+        InitializeComponent();
+        PeekKeyBox.ItemsSource = Shortcuts;
+    }
 
     /// <param name="apply">False when the choice works but could not be saved.</param>
-    internal void Use(Func<Settings> current, Func<Settings, bool> apply, Func<Service, double?> share)
+    internal void Use(Func<Settings> current, Func<Settings, bool> apply, Func<bool> peekKeyAvailable, Func<Service, double?> share)
     {
-        (this.current, this.apply, this.share) = (current, apply, share);
+        (this.current, this.apply, this.peekKeyAvailable, this.share) = (current, apply, peekKeyAvailable, share);
         Draw();
     }
 
@@ -32,6 +38,8 @@ public partial class WidgetPage : UserControl
         TopmostBox.IsChecked = settings.Topmost;
         MotionBox.IsChecked = !settings.Paused;
         NotificationsBox.IsChecked = settings.Notifications;
+        ViewBox.SelectedIndex = settings.SimpleView ? 1 : 0;
+        PeekKeyBox.SelectedIndex = settings.PeekKey == "" ? 0 : settings.PeekKey[0] - 'A' + 1;
         SizeBox.ItemsSource = Sizes.Append(settings.Size).Distinct().Order().Select(size => $"{size} %").ToArray();
         SizeBox.SelectedItem = $"{settings.Size} %";
         (CodexNameBox.Text, ClaudeNameBox.Text) = (settings.CodexName, settings.ClaudeName);
@@ -41,6 +49,7 @@ public partial class WidgetPage : UserControl
             $"{service} — {(share!(service) is { } part ? $"{part * 100:0} %" : "пока мало данных")}")) + ".";
         drawing = false;
         DrawColors();
+        DrawShortcut();
     }
 
     private void DrawColors()
@@ -63,13 +72,19 @@ public partial class WidgetPage : UserControl
         var changed = old with
         {
             Topmost = TopmostBox.IsChecked == true, Paused = MotionBox.IsChecked != true, Notifications = NotificationsBox.IsChecked == true,
+            SimpleView = ViewBox.SelectedIndex == 1,
+            PeekKey = PeekKeyBox.SelectedIndex <= 0 ? "" : ((char)('A' + PeekKeyBox.SelectedIndex - 1)).ToString(),
             Size = int.Parse(((string)SizeBox.SelectedItem).TrimEnd(' ', '%')),
             CodexName = Text(CodexNameBox, old.CodexName), ClaudeName = Text(ClaudeNameBox, old.ClaudeName),
             CodexColor = Settings.ColorOf(CodexColorBox.Text) != null ? CodexColorBox.Text : old.CodexColor,
             ClaudeColor = Settings.ColorOf(ClaudeColorBox.Text) != null ? ClaudeColorBox.Text : old.ClaudeColor,
             BoilerShare = int.TryParse(ShareBox.Text, out var share) ? Math.Clamp(share, 0, 100) : old.BoilerShare,
         };
-        if (changed != old) Tell(apply!(changed));
+        if (changed != old)
+        {
+            Tell(apply!(changed));
+            DrawShortcut();
+        }
 
         static string Text(TextBox box, string usual) => box.Text.Trim() is { Length: > 0 } text ? text : usual;
     }
@@ -82,6 +97,8 @@ public partial class WidgetPage : UserControl
     }
 
     private void Tell(bool saved) => ProblemText.Text = saved ? "" : "Не удалось сохранить настройки: файл занят или папка закрыта для записи. До выхода они будут действовать.";
+
+    private void DrawShortcut() => PeekKeyWarning.Visibility = peekKeyAvailable!() ? Visibility.Collapsed : Visibility.Visible;
 
     private void SwitchAutostart(object sender, RoutedEventArgs e)
     {
