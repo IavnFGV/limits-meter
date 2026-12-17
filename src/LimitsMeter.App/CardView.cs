@@ -218,9 +218,9 @@ internal sealed class CardView : ContainerVisual
         Dispatcher.VerifyAccess(); // Before anything is remembered as drawn.
         text = value;
         using var canvas = words.RenderOpen();
-        const double sign = 14, gap = 4, middle = 223;
-        var name = Text(value.Title, 13, middle + (sign + gap) / 2, 22, Plain, width: 66);
-        Sign(middle + (sign + gap) / 2 - name / 2 - gap - sign, 22 - sign / 2);
+        const double sign = 14, gap = 4, middle = 223, line = 25.5;
+        var name = Text(value.Title, 13, middle + (sign + gap) / 2, line, Plain, width: 66);
+        Sign(middle + (sign + gap) / 2 - name / 2 - gap - sign, line - sign / 2);
         Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
         Text("НЕДЕЛЯ", 11, 74, 60, Plain);
         Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
