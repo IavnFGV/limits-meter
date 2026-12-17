@@ -53,8 +53,9 @@ public sealed class Meter
     /// <summary>Time of the numbers: in the demo it is made up as well.</summary>
     public long Now => Demo ? demoClock : clock();
 
-    public string Footer => (Demo ? $"DEMO  {sample}/{Samples.Length}  /  click for next sample"
-        : busy ? "Asking Codex and Claude..." : $"Updated {updated}  /  next in {Math.Max(0, nextPoll - clock())}s") + (Paused ? "  /  PAUSED" : "");
+    public bool Busy => busy;
+    public string Footer => (Demo ? $"Пример {sample} из {Samples.Length}, клик — следующий"
+        : busy ? "Спрашиваю Codex и Claude…" : $"Обновлено {updated}, снова через {Math.Max(0, nextPoll - clock())} с") + (Paused ? "  /  пауза" : "");
 
     /// <summary>Used until the history is long enough to measure the share of each service.</summary>
     public double UsualShare { get; set; } = .2;
@@ -139,14 +140,14 @@ public sealed class Meter
             foreach (var service in LimitModel.Services)
                 if (Model[service] is { Blocked: false, RefilledFrom: { } from }) MachineOf(service).StartRefill(from);
             foreach (var service in LimitModel.Services)
-                if (Model[service].Now.Short == null) MachineOf(service).Settle(); // Nothing to pour any more.
+                if (Model[service].Blocked || Model[service].Now.Short is null or 0) MachineOf(service).Settle(); // Nothing to pour any more.
             foreach (var alert in alerts) MachineOf(alert.Service).Flash(alert.Weekly);
         }
         Aim();
         Changed?.Invoke();
         if (alerts.Count > 0 && !Demo)
             Alert?.Invoke(string.Join("\n", alerts.Select(alert =>
-                $"{alert.Service} - {(alert.Weekly ? "Weekly" : "5h")} quota low: {CardText.Percent(alert.Value)} left")));
+                $"{alert.Service}: лимит {(alert.Weekly ? "недели" : "5 часов")} на исходе, осталось {CardText.Percent(alert.Value)}")));
     }
 
     private void Aim()

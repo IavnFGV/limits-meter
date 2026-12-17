@@ -219,15 +219,15 @@ internal sealed class CardView : ContainerVisual
         using var canvas = words.RenderOpen();
         Text(value.Title, 13, 243, 22, Plain, width: 76);
         Text(value.Weekly, value.Weekly.Length > 3 ? 23 : 28, 73, 40, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
-        Text("WEEKLY", 11, 73, 66, Plain);
+        Text("НЕДЕЛЯ", 11, 73, 66, Plain);
         Text(value.Short, 20, 73, 123, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
-        Text("5H", 10, 73, 142, Plain);
+        Text("5 ЧАСОВ", 10, 73, 142, Plain);
         Text(value.WeeklyReset, 14, 214, 51, Plain);
-        Text(value.ShortReset, 14, 196, 76, Plain);
+        Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, 196, 76, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
         if (value.Kind != NoteKind.None) Lamp(value.Kind == NoteKind.Alarm);
-        Text(value.Note, 10, 25, 170, value.Kind == NoteKind.Alarm ? Warning : Amber, left: true);
-        Text(value.Pace, 9, 279, 178.5, Calm, right: true);
+        var note = Text(value.Note, 10, 25, 170, value.Kind == NoteKind.Alarm ? Warning : Amber, left: true);
+        if (25 + note < 222) Text(value.Pace, 9, 279, 178.5, Calm, right: true); // Next to a long forecast there is no room for it.
 
         // The sign and the plate tell an alarm also to those who do not see the difference of colors.
         void Lamp(bool alarm)
@@ -239,14 +239,15 @@ internal sealed class CardView : ContainerVisual
             canvas.DrawEllipse(Cream, null, new Point(15.5, 180.6), .8, .8);
         }
 
-        void Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false)
+        double Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false)
         {
-            if (line == "") return;
+            if (line == "") return 0;
             var main = Format(brush);
             var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / (right ? 1 : 2), y - main.Height / 2 - 1);
             var edge = Format(Halo);
             foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) }) canvas.DrawText(edge, new Point(place.X + dx, place.Y + dy));
             canvas.DrawText(main, place);
+            return main.Width;
 
             FormattedText Format(Brush color)
             {

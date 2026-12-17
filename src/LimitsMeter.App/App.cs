@@ -162,7 +162,7 @@ internal sealed partial class App : Application
         {
             var row = meter.Model[service].Now;
             lines.Add($"{service}: неделя {CardText.Percent(row.Weekly)}, 5 ч {CardText.Percent(row.Short)}");
-            if (meter.Demo || meter.Footer.StartsWith("Asking") || row.State == states[(int)service]) continue;
+            if (meter.Demo || meter.Busy || row.State == states[(int)service]) continue;
             // Only which program and what kind of answer. Never the numbers or the text of it.
             states[(int)service] = row.State;
             Note(row.State == ReadingState.Ok ? null : new EventError(row.State.ToString(), null, null), $"poll_{service}".ToLowerInvariant());

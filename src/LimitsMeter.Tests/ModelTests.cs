@@ -114,7 +114,7 @@ public class ModelTests
         now += 600;
         Accept(null);
         Assert.Equal(720, Codex.Age(now));
-        Assert.Equal("DATA 12 MIN OLD", Text().Note);
+        Assert.Equal("Данные 12 мин назад", Text().Note);
         now += 400;
         Accept(null);
         Assert.Equal((50, null), (Codex.Now.Weekly, Codex.Now.Short)); // Its reset has passed.
@@ -136,7 +136,7 @@ public class ModelTests
         Accept(Row(60, 90, start + LimitModel.Week));
         // 40% in two days: the other 60% last three days more.
         Assert.Equal(now + 3 * 86400, Codex.WeekEnds(now));
-        Assert.Equal(("WEEK ENDS ~SUN 10:00", NoteKind.Caution), (Text().Note, Text().Kind));
+        Assert.Equal(("Лимит недели сработает ~вс 10:00", NoteKind.Caution), (Text().Note, Text().Kind));
         Accept(Row(75, 90, start + LimitModel.Week));
         Assert.Null(Codex.WeekEnds(now));
         Assert.Equal(("", NoteKind.None), (Text().Note, Text().Kind));
@@ -154,7 +154,7 @@ public class ModelTests
         Assert.Null(Codex.ShortEnds(now));
         for (var i = 1; i <= 5; i++) Accept(Row(90, 50 - i, null, reset));
         Assert.Equal(now + 45 * 60, Codex.ShortEnds(now)); // 1% a minute.
-        Assert.Equal(("5H ENDS ~10:30", "-1.0% / MIN"), (Text().Note, Text().Pace));
+        Assert.Equal(("Лимит 5 ч сработает ~10:30", "-1.0%/мин"), (Text().Note, Text().Pace));
         now += 900;
         Assert.Null(Codex.ShortEnds(now));
     }
@@ -163,9 +163,9 @@ public class ModelTests
     public void An_empty_or_useless_boiler_is_told_in_words()
     {
         Accept(Row(60, 0));
-        Assert.Equal(("5H EMPTY", NoteKind.Alarm), (Text().Note, Text().Kind));
+        Assert.Equal(("Лимит 5 часов исчерпан", NoteKind.Alarm), (Text().Note, Text().Kind));
         Accept(Row(12, 100));
-        Assert.Equal(("WEEK IS THE LIMIT", NoteKind.Caution), (Text().Note, Text().Kind));
+        Assert.Equal(("Неделя кончится раньше 5 часов", NoteKind.Caution), (Text().Note, Text().Kind));
     }
 }
 
@@ -262,20 +262,20 @@ public class MeterTests
         meter.RefreshNow();
         var low = meter.TextOf(Service.Claude, "");
         Assert.Equal(("10%", true, NoteKind.Alarm), (low.Short, low.ShortLow, low.Kind));
-        Assert.StartsWith("5H ENDS ~", low.Note);
+        Assert.StartsWith("Лимит 5 ч сработает ~", low.Note);
         for (var i = 0; i < 5; i++) meter.RefreshNow();
         var blocked = meter.TextOf(Service.Claude, "");
-        Assert.Equal(("42%", "↑ WEEK", "WEEKLY LIMIT REACHED"), (blocked.Short, blocked.ShortReset, blocked.Note));
-        Assert.StartsWith("DEMO  7/11", meter.Footer);
+        Assert.Equal(("42%", "↑ неделя", "Лимит недели исчерпан"), (blocked.Short, blocked.ShortReset, blocked.Note));
+        Assert.StartsWith("Пример 7 из 11", meter.Footer);
         for (var i = 0; i < 3; i++) meter.RefreshNow();
-        Assert.Equal(("DATA 12 MIN OLD", true), (meter.TextOf(Service.Claude, "").Note, meter.TextOf(Service.Claude, "").Faded));
-        Assert.Equal("5H EMPTY", meter.TextOf(Service.Codex, "").Note);
+        Assert.Equal(("Данные 12 мин назад", true), (meter.TextOf(Service.Claude, "").Note, meter.TextOf(Service.Claude, "").Faded));
+        Assert.Equal("Лимит 5 часов исчерпан", meter.TextOf(Service.Codex, "").Note);
         meter.RefreshNow();
-        Assert.Equal("CODEX: NO DATA", meter.TextOf(Service.Codex, "").Note);
-        Assert.Equal("CLAUDE: SIGN IN (RIGHT CLICK)", meter.TextOf(Service.Claude, "").Note);
+        Assert.Equal("Codex: нет данных", meter.TextOf(Service.Codex, "").Note);
+        Assert.Equal("Claude: войдите (правый клик)", meter.TextOf(Service.Claude, "").Note);
         meter.RefreshNow();
         meter.Tick();
-        Assert.StartsWith("DEMO  1/11", meter.Footer);
+        Assert.StartsWith("Пример 1 из 11", meter.Footer);
         Assert.Equal(0, asked);
     }
 
@@ -291,8 +291,8 @@ public class MeterTests
         meter.Tick();
         meter.Tick();
         Assert.Equal(1, asked);
-        Assert.Equal("Codex - Weekly quota low: 10% left\nCodex - 5h quota low: 7.5% left", Assert.Single(told));
-        Assert.Equal("CLAUDE: SIGN IN (RIGHT CLICK)", meter.TextOf(Service.Claude, "").Note);
+        Assert.Equal("Codex: лимит недели на исходе, осталось 10%\nCodex: лимит 5 часов на исходе, осталось 7.5%", Assert.Single(told));
+        Assert.Equal("Claude: войдите (правый клик)", meter.TextOf(Service.Claude, "").Note);
         Assert.Equal("--", meter.TextOf(Service.Claude, "").Weekly);
         now += 60;
         meter.Tick();
@@ -318,7 +318,7 @@ public class MeterTests
         Assert.True(meter.Moving);
         meter.Pause(true);
         Assert.False(meter.Moving || meter.Alive(Service.Codex) || meter.Alive(Service.Claude));
-        Assert.EndsWith("PAUSED", meter.Footer);
+        Assert.EndsWith("пауза", meter.Footer);
         meter.Pause(false);
         ages.Clear();
         now += 400;
