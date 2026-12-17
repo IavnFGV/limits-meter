@@ -15,7 +15,7 @@ internal sealed class CardView : ContainerVisual
     private readonly double dpi;
     private readonly Geometry logo;
     private readonly Water tank, boiler;
-    private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, piston, rod, wheel;
+    private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, spent, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
     private readonly Part nominal, evenWeekly, evenShort;
     private readonly DrawingVisual stream = new(), words = new(), scale = new();
@@ -59,7 +59,7 @@ internal sealed class CardView : ContainerVisual
         Add(this, art.Grate).Show(1);
         ember = Add(this, art.Ember);
         puffs = Many(6, this, art.Puff);
-        steam = Add(this, art.Steam);
+        (steam, spent) = (Add(this, art.Steam), Add(this, art.Steam));
         wheel = Add(this, art.Wheel);
         var rim = Add(this, art.Rim);
         rim.Place(1, 0, 0, 1, Machine.WheelX, Machine.WheelY);
@@ -90,6 +90,7 @@ internal sealed class CardView : ContainerVisual
         var (along, across) = ((x - slide) / Machine.Rod, (y - Machine.WheelY) / Machine.Rod);
         rod.Place(along, across, -across, along, slide, Machine.WheelY);
         steam.Place(Math.Max(.1, head - 140) / 30, 0, 0, 1, 137.5, Machine.WheelY);
+        spent.Place(Math.Max(.1, 164 - head) / 30, 0, 0, 1, head + 2.5, Machine.WheelY);
     }
 
     /// <summary>Water, fire and steam. They may be drawn less often than the wheel.</summary>
@@ -128,14 +129,21 @@ internal sealed class CardView : ContainerVisual
             Burn(flames[i + 2], i, 2.6 + 2.1 * heat, tall, lean);
             Burn(cores[i + 2], i, 1.4 + 1.1 * heat, tall * .58, lean * .5);
         }
+        var (right, left) = Machine.Exhaust(machine.Angle);
         for (var i = 0; i < puffs.Length; i++)
         {
-            var age = (machine.Steam + i / 6.0) % 1;
-            puffs[i].Place((3 + 7.5 * age) / 10.5, 0, 0, (2.8 + 6.5 * age) / 9.3,
-                181 + 27 * age, 152 - 9 * age * age + Math.Sin(i * 2.2 + age * 3) * 2 * age);
-            puffs[i].Show(pressure * .843 * Math.Pow(1 - age, 1.3) * Math.Clamp(age * 9, 0, 1));
+            // Three clouds for each stroke, one after another.
+            var top = i < 3;
+            var age = Math.Clamp(((top ? right : left) - .02 - i % 3 * .13) / .6, 0, 1);
+            var curl = Math.Sin(i * 2.2 + age * 3) * 2 * age;
+            if (top) puffs[i].Place((3.8 + 7.5 * age) / 10.5, 0, 0, (3.4 + 6.5 * age) / 9.3, 175 + 22 * age, 104 - 11 * age * age + curl);
+            else puffs[i].Place((3.4 + 5 * age) / 10.5, 0, 0, (3 + 4.5 * age) / 9.3, 130 - 13 * age, 154 - 3 * age * age + curl / 2);
+            puffs[i].Show(pressure * .95 * (1 - age) * Math.Clamp(age * 9, 0, 1));
         }
-        steam.Show((30 + 75 * pressure) / 255);
+        // Fresh steam is bright behind the piston, the other half of the cylinder is being emptied.
+        var push = .5 - .5 * Math.Clamp(3 * Math.Sin(machine.Angle), -1, 1);
+        steam.Show((30 + 75 * pressure * push) / 255);
+        spent.Show((30 + 75 * pressure * (1 - push)) / 255);
 
         void Burn(Part part, int i, double width, double tall, double lean)
         {

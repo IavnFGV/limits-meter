@@ -153,24 +153,27 @@ internal sealed class CardArt
         Pipe(canvas, $"{Inlet},76 | LineTo {Inlet},113", 6);
         Flange(canvas, Inlet, 106, 12, 4);
         Clock(canvas, Inlet, 91, 92);
-        // Base, wheel stand, crosshead guides, cylinder and its exhaust pipe.
+        // Base, wheel stand, crosshead guides, cylinder and its two exhaust pipes, one for each half.
         Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), 134, Ground - 5, 150, 5, 1.5);
         Leg(canvas, 239, 244, 126, 215, 230);
         Leg(canvas, 246, 251, 126, 260, 275);
         Leg(canvas, 141, 149, 134, 136, 147);
         Leg(canvas, 157, 165, 134, 159, 170);
         Leg(canvas, 194, 198, 130, 192, 200);
-        Pipe(canvas, "152,138 | LineTo 152,147 | CurveTo 157,152,152,150,154,152 | LineTo 176,152", 5);
-        Flange(canvas, 177, 152, 3, 9);
+        Pipe(canvas, "162,118 | LineTo 162,108 | CurveTo 166,104,162,105.5,163.5,104 | LineTo 170,104", 5);
+        Flange(canvas, 171, 104, 3, 9);
+        Pipe(canvas, "143,138 | LineTo 143,150 | CurveTo 139,154,143,152.5,141.5,154 | LineTo 135,154", 5);
+        Flange(canvas, 134, 154, 3, 9);
         Box(canvas, colors.Steel, Outline, 134, Gland - 13, 36, 26, 4);
         Box(canvas, Glass, null, 137, Gland - 8.5, 30, 17, 2);
         foreach (var x in new[] { 136.5, 167.5 })
             foreach (var y in new[] { -10.7, 10.7 })
                 canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 220)), null, new Point(x, Gland + y), .9, .9);
         Flange(canvas, 132.5, Gland, 4, 11);
-        Flange(canvas, 152, Gland + 13, 9, 3);
+        Flange(canvas, 162, Gland - 13, 9, 3);
+        Flange(canvas, 143, Gland + 13, 9, 3);
         Flange(canvas, 171.5, Gland, 4, 11);
-        foreach (var y in new[] { -7.8, 5.3 }) Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 150), .6), 172, Gland + y, 35, 2.5, .8);
+        foreach (var y in new[] { -7.8, 5.3 }) Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 150), .6), 172, Gland + y, 29, 2.5, .8); // They end before the wheel.
         canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.CardLow, 120)), null, new Point(Machine.WheelX, Machine.WheelY), 33, 33);
     }
 

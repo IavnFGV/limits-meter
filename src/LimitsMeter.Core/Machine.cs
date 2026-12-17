@@ -10,8 +10,6 @@ public sealed class Machine(double angle, double wave)
 
     public double Angle { get; private set; } = angle;
     public double Wave { get; private set; } = wave;
-    /// <summary>Progress of the exhaust steam, 0 to 1 around.</summary>
-    public double Steam { get; private set; }
     public double Phase { get; private set; }
     public double Rpm => shownRpm;
     public double TargetRpm { get; set; }
@@ -34,6 +32,17 @@ public sealed class Machine(double angle, double wave)
         var (x, y) = (WheelX + Crank * Math.Cos(angle), WheelY + Crank * Math.Sin(angle));
         var slide = x - Math.Sqrt(Rod * Rod - (y - WheelY) * (y - WheelY));
         return (x, y, slide, slide - PistonRod);
+    }
+
+    /// <summary>
+    /// Part of the turn since each half of the cylinder began to let its steam out. Right: while the piston goes
+    /// to the wheel. Left: while it comes back, half a turn later.
+    /// </summary>
+    public static (double Right, double Left) Exhaust(double angle)
+    {
+        var left = angle / (2 * Math.PI);
+        left -= Math.Floor(left);
+        return ((left + .5) % 1, left);
     }
 
     public void StartRefill(double from) => (refillFrom, refillAge) = (from, 0);
@@ -69,6 +78,5 @@ public sealed class Machine(double angle, double wave)
         var work = Refilling ? 1 : Math.Min(1, shownRpm / 12);
         Wave += seconds * (RestWave + (1.6 - RestWave) * work + Math.Min(shownRpm, 60) * .09);
         Angle = (Angle + shownRpm * seconds * Math.PI / 30) % (2 * Math.PI);
-        Steam = (Steam + Math.Min(shownRpm, 60) * seconds / 90) % 1;
     }
 }

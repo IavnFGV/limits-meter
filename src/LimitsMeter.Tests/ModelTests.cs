@@ -219,6 +219,18 @@ public class MachineTests
     }
 
     [Fact]
+    public void Each_half_of_the_cylinder_lets_steam_out_while_the_piston_moves_into_it()
+    {
+        for (var i = 1; i < 100; i++)
+        {
+            var angle = i * Math.PI / 50;
+            var moved = Machine.Linkage(angle + .001).Piston - Machine.Linkage(angle - .001).Piston;
+            var (right, left) = Machine.Exhaust(angle);
+            if (i % 50 != 0) Assert.Equal(moved > 0, right < left); // The stroke that has begun last.
+        }
+    }
+
+    [Fact]
     public void Speed_grows_with_the_pace_and_never_looks_backwards()
     {
         Assert.Equal(0, Machine.RpmFor(null));
