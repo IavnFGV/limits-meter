@@ -74,8 +74,8 @@ internal sealed class CardArt
         {
             for (var x = -60; x < 60; x += 8)
             {
-                canvas.DrawLine(Round(Palette.Solid(10, 12, 14, 190), 2.8), new Point(x, 0), new Point(x + 4.4, 0));
-                canvas.DrawLine(Round(Palette.Solid(Palette.BrassHigh), 1.3), new Point(x, 0), new Point(x + 4.4, 0));
+                canvas.DrawLine(Round(Palette.Solid(10, 12, 14, 230), 3.8), new Point(x, 0), new Point(x + 4.6, 0));
+                canvas.DrawLine(Round(Palette.Solid(255, 214, 92), 2), new Point(x, 0), new Point(x + 4.6, 0));
             }
         });
         Drop = Make(new Rect(-2, -2, 4, 4), canvas => canvas.DrawEllipse(Foam, null, new Point(), 1.1, 1.1));
