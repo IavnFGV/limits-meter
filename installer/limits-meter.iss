@@ -16,6 +16,8 @@ DisableProgramGroupPage=yes
 DefaultGroupName=Limits Meter
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
+; Without it a 32-bit PowerShell starts and cannot see the path of a 64-bit Rainmeter.
+ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputBaseFilename=LimitsMeter-{#Version}-setup
 Compression=lzma2
