@@ -136,8 +136,8 @@ internal sealed class CardView : ContainerVisual
             var top = i < 3;
             var age = Math.Clamp(((top ? right : left) - .46 - i % 3 * .035) / .46, 0, 1);
             var curl = Math.Sin(i * 2.2 + age * 3) * 2 * age;
-            if (top) puffs[i].Place((3.8 + 7.5 * age) / 10.5, 0, 0, (3.4 + 6.5 * age) / 9.3, 175 + 22 * age, 104 - 11 * age * age + curl);
-            else puffs[i].Place((3.4 + 5 * age) / 10.5, 0, 0, (3 + 4.5 * age) / 9.3, 130 - 13 * age, 154 - 3 * age * age + curl / 2);
+            if (top) puffs[i].Place((3 + 5.8 * age) / 10.5, 0, 0, (2.7 + 5 * age) / 9.3, 176 + 19 * age, 107 - 11 * age * age + curl);
+            else puffs[i].Place((2.7 + 4 * age) / 10.5, 0, 0, (2.4 + 3.6 * age) / 9.3, 128 - 11 * age, 149 - 3 * age * age + curl / 2);
             puffs[i].Show(pressure * .95 * (1 - age) * Math.Clamp(age * 9, 0, 1));
         }
         steam.Show((25 + 135 * pressure * Squeezed(left)) / 255);

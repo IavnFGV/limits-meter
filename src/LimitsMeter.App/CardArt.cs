@@ -160,18 +160,18 @@ internal sealed class CardArt
         Leg(canvas, 141, 149, 134, 136, 147);
         Leg(canvas, 157, 165, 134, 159, 170);
         Leg(canvas, 194, 198, 130, 192, 200);
-        Pipe(canvas, "162,118 | LineTo 162,108 | CurveTo 166,104,162,105.5,163.5,104 | LineTo 170,104", 5);
-        Flange(canvas, 171, 104, 3, 9);
-        Pipe(canvas, "143,138 | LineTo 143,150 | CurveTo 139,154,143,152.5,141.5,154 | LineTo 135,154", 5);
-        Flange(canvas, 134, 154, 3, 9);
+        Pipe(canvas, "165.5,118 | LineTo 165.5,110 | CurveTo 168.5,107,165.5,108,166.5,107 | LineTo 172,107", 3.8);
+        Flange(canvas, 173, 107, 2.5, 7);
+        Pipe(canvas, "138.5,138 | LineTo 138.5,146 | CurveTo 135.5,149,138.5,148,137.5,149 | LineTo 132,149", 3.8);
+        Flange(canvas, 131, 149, 2.5, 7);
         Box(canvas, colors.Steel, Outline, 134, Gland - 13, 36, 26, 4);
         Box(canvas, Glass, null, 137, Gland - 8.5, 30, 17, 2);
         foreach (var x in new[] { 136.5, 167.5 })
             foreach (var y in new[] { -10.7, 10.7 })
                 canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 220)), null, new Point(x, Gland + y), .9, .9);
         Flange(canvas, 132.5, Gland, 4, 11);
-        Flange(canvas, 162, Gland - 13, 9, 3);
-        Flange(canvas, 143, Gland + 13, 9, 3);
+        Flange(canvas, 165.5, Gland - 13, 7, 2.6);
+        Flange(canvas, 138.5, Gland + 13, 7, 2.6);
         Flange(canvas, 171.5, Gland, 4, 11);
         foreach (var y in new[] { -7.8, 5.3 }) Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 150), .6), 172, Gland + y, 29, 2.5, .8); // They end before the wheel.
         canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.CardLow, 120)), null, new Point(Machine.WheelX, Machine.WheelY), 33, 33);
