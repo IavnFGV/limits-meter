@@ -90,7 +90,7 @@ internal sealed class MeterWindow : Window
     {
         stage.Root.Children.Clear();
         var accents = new[] { settings.CodexColor, settings.ClaudeColor }.Select(text => Settings.ColorOf(text)!.Value);
-        cards = [.. accents.Select((accent, i) => new CardView(new CardArt(accent, Zoom), Zoom) { Offset = new Vector(0, i * Second) })];
+        cards = [.. accents.Select((accent, i) => new CardView(new CardArt(accent, Zoom), Logos.Of((Service)i), Zoom) { Offset = new Vector(0, i * Second) })];
         footer = new FooterView(Zoom);
         foreach (var card in cards) stage.Root.Children.Add(card);
         stage.Root.Children.Add(footer);

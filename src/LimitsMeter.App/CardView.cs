@@ -13,6 +13,7 @@ internal sealed class CardView : ContainerVisual
         Idle = Palette.Solid(171, 185, 183), Warning = Palette.Solid(255, 140, 130), Calm = Palette.Solid(205, 196, 172), Amber = Palette.Solid(255, 196, 92),
         Plate = Palette.Solid(92, 14, 20, 235), LampRed = Palette.Solid(226, 44, 48), LampAmber = Palette.Solid(236, 160, 44), Matte = Palette.Solid(104, 112, 118, 120), Halo = Palette.Solid(6, 14, 20, 120);
     private readonly double dpi;
+    private readonly Geometry logo;
     private readonly Water tank, boiler;
     private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
@@ -24,9 +25,9 @@ internal sealed class CardView : ContainerVisual
     private readonly MatrixTransform pouring = new();
     private CardText? text;
 
-    public CardView(CardArt art, double dpi)
+    public CardView(CardArt art, Geometry logo, double dpi)
     {
-        this.dpi = dpi;
+        (this.logo, this.dpi) = (logo, dpi);
         // Everything under the card shows only through its two holes.
         below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 117, 139)) };
         Children.Add(below);
@@ -217,7 +218,9 @@ internal sealed class CardView : ContainerVisual
         Dispatcher.VerifyAccess(); // Before anything is remembered as drawn.
         text = value;
         using var canvas = words.RenderOpen();
-        Text(value.Title, 13, 225, 22, Plain, width: 76);
+        const double sign = 14, gap = 4, middle = 223;
+        var name = Text(value.Title, 13, middle + (sign + gap) / 2, 22, Plain, width: 66);
+        Sign(middle + (sign + gap) / 2 - name / 2 - gap - sign, 22 - sign / 2);
         Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
         Text("НЕДЕЛЯ", 11, 74, 60, Plain);
         Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
@@ -237,6 +240,14 @@ internal sealed class CardView : ContainerVisual
             if (!alarm) return;
             canvas.DrawRoundedRectangle(Cream, null, new Rect(14.8, 175.2, 1.4, 3.7), .7, .7);
             canvas.DrawEllipse(Cream, null, new Point(15.5, 180.6), .8, .8);
+        }
+
+        void Sign(double x, double y)
+        {
+            canvas.PushTransform(new MatrixTransform(sign / Logos.Side, 0, 0, sign / Logos.Side, x, y));
+            canvas.DrawGeometry(Plain, new Pen(Halo, 2.4), logo);
+            canvas.DrawGeometry(Plain, null, logo);
+            canvas.Pop();
         }
 
         double Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false)

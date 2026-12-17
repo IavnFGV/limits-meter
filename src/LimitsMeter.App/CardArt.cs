@@ -135,7 +135,8 @@ internal sealed class CardArt
         Pipe(canvas, "158,54 | LineTo 136,54", 6);
         Flange(canvas, 138, 54, 4, 11);
         var cloud = Shape("215,38 | CurveTo 211,18,200,38,198,21 | CurveTo 231,11,214,9,224,7 | CurveTo 256,8,237,2,250,2 | " +
-                          "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1");
+                          "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1").Clone();
+        cloud.Transform = new ScaleTransform(1.22, 1, 242.5, 0); // Room for the sign and the name.
         canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -19, 2));
         canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -20, 0));
         // Supply of the 5-hour boiler: down from the tank through the clock.
@@ -334,7 +335,7 @@ internal sealed class CardArt
     private static Geometry Moved(Geometry shape, double x, double y)
     {
         var copy = shape.Clone();
-        copy.Transform = new TranslateTransform(x, y);
+        copy.Transform = new MatrixTransform(shape.Transform.Value * new Matrix(1, 0, 0, 1, x, y));
         copy.Freeze();
         return copy;
     }
