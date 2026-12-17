@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: PowerShell tests
+        shell: powershell
+        run: |
+          foreach ($script in @('Test-Parser', 'Test-SteamData', 'Test-Install')) {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\tests\$script.ps1"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Lua model tests
+        run: npx --yes --package=fengari-node-cli@0.1.0 fengari tests/Test-SteamModel.lua
