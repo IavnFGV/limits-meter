@@ -95,7 +95,10 @@ internal sealed class HistoryChart : FrameworkElement
                 dc.DrawLine(mark, new Point(cursor, bounds.Top), new Point(cursor, bounds.Bottom));
                 DrawSeries(dc, plot.Even, Stroke(color.Even, 1.5, [1, 3]));
                 DrawSeries(dc, plot.Forecast, Stroke(color.Forecast, 1.8, [3, 3]));
-                DrawSeries(dc, plot.Recorded, trace);
+                if (plot.MixedAccounts)
+                    foreach (var point in plot.Recorded)
+                        dc.DrawEllipse(color.Trace, null, new Point(X(point.At), Y(point.Left)), 1.8, 1.8);
+                else DrawSeries(dc, plot.Recorded, trace);
                 dc.Pop();
                 dc.DrawEllipse(color.Trace, Stroke(color.Surface, 1.4), new Point(cursor, Y(last.Left)), 4.5, 4.5);
             }

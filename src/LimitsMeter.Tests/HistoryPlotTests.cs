@@ -13,6 +13,61 @@ public sealed class HistoryPlotTests
     private const long Now = 1_798_000_000;
 
     [Fact]
+    public void Migration_preserves_the_original_and_only_assigns_pre_upgrade_rows()
+    {
+        var folder = Directory.CreateTempSubdirectory("limits-meter-migration-").FullName;
+        var path = Path.Combine(folder, "history.csv");
+        try
+        {
+            File.WriteAllText(path, $"{Now - 900},Codex,90,,100,\n{Now - 600},Claude,80,,70,\n{Now - 300},Codex,another,99,,100,\npartial tail");
+            var history = new History(path, Now);
+            history.Add(Service.Codex, new(80, Short: 40, State: ReadingState.Ok), Now);
+            const string codex = "текущий,\nаккаунт";
+            var accounts = new Dictionary<Service, string> { [Service.Codex] = codex, [Service.Claude] = "claude@example.com" };
+            var original = File.ReadAllBytes(path);
+            Assert.Equal(1, history.LegacyCount(Service.Codex));
+            Assert.Equal(3, history.AllSamples(Service.Codex).Count);
+
+            var (count, backup) = history.AssignLegacyAccounts(accounts, Now);
+            Assert.Equal(2, count);
+            Assert.Equal(original, File.ReadAllBytes(backup!));
+            Assert.Equal(Now - 900, Assert.Single(history.Samples(Service.Codex, codex)).At);
+            Assert.Equal(Now - 600, Assert.Single(history.Samples(Service.Claude, accounts[Service.Claude])).At);
+            Assert.Equal(Now, Assert.Single(history.Samples(Service.Codex)).At);
+            Assert.Single(history.Samples(Service.Codex, "another"));
+
+            history.Add(Service.Codex, new(80, Short: 40, State: ReadingState.Ok, Account: codex), Now + 300);
+            var reloaded = new History(path, Now + 300);
+            Assert.Equal(0, reloaded.LegacyCount(Service.Claude));
+            Assert.Equal(0, reloaded.LegacyCount(Service.Codex));
+            Assert.Equal((0, (string?)null), reloaded.AssignLegacyAccounts(accounts, Now + 300));
+            Assert.Equal(new[] { Now - 900, Now - 300, Now, Now + 300 }, reloaded.AllSamples(Service.Codex).Select(row => row.At));
+            Assert.Contains("partial tail", File.ReadAllLines(path));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void All_accounts_shows_snapshots_without_fitting_a_shared_forecast()
+    {
+        var history = new History(null, Now);
+        var sample = new Reading(Short: 90, ShortReset: Now + 3600, State: ReadingState.Ok, Account: "first");
+        history.Add(Service.Codex, sample, Now - 900);
+        history.Add(Service.Codex, sample with { Account = "second", Short = 55 }, Now - 600);
+        history.Add(Service.Codex, sample with { Short = 60 }, Now);
+        var overview = HistoryPlot.Build(history.AllSamples(Service.Codex), HistoryPeriod.Short, HistoryRange.All, Now, 800);
+        Assert.True(overview.MixedAccounts);
+        Assert.Equal(3, overview.Count);
+        Assert.Equal(new[] { 90.0, 55, 60 }, overview.Recorded.Select(row => row.Left));
+        Assert.Empty(overview.Forecast);
+        Assert.Empty(overview.Even);
+
+        var selected = HistoryPlot.Build(history.Samples(Service.Codex, "first"), HistoryPeriod.Short, HistoryRange.All, Now, 800);
+        Assert.False(selected.MixedAccounts);
+        Assert.NotEmpty(selected.Forecast);
+    }
+
+    [Fact]
     public void The_cache_keeps_old_and_partial_samples_and_recovers_from_a_truncated_tail()
     {
         var folder = Directory.CreateTempSubdirectory("limits-meter-chart-").FullName;
@@ -26,7 +81,7 @@ public sealed class HistoryPlotTests
             Assert.Equal(contents, File.ReadAllText(path));
             Assert.Equal(new[] { old, Now - 600 }, history.Samples(Service.Claude).Select(sample => sample.At));
             var changed = new List<Service>();
-            history.Changed += changed.Add;
+            history.Changed += (service, _) => changed.Add(service);
             history.Add(Service.Claude, new(36.5, State: ReadingState.Ok), Now);
             history.Add(Service.Claude, new(36.5, State: ReadingState.Ok), Now + 300);
             history.Add(Service.Claude, new(36.5, Now + 86400, State: ReadingState.Ok), Now + 600);

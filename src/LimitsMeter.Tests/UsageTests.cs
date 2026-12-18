@@ -57,10 +57,20 @@ public sealed class UsageTests : IDisposable
         var usage = new Usage(Path.Combine(work, "data"));
 
         var rows = await Read("good");
-        Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok), Fields(rows[Service.Codex]));
-        Assert.Equal((80, null, 90, null, ReadingState.Ok), Fields(rows[Service.Claude]));
+        Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok, "codex@example.com"), Fields(rows[Service.Codex]));
+        Assert.Equal((80, null, 90, null, ReadingState.Ok, "claude@example.com"), Fields(rows[Service.Claude]));
         // Every flag that keeps the question free has arrived.
         Assert.Equal(Usage.ClaudeArguments.Replace("\"\"", ""), File.ReadAllLines(calls)[0]);
+        var quotaCalls = File.ReadAllLines(calls).Length;
+        var accounts = await usage.ReadAccounts();
+        Assert.Equal("codex@example.com", accounts[Service.Codex]);
+        Assert.Equal("claude@example.com", accounts[Service.Claude]);
+        Assert.Equal(quotaCalls, File.ReadAllLines(calls).Length);
+
+        Assert.Equal("codex@example.com", (await Read("limits-first"))[Service.Codex].Account);
+        foreach (var mode in new[] { "unknown-account", "bad-account" })
+            Assert.All((await Read(mode)).Values, row => { Assert.Equal(ReadingState.Ok, row.State); Assert.Null(row.Account); });
+        Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok, null), Fields((await Read("no-account-reply"))[Service.Codex]));
 
         rows = await Read("login");
         Assert.All(rows.Values, row => Assert.Equal(ReadingState.SignIn, row.State));
@@ -85,7 +95,7 @@ public sealed class UsageTests : IDisposable
             Environment.SetEnvironmentVariable("FAKE_MODE", mode);
             return await usage.ReadAll();
         }
-        static (double?, long?, double?, long?, ReadingState) Fields(Reading row) => (row.Weekly, row.WeeklyReset, row.Short, row.ShortReset, row.State);
+        static (double?, long?, double?, long?, ReadingState, string?) Fields(Reading row) => (row.Weekly, row.WeeklyReset, row.Short, row.ShortReset, row.State, row.Account);
     }
 
     [Fact]

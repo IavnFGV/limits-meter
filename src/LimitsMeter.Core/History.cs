@@ -5,7 +5,7 @@ namespace LimitsMeter.Core;
 
 public readonly record struct HistorySample(long At, Reading Reading);
 
-/// <summary>Local append-only records, indexed by service in memory. Used on the meter's dispatcher.</summary>
+/// <summary>Local append-only records, indexed by service and account in memory. Used on the meter's dispatcher.</summary>
 public sealed class History
 {
     private const long ShareSpan = 30 * 86400;
@@ -22,13 +22,37 @@ public sealed class History
         public Series() => View = Rows.AsReadOnly();
     }
 
-    private readonly Series[] subjects = [new(), new()];
+    /// <summary>One series per (service, account). Old records without an account are kept under a null account.</summary>
+    private readonly Dictionary<(Service Service, string? Account), Series> subjects = [];
+    private readonly Dictionary<Service, IReadOnlyList<HistorySample>> combined = [];
+    private readonly Dictionary<Service, int> legacyCounts = [];
 
-    /// <summary>A new distinct reading was recorded for this service.</summary>
-    public event Action<Service>? Changed;
+    /// <summary>A new distinct reading was recorded for this service and account.</summary>
+    public event Action<Service, string?>? Changed;
 
-    /// <summary>Ordered, read-only view of the records, without rereading the file.</summary>
-    public IReadOnlyList<HistorySample> Samples(Service service) => subjects[(int)service].View;
+    /// <summary>Ordered, read-only records of one service and account, without rereading the file.</summary>
+    public IReadOnlyList<HistorySample> Samples(Service service, string? account = null)
+    {
+        if (subjects.TryGetValue((service, account), out var series)) return series.View;
+        return [];
+    }
+
+    /// <summary>All records for a service in chronological order, including records without an account.</summary>
+    public IReadOnlyList<HistorySample> AllSamples(Service service)
+    {
+        if (combined.TryGetValue(service, out var rows)) return rows;
+        var series = subjects.Where(pair => pair.Key.Service == service).Select(pair => pair.Value).ToArray();
+        return series.Length switch
+        {
+            0 => [],
+            1 => series[0].View,
+            _ => combined[service] = Array.AsReadOnly(series.SelectMany(item => item.Rows).OrderBy(row => row.At).ToArray()),
+        };
+    }
+
+    /// <summary>All series for one service, including null when the account could not be determined.</summary>
+    public IReadOnlyList<string?> Accounts(Service service) =>
+        subjects.Keys.Where(key => key.Service == service).Select(key => key.Account).ToArray();
 
     /// <param name="path">Null: nothing is written.</param>
     public History(string? path, long now)
@@ -38,12 +62,57 @@ public sealed class History
         try
         {
             if (!File.Exists(path)) return;
-            foreach (var line in File.ReadLines(path))
-                if (Parse(line) is { } parsed)
-                    subjects[(int)parsed.Service].Rows.Add(parsed.Sample);
+            Load(File.ReadAllLines(path), now);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        foreach (var series in subjects)
+    }
+
+    public int LegacyCount(Service service) => legacyCounts.GetValueOrDefault(service);
+
+    /// <summary>Assigns only pre-upgrade rows. Replaces the file atomically and leaves an exact backup.</summary>
+    public (int Count, string? Backup) AssignLegacyAccounts(IReadOnlyDictionary<Service, string> accounts, long now)
+    {
+        if (path == null || accounts.Count == 0) return default;
+        var lines = File.ReadAllLines(path);
+        var count = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (Parse(lines[i]) is not { Legacy: true } parsed || !accounts.TryGetValue(parsed.Service, out var account)
+                || string.IsNullOrWhiteSpace(account)) continue;
+            lines[i] += EncodeAccount(account);
+            count++;
+        }
+        if (count == 0) return default;
+
+        var suffix = Guid.NewGuid().ToString("N");
+        var temp = path + ".tmp-" + suffix;
+        var backup = path + ".bak-" + suffix;
+        try
+        {
+            File.WriteAllLines(temp, lines, Encoding.UTF8);
+            File.Replace(temp, path, backup);
+        }
+        finally
+        {
+            try { File.Delete(temp); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        Load(lines, now);
+        return (count, backup);
+    }
+
+    private void Load(IEnumerable<string> lines, long now)
+    {
+        subjects.Clear();
+        combined.Clear();
+        legacyCounts.Clear();
+        foreach (var line in lines)
+            if (Parse(line) is { } parsed)
+            {
+                GetOrCreate(parsed.Service, parsed.Sample.Reading.Account).Rows.Add(parsed.Sample);
+                if (parsed.Legacy) legacyCounts[parsed.Service] = LegacyCount(parsed.Service) + 1;
+            }
+        foreach (var series in subjects.Values)
         {
             for (var i = 1; i < series.Rows.Count; i++)
             {
@@ -59,21 +128,23 @@ public sealed class History
     }
 
     /// <summary>Part of the week that one full 5-hour quota costs, or null while too little has been used.</summary>
-    public double? Share(Service service)
+    public double? Share(Service service, string? account = null)
     {
-        var series = subjects[(int)service];
+        if (!subjects.TryGetValue((service, account), out var series)) return null;
         return series.Short >= EnoughShort && series.Weekly >= EnoughWeekly
             ? Math.Clamp(series.Weekly / series.Short, .02, 1) : null;
     }
 
+    /// <summary>Records a new reading unless it duplicates the previous one for this account.</summary>
     public void Add(Service service, Reading row, long now)
     {
         if (row.State != ReadingState.Ok || !ValidTime(now)) return;
-        row = new Reading(Percent(row.Weekly), Time(row.WeeklyReset), Percent(row.Short), Time(row.ShortReset), State: ReadingState.Ok);
+        row = new Reading(Percent(row.Weekly), Time(row.WeeklyReset), Percent(row.Short), Time(row.ShortReset), State: ReadingState.Ok,
+            Account: string.IsNullOrWhiteSpace(row.Account) ? null : row.Account);
         if (row.Weekly == null && row.Short == null) return;
         if (row.Weekly == null) row = row with { WeeklyReset = null };
         if (row.Short == null) row = row with { ShortReset = null };
-        var series = subjects[(int)service];
+        var series = GetOrCreate(service, row.Account);
         var i = series.Rows.Count == 0 || series.Rows[^1].At <= now ? series.Rows.Count : LowerBound(series.Rows, now + 1);
         if (i > 0 && series.Rows[i - 1].Reading is { } before && (before.Weekly, before.Short) == (row.Weekly, row.Short)
             && !NewReset(before.WeeklyReset, row.WeeklyReset) && !NewReset(before.ShortReset, row.ShortReset))
@@ -83,6 +154,7 @@ public sealed class History
         }
         var sample = new HistorySample(now, row);
         series.Rows.Insert(i, sample);
+        combined.Remove(service);
         if (i == series.Rows.Count - 1)
         {
             TrimShare(series, now);
@@ -90,7 +162,18 @@ public sealed class History
         }
         else Recount(series, now);
         if (path != null) Append(path, service, sample);
-        Changed?.Invoke(service);
+        Changed?.Invoke(service, row.Account);
+    }
+
+    private Series GetOrCreate(Service service, string? account)
+    {
+        var key = (service, account);
+        if (!subjects.TryGetValue(key, out var series))
+        {
+            series = new Series();
+            subjects[key] = series;
+        }
+        return series;
     }
 
     private static void Append(string path, Service service, HistorySample sample)
@@ -103,11 +186,15 @@ public sealed class History
             // Recover from a partial tail without rewriting or consuming the next valid record.
             var separate = file.Length > 0 && file.Seek(-1, SeekOrigin.End) >= 0 && file.ReadByte() != '\n';
             var row = sample.Reading;
+            // Encode the optional field so commas and newlines can't change the row structure.
             file.Write(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture,
-                $"{(separate ? "\n" : "")}{sample.At},{service},{row.Weekly},{row.WeeklyReset},{row.Short},{row.ShortReset}\n")));
+                $"{(separate ? "\n" : "")}{sample.At},{service},{row.Weekly},{row.WeeklyReset},{row.Short},{row.ShortReset}{EncodeAccount(row.Account)}\n")));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // The widget works without it.
     }
+
+    private static string EncodeAccount(string? account) => ",b64," +
+        (account == null ? "" : Convert.ToBase64String(Encoding.UTF8.GetBytes(account)));
 
     private static void Recount(Series series, long now)
     {
@@ -166,13 +253,29 @@ public sealed class History
     private static long? Time(long? at) => at is { } value && ValidTime(value) ? at : null;
     private static double? Percent(double? value) => value is >= 0 and <= 100 ? value : null;
 
-    private static (Service Service, HistorySample Sample)? Parse(string line)
+    private static (Service Service, bool Legacy, HistorySample Sample)? Parse(string line)
     {
         var parts = line.Split(',');
-        if (parts.Length != 6 || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) || !ValidTime(at)
-            || !Enum.TryParse<Service>(parts[1], out var service) || !Enum.IsDefined(service)
-            || !ReadPercent(parts[2], out var week) || !ReadPercent(parts[4], out var hours) || (week == null && hours == null)) return null;
-        return (service, new(at, new Reading(week, week == null ? null : ReadTime(parts[3]), hours, hours == null ? null : ReadTime(parts[5]), State: ReadingState.Ok)));
+        // Original six fields, the draft with a raw account in column 3, or six fields plus b64 and the encoded account.
+        if (parts.Length is < 6 or > 8) return null;
+        if (!long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) || !ValidTime(at)) return null;
+        if (!Enum.TryParse<Service>(parts[1], out var service) || !Enum.IsDefined(service)) return null;
+        var shift = parts.Length == 7 ? 1 : 0;
+        var weeklyCol = 2 + shift;
+        var weeklyResetCol = 3 + shift;
+        var shortCol = 4 + shift;
+        var shortResetCol = 5 + shift;
+        if (!ReadPercent(parts[weeklyCol], out var week) || !ReadPercent(parts[shortCol], out var hours) || (week == null && hours == null)) return null;
+        var account = parts.Length == 7 ? parts[2] : null;
+        if (parts.Length == 8)
+        {
+            if (parts[6] != "b64") return null;
+            try { account = Encoding.UTF8.GetString(Convert.FromBase64String(parts[7])); }
+            catch (FormatException) { return null; }
+        }
+        if (string.IsNullOrWhiteSpace(account)) account = null;
+        return (service, parts.Length == 6, new(at, new Reading(week, week == null ? null : ReadTime(parts[weeklyResetCol]),
+            hours, hours == null ? null : ReadTime(parts[shortResetCol]), State: ReadingState.Ok, Account: account)));
 
         static bool ReadPercent(string text, out double? value)
         {

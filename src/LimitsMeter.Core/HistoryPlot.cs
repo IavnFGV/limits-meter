@@ -18,6 +18,7 @@ public sealed class HistoryPlot
     public HistoryPoint? Last { get; private set; }
     public double? Minimum { get; private set; }
     public int Count { get; private set; }
+    public bool MixedAccounts { get; private set; }
     public IReadOnlyList<HistoryPoint> Recorded { get; private set; } = [];
     public IReadOnlyList<HistoryPoint> Even { get; private set; } = [];
     public IReadOnlyList<HistoryPoint> Forecast { get; private set; } = [];
@@ -31,11 +32,17 @@ public sealed class HistoryPlot
         var begin = range == HistoryRange.All ? 0 : History.LowerBound(rows, recent);
         var end = History.LowerBound(rows, now + 1);
         Sample? first = null, last = null;
-        for (var i = begin; i < end && first == null; i++) first = Take(rows[i]);
+        string? firstAccount = null;
+        for (var i = begin; i < end && !plot.MixedAccounts; i++)
+        {
+            if (Take(rows[i]) is not { } sample) continue;
+            if (first == null) (first, firstAccount) = (sample, rows[i].Reading.Account);
+            else plot.MixedAccounts = rows[i].Reading.Account != firstAccount;
+        }
         for (var i = end - 1; i >= begin && last == null; i--) last = Take(rows[i]);
 
         plot.Start = range == HistoryRange.All ? first?.At ?? recent : recent;
-        plot.End = Math.Max(last?.Reset ?? now, now);
+        plot.End = Math.Max(plot.MixedAccounts ? now : last?.Reset ?? now, now);
         if (plot.End - plot.Start < 60) plot.End = plot.Start + 60;
         if (first == null || last == null) return plot;
 
@@ -54,6 +61,12 @@ public sealed class HistoryPlot
             plot.First ??= point;
             plot.Last = point;
             plot.Minimum = Math.Min(plot.Minimum ?? sample.Left, sample.Left);
+            // An overview compares snapshots, not the consumption or reset of an imaginary shared quota.
+            if (plot.MixedAccounts)
+            {
+                recorded.Add(point);
+                continue;
+            }
             if (previous is { } before && (History.Later(evenReset ?? before.Reset, sample.Reset)
                 || sample.At >= (evenReset ?? before.Reset) || sample.Left > before.Left || sample.At - before.At >= length))
             {
@@ -80,10 +93,13 @@ public sealed class HistoryPlot
             evenReset = sample.Reset ?? evenReset;
         }
 
-        FinishEven(last.Value.At, forecast: true);
         plot.Recorded = recorded.Finish();
-        plot.Even = even.Finish();
-        plot.Forecast = Project(paceStart, last.Value);
+        if (!plot.MixedAccounts)
+        {
+            FinishEven(last.Value.At, forecast: true);
+            plot.Even = even.Finish();
+            plot.Forecast = Project(paceStart, last.Value);
+        }
         return plot;
 
         Sample? Take(HistorySample row)

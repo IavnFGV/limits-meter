@@ -13,6 +13,7 @@ public sealed class Usage(string dataFolder)
     /// <summary>Every flag keeps the question free: no session, no tools, no user settings, and no money to spend.</summary>
     public const string ClaudeArguments = "-p /usage --output-format json --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
+    private static readonly TimeSpan AccountWait = TimeSpan.FromSeconds(3);
     private readonly Cli cli = new(dataFolder);
 
     public async Task<Dictionary<Service, Reading>> ReadAll(CancellationToken stop = default)
@@ -21,39 +22,90 @@ public sealed class Usage(string dataFolder)
         return LimitModel.Services.Zip(answers).ToDictionary(pair => pair.First, pair => pair.Second);
     }
 
+    /// <summary>Checks signed-in identities without requesting quota readings.</summary>
+    public async Task<Dictionary<Service, string>> ReadAccounts(CancellationToken stop = default)
+    {
+        var answers = await Task.WhenAll(LimitModel.Services.Select(async service => (Service: service, Account: await ReadAccount(service))));
+        stop.ThrowIfCancellationRequested();
+        return answers.Where(item => item.Account != null).ToDictionary(item => item.Service, item => item.Account!);
+
+        async Task<string?> ReadAccount(Service service)
+        {
+            if (Cli.Find(service) is not { } path) return null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                return service == Service.Codex ? (await ReadCodex(path, timeout.Token, accountOnly: true)).Account
+                    : await ClaudeAccount(path, timeout.Token);
+            }
+            catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return null; }
+        }
+    }
+
     public async Task<Reading> Read(Service service, CancellationToken stop = default)
     {
         if (Cli.Find(service) is not { } path) return new Reading(State: ReadingState.Missing);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(40));
-        try { return service == Service.Codex ? await ReadCodex(path, limit.Token) : await ReadClaude(path, limit.Token); }
-        catch (Exception error) when (!stop.IsCancellationRequested && error is OperationCanceledException or IOException or JsonException
-            or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return new Reading(); }
+        try
+        {
+            var row = service == Service.Codex ? await ReadCodex(path, limit.Token) : await ReadClaude(path, limit.Token);
+            stop.ThrowIfCancellationRequested();
+            return row;
+        }
+        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return new Reading(); }
     }
 
     // ------------------------------------------------------------------ Codex
-    private async Task<Reading> ReadCodex(string path, CancellationToken stop)
+    private async Task<Reading> ReadCodex(string path, CancellationToken stop, bool accountOnly = false)
     {
         await using var talk = cli.Start(path, "app-server");
         await talk.Say("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"limits-meter","version":"1"}}}""");
-        while (await talk.Process.StandardOutput.ReadLineAsync(stop) is { } line)
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        string? account = null;
+        var accountAnswered = false;
+        Reading? limits = null;
+        try
         {
-            if (Parse(line) is not { } message || !message.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number) continue;
-            var failed = message.TryGetProperty("error", out var error);
-            if (id.GetInt32() == 1)
+            while (await talk.Process.StandardOutput.ReadLineAsync(waiting.Token) is { } line)
             {
-                if (failed) break;
-                await talk.Say("""{"method":"initialized"}""");
-                await talk.Say("""{"id":2,"method":"account/rateLimits/read"}""");
-            }
-            else if (id.GetInt32() == 2)
-            {
-                if (!failed) return FromCodex(message.GetProperty("result").GetProperty("rateLimits"));
-                var signIn = Regex.IsMatch(error.TryGetProperty("message", out var text) ? text.ToString() : "", "auth|log ?in", RegexOptions.IgnoreCase);
-                return new Reading(State: signIn ? ReadingState.SignIn : ReadingState.Error);
+                if (Parse(line) is not { } message || message.TryGetProperty("method", out _)
+                    || !message.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var request)) continue;
+                var failed = message.TryGetProperty("error", out var error);
+                switch (request)
+                {
+                    case 1:
+                        if (failed) return new Reading();
+                        await talk.Say("""{"method":"initialized"}""");
+                        await talk.Say("""{"id":2,"method":"account/read","params":{"refreshToken":false}}""");
+                        if (!accountOnly) await talk.Say("""{"id":3,"method":"account/rateLimits/read"}""");
+                        break;
+                    case 2:
+                        accountAnswered = true;
+                        if (!failed && Property(message, "result") is { } result && Property(result, "account") is { } profile)
+                            account = Identity(profile, "email");
+                        if (accountOnly) return new Reading(Account: account);
+                        break;
+                    case 3:
+                        if (failed)
+                        {
+                            var signIn = Regex.IsMatch(Property(error, "message")?.ToString() ?? "", "auth|log ?in", RegexOptions.IgnoreCase);
+                            return new Reading(State: signIn ? ReadingState.SignIn : ReadingState.Error);
+                        }
+                        if (Property(message, "result") is not { } reply || Property(reply, "rateLimits") is not { ValueKind: JsonValueKind.Object } rateLimits)
+                            return new Reading();
+                        limits = FromCodex(rateLimits);
+                        if (limits.State != ReadingState.Ok) return limits;
+                        // Replies can arrive in either order. Once the limits are in, the optional lookup gets a short deadline.
+                        waiting.CancelAfter(AccountWait);
+                        break;
+                }
+                if (limits != null && accountAnswered) break;
             }
         }
-        return new Reading();
+        catch (Exception error) when (limits != null && CliFailure(error)) { } // Keep valid limits if the optional lookup fails.
+        return limits is { } row ? row with { Account = account } : new Reading();
     }
 
     public static Reading FromCodex(JsonElement limits)
@@ -91,12 +143,23 @@ public sealed class Usage(string dataFolder)
                 await File.WriteAllTextAsync(guard, version, CancellationToken.None);
                 return new Reading(State: ReadingState.Old);
             }
-            if (answer.TryGetProperty("result", out var text) && FromClaude(text.ToString(), DateTime.Now) is { State: ReadingState.Ok } row) return row;
+            if (answer.TryGetProperty("result", out var text) && FromClaude(text.ToString(), DateTime.Now) is { State: ReadingState.Ok } row)
+            {
+                using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                waiting.CancelAfter(AccountWait);
+                try { return row with { Account = await ClaudeAccount(path, waiting.Token) }; }
+                catch (Exception error) when (CliFailure(error)) { }
+                return row;
+            }
         }
         var status = Parse(await cli.Run(path, "auth status", stop));
         var signedOut = status is { } known && known.TryGetProperty("loggedIn", out var signedIn) && signedIn.ValueKind == JsonValueKind.False;
         return new Reading(State: signedOut ? ReadingState.SignIn : ReadingState.Error);
     }
+
+    private async Task<string?> ClaudeAccount(string path, CancellationToken stop) =>
+        Parse(await cli.Run(path, "auth status", stop)) is { } status && Property(status, "loggedIn") is { ValueKind: JsonValueKind.True }
+            ? Identity(status, "email") : null;
 
     public static Reading FromClaude(string text, DateTime now)
     {
@@ -133,6 +196,15 @@ public sealed class Usage(string dataFolder)
     }
 
     // ------------------------------------------------------------------ tools
+    private static bool CliFailure(Exception error) => error is OperationCanceledException or IOException or JsonException
+        or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
+
+    private static JsonElement? Property(JsonElement item, string name) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) ? value : null;
+
+    private static string? Identity(JsonElement item, string name) =>
+        Property(item, name) is { ValueKind: JsonValueKind.String } value && value.GetString()?.Trim() is { Length: > 0 } text ? text : null;
+
     private static Reading Done(Reading row) => row.Weekly == null && row.Short == null ? new Reading()
         : row with { Observed = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), State = ReadingState.Ok };
 

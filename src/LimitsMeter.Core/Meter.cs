@@ -62,7 +62,7 @@ public sealed class Meter
     /// <summary>Used until the history is long enough to measure the share of each service.</summary>
     public double UsualShare { get; set; } = .2;
     public double ShareOf(Service service) => MeasuredShare(service) ?? UsualShare;
-    public double? MeasuredShare(Service service) => history.Share(service);
+    public double? MeasuredShare(Service service) => history.Share(service, Model[service].Now.Account);
 
     public CardText TextOf(Service service, string title) => CardText.For(title, service, Model[service], Now, ShareOf(service));
 

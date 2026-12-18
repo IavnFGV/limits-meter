@@ -17,6 +17,7 @@ internal sealed partial class App : Application
     private readonly Feedback feedback;
     private readonly Updates updates;
     private readonly Meter meter;
+    private readonly Usage usage;
     private readonly History? history;
     private readonly IReadOnlyList<Connection> connections;
     private readonly MeterWindow window;
@@ -83,7 +84,7 @@ internal sealed partial class App : Application
         updates = new Updates(info, new UpdateChecker(info), new UpdateDownload(info, journal), new UpdateInstall(info, journal, root, demo));
         DispatcherUnhandledException += Failed;
 
-        var usage = new Usage(folder);
+        usage = new Usage(folder);
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), () => Task.Run(() => usage.ReadAll()), () => Task.Run(Activity.Ages),
             history) { UsualShare = settings.BoilerShare / 100.0 };
@@ -149,7 +150,8 @@ internal sealed partial class App : Application
         StopPeek();
         if (historyWindow == null)
         {
-            historyWindow = new HistoryWindow(history, meter, settings.PaperHistory, paper => Change(settings with { PaperHistory = paper }));
+            historyWindow = new HistoryWindow(history, meter, settings.PaperHistory, paper => Change(settings with { PaperHistory = paper }),
+                stop => Task.Run(() => usage.ReadAccounts(stop), stop));
             historyWindow.Closed += (_, _) => historyWindow = null;
         }
         historyWindow.Show();

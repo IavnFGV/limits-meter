@@ -6,8 +6,9 @@ public enum Service { Codex, Claude }
 public enum ReadingState { Ok, Missing, SignIn, Old, Error }
 
 /// <summary>What one service has answered: percent left and time of the reset, in seconds since 1970.</summary>
+/// <param name="Account">Identity of the logged-in account the limits belong to, or null when unknown.</param>
 public sealed record Reading(double? Weekly = null, long? WeeklyReset = null, double? Short = null, long? ShortReset = null,
-    long? Observed = null, ReadingState State = ReadingState.Error);
+    long? Observed = null, ReadingState State = ReadingState.Error, string? Account = null);
 
 public sealed record LimitAlert(Service Service, bool Weekly, double Value);
 
@@ -23,6 +24,8 @@ public sealed class ServiceLimits
 
     internal readonly Window WeeklyWindow = new(), ShortWindow = new();
     internal Reading? Previous;
+    internal string? LastAccount;
+    internal bool HasAccountReading;
     internal long GoodAt;
     internal bool Failed;
 
@@ -127,6 +130,21 @@ public sealed class LimitModel
                 continue;
             }
             if (!item.Failed) item.GoodAt = now;
+            if (row.State == ReadingState.Ok)
+            {
+                if (item.HasAccountReading && row.Account != item.LastAccount)
+                {
+                    before = null;
+                    item.DroppedAt = null;
+                    foreach (var window in new[] { item.WeeklyWindow, item.ShortWindow })
+                    {
+                        window.Samples.Clear();
+                        window.Low = false;
+                        window.LowReset = null;
+                    }
+                }
+                (item.HasAccountReading, item.LastAccount) = (true, row.Account);
+            }
             item.Now = row;
             var weekly = Take(item, service, before, row, weekly: true, now, alerts, ref activity);
             var shorter = Take(item, service, before, row, weekly: false, now, alerts, ref activity);

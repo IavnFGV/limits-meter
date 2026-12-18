@@ -78,6 +78,13 @@
                     <RadioButton x:Name="ClaudeOption" GroupName="HistoryService" Content="Claude" Style="{StaticResource HistoryChoice}"/>
                 </StackPanel>
             </Border>
+            <Border Style="{StaticResource HistorySwitch}" Margin="0,0,9,6" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Аккаунт:" Style="{StaticResource HistoryCaption}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="AccountOption" Width="210" DisplayMemberPath="Label"
+                              AutomationProperties.Name="Аккаунт" SelectionChanged="AccountChanged"/>
+                </StackPanel>
+            </Border>
             <Border Style="{StaticResource HistorySwitch}" Margin="0,0,9,6">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="WeekOption" GroupName="HistoryPeriod" IsChecked="True" Content="Неделя" Style="{StaticResource HistoryChoice}"/>
@@ -129,6 +136,10 @@
                 </StackPanel>
             </UniformGrid>
         </Border>
-        <TextBlock x:Name="Status" Grid.Row="5" Margin="0,8,0,0" TextWrapping="Wrap" Style="{StaticResource HistoryCaption}"/>
+        <StackPanel Grid.Row="5" Margin="0,8,0,0">
+            <TextBlock x:Name="Status" TextWrapping="Wrap" Style="{StaticResource HistoryCaption}"/>
+            <Button x:Name="AssignLegacy" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,6,0,0"
+                    Content="Привязать старые замеры…" Padding="8,3" Click="AssignLegacyClicked"/>
+        </StackPanel>
     </Grid>
 </Window>
