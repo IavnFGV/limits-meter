@@ -210,6 +210,34 @@ public sealed class HistoryPlotTests
                 Assert.Equal(new[] { false }, saved);
                 window.Close();
 
+                var history = new History(null, Now);
+                const string account = "long-account-name-for-testing@example.com";
+                history.Add(Service.Codex, new(80, State: ReadingState.Ok, Account: account), Now);
+                var liveMeter = new Meter(false, () => Now, () => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+                var liveWindow = new HistoryWindow(history, liveMeter, paper: true, _ => { });
+                try
+                {
+                    liveWindow.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                    var combo = Assert.IsType<ComboBox>(liveWindow.FindName("AccountOption"));
+                    AssertLabel("Все аккаунты");
+                    combo.SelectedIndex = 1;
+                    AssertLabel(account);
+                    Assert.IsType<RadioButton>(liveWindow.FindName("DarkOption")).IsChecked = true;
+                    AssertLabel(account);
+
+                    void AssertLabel(string expected)
+                    {
+                        combo.Measure(new(212, 40));
+                        combo.Arrange(new Rect(0, 0, 212, 40));
+                        combo.UpdateLayout();
+                        var presenter = Assert.IsType<ContentPresenter>(combo.Template.FindName("AccountLabel", combo));
+                        var text = Assert.IsType<TextBlock>(VisualTreeHelper.GetChild(presenter, 0));
+                        Assert.Equal(expected, text.Text);
+                        Assert.Equal(TextTrimming.CharacterEllipsis, text.TextTrimming);
+                    }
+                }
+                finally { liveWindow.Close(); }
+
                 byte[] Render(HistoryPalette palette)
                 {
                     chart.Rebuild(plot, palette);
