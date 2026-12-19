@@ -12,6 +12,10 @@ internal sealed class CardView : ContainerVisual
     private static readonly Brush Cream = Palette.Solid(255, 248, 232), Plain = Palette.Solid(255, 244, 219), Red = Palette.Solid(255, 111, 113),
         Idle = Palette.Solid(171, 185, 183), Warning = Palette.Solid(255, 140, 130), Calm = Palette.Solid(205, 196, 172), Amber = Palette.Solid(255, 196, 92),
         Plate = Palette.Solid(92, 14, 20, 235), LampRed = Palette.Solid(226, 44, 48), LampAmber = Palette.Solid(236, 160, 44), Matte = Palette.Solid(104, 112, 118, 120), Halo = Palette.Solid(6, 14, 20, 120);
+    // The numbers stand over moving water: tinted glass and a thick outline keep them apart from it.
+    private static readonly Brush Tint = Palette.Solid(6, 14, 20, 110);
+    private static readonly Pen Outline = Frozen(new Pen(Palette.Solid(6, 14, 20, 225), 3.4) { LineJoin = PenLineJoin.Round }),
+        ThinOutline = Frozen(new Pen(Palette.Solid(6, 14, 20, 225), 2.4) { LineJoin = PenLineJoin.Round });
     private readonly double dpi;
     private readonly Geometry logo;
     private readonly Water tank, boiler;
@@ -33,9 +37,10 @@ internal sealed class CardView : ContainerVisual
         Children.Add(below);
         tank = new Water(art, CardArt.TankGlass, below);
         risers = Many(6, below, art.Bubble);
-        weeklyAlarm = Add(below, art.Alarm);
         below.Children.Add(scale);
         evenWeekly = Add(below, art.Even);
+        Dim(CardArt.TankGlass);
+        weeklyAlarm = Add(below, art.Alarm);
         boiler = new Water(art, CardArt.BoilerGlass, below);
         bubbles = Many(7, below, art.Bubble);
         evenShort = Add(below, art.Even);
@@ -43,6 +48,7 @@ internal sealed class CardView : ContainerVisual
         (stream.Opacity, stream.Transform) = (0, pouring);
         below.Children.Add(stream);
         drops = Many(5, below, art.Drop);
+        Dim(CardArt.BoilerGlass);
         shortAlarm = Add(below, art.Alarm);
         foreach (var (visual, glass) in new[] { (noWeek, CardArt.TankGlass), (noHours, CardArt.BoilerGlass) })
         {
@@ -68,6 +74,14 @@ internal sealed class CardView : ContainerVisual
         rod = Add(this, art.Rod);
         foreach (var part in new[] { wheel, rim, piston, rod }) part.Show(1);
         Children.Add(words);
+    }
+
+    /// <summary>Tinted glass: the motion behind it stays seen but does not compete with the numbers on it. Alarm lights stay above it.</summary>
+    private void Dim(Rect glass)
+    {
+        var tint = new DrawingVisual();
+        using (var canvas = tint.RenderOpen()) canvas.DrawRectangle(Tint, null, glass);
+        below.Children.Add(tint);
     }
 
     private static Part Add(ContainerVisual parent, CardArt.Sprite sprite)
@@ -228,10 +242,10 @@ internal sealed class CardView : ContainerVisual
         const double sign = 14, gap = 4, middle = 223, line = 25.5;
         var name = Text(value.Title, 13, middle + (sign + gap) / 2, line, Plain, width: 66);
         Sign(middle + (sign + gap) / 2 - name / 2 - gap - sign, line - sign / 2);
-        Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream);
-        Text("НЕДЕЛЯ", 11, 74, 60, Plain);
-        Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream);
-        Text("5 ЧАСОВ", 10, 73, 143, Plain);
+        Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream, outline: Outline);
+        Text("НЕДЕЛЯ", 11, 74, 60, Plain, outline: ThinOutline);
+        Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream, outline: Outline);
+        Text("5 ЧАСОВ", 10, 73, 143, Plain, outline: ThinOutline);
         Text(value.WeeklyReset, 14, 222, 53.5, Plain);
         Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, CardArt.Inlet + 49, 90.5, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
@@ -257,11 +271,17 @@ internal sealed class CardView : ContainerVisual
             canvas.Pop();
         }
 
-        double Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false)
+        double Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false, Pen? outline = null)
         {
             if (line == "") return 0;
             var main = Format(brush);
             var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / (right ? 1 : 2), y - main.Height / 2 - 1);
+            if (outline != null)
+            {
+                canvas.DrawGeometry(null, outline, main.BuildGeometry(place));
+                canvas.DrawText(main, place);
+                return main.Width;
+            }
             var edge = Format(Halo);
             foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) }) canvas.DrawText(edge, new Point(place.X + dx, place.Y + dy));
             canvas.DrawText(main, place);
@@ -274,6 +294,12 @@ internal sealed class CardView : ContainerVisual
                 return result;
             }
         }
+    }
+
+    private static Pen Frozen(Pen pen)
+    {
+        pen.Freeze();
+        return pen;
     }
 
     private sealed class Part : DrawingVisual
