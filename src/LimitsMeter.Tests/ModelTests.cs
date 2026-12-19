@@ -247,7 +247,9 @@ public class MachineTests
     {
         Assert.Equal(0, Machine.RpmFor(null));
         Assert.True(Machine.RpmFor(0) >= 10 && Machine.RpmFor(.2) < Machine.RpmFor(1));
-        Assert.True(Machine.RpmFor(10000) * 6 * .05 < 30); // Half of the angle between two spokes.
+        Assert.InRange(Machine.RpmFor(1.0 / 3), 25, 40);
+        Assert.InRange(Machine.RpmFor(1.5), 115, 125);
+        Assert.True(Machine.RpmFor(10000) * 6 * .03 < 30); // Half of the angle between two spokes.
     }
 
     [Fact]

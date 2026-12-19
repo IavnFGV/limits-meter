@@ -21,10 +21,10 @@ public sealed class Machine(double angle, double wave)
 
     /// <summary>
     /// Turning at all means "working now"; the speed shows the pace. An even use of the 5-hour quota, 0.33% per minute,
-    /// is about 27 rpm. At 20 frames per second even the fastest turn moves by less than 20 degrees per frame,
-    /// so the spokes never seem to turn backwards.
+    /// is about 34 rpm, while 1.5% per minute is about 120 rpm. At 30 ms per frame even the fastest turn
+    /// moves by less than 26 degrees per frame, below half the gap between spokes.
     /// </summary>
-    public static double RpmFor(double? pace) => pace is { } value ? 12 + 53 * (1 - Math.Exp(-value)) : 0;
+    public static double RpmFor(double? pace) => pace is { } value ? 12 + 128 * (1 - Math.Exp(-Math.Pow(value, 1.5))) : 0;
 
     /// <summary>Crank pin, crosshead and piston for an angle. The cylinder axis passes through the wheel centre.</summary>
     public static (double PinX, double PinY, double Slide, double Piston) Linkage(double angle)

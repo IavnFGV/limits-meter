@@ -199,10 +199,10 @@ internal sealed class MeterWindow : Window
         }
     }
 
-    /// <summary>The fastest turn needs 20 frames a second. Water that only sways needs half of that.</summary>
+    /// <summary>Use shorter frames while the engine moves so its spokes remain easy to follow.</summary>
     private void Pace()
     {
-        var wanted = TimeSpan.FromMilliseconds(meter.Moving ? 50 : 100);
+        var wanted = TimeSpan.FromMilliseconds(meter.Moving ? 30 : 100);
         if (frames.Interval != wanted) frames.Interval = wanted;
     }
 
