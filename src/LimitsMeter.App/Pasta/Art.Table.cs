@@ -11,7 +11,7 @@ internal sealed partial class Art
     private const double SpoutX = 229, SpoutY = 146, SpoutWide = 1.95, SpoutTall = 1.22, BowlX = 229, BowlY = 284, BowlSize = 1.38;
     private const double Bottom = 290, DeskY = 256, Holder = SpoutY - 20 * SpoutTall; // Where the line with the forecast begins; the table; what holds the bottle.
     private const double Edge = 156, Words = 187; // The hand is never drawn to the left of the first; the numbers stand before the vessels and end at the second.
-    private const double Veil = .5; // The pasta and the sauce are quieter than the numbers.
+    private const double Veil = .28; // The pasta and the sauce are quieter than the numbers.
     private static readonly Dictionary<Service, SKPath> Signs = LimitModel.Services.ToDictionary(service => service, service => SKPath.ParseSvgPathData(Logos.Outline(service)));
 
     public void Table(Card card, Frame f, double scale)
@@ -167,7 +167,7 @@ internal sealed partial class Art
                     c.BeginPath();
                     c.MoveTo(SpoutX, SpoutY - 4);
                     c.LineTo(SpoutX, rim - 12);
-                    Stroke(Clear("#ff5a2a", pour), 20);
+                    Stroke(Clear("#ff5a2a", .6 * pour), 16);
                 });
                 Shine(SpoutX, rim - 10, 34, "#ff5a2a", pour); // Where it falls.
                 foreach (var (ink, width, dx) in new (string, double, double)[] { ("#7d1208", 7, 0), ("#d8341b", 5, 0), ("rgba(255,185,165,.7)", 1.2, -1.2) })
@@ -213,7 +213,7 @@ internal sealed partial class Art
         Push(() =>
         {
             c.Blend = SKBlendMode.Screen;
-            c.FillStyle = Rad(x, y, radius, Clear(color, .85 * strength), Clear(color, .4 * strength), Clear(color, 0));
+            c.FillStyle = Rad(x, y, radius, Clear(color, .5 * strength), Clear(color, .22 * strength), Clear(color, 0));
             c.FillRect(x - radius, y - radius, 2 * radius, 2 * radius);
         });
     }
