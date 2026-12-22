@@ -237,7 +237,7 @@ internal sealed partial class App : Application
     private Connection Connect(Service service, Usage usage)
     {
         var connection = meter.Demo ? Rehearsal(service)
-            : new Connection(service, () => Task.Run(() => usage.Read(service)), stop => Cli.Install(service, stop), stop => Cli.SignIn(service, stop: stop));
+            : new Connection(service, () => Task.Run(() => usage.ReadNamed(service)), stop => Cli.Install(service, stop), stop => Cli.SignIn(service, stop: stop));
         connection.Changed += () =>
         {
             // The widget learns at once what has been connected here.
@@ -249,10 +249,11 @@ internal sealed partial class App : Application
     /// <summary>Its sign-in goes on also when the window with the settings is closed.</summary>
     private Connection Connect(Account account)
     {
+        if (account.Main) return connections.First(connection => connection.Service == account.Service);
         var key = (account.Service, account.Id);
         if (otherConnections.TryGetValue(key, out var known)) return known;
         var home = account.HomeIn(folder)!;
-        var connection = meter.Demo ? Rehearsal(account.Service, ReadingState.SignIn)
+        var connection = meter.Demo ? Rehearsal(account.Service, ReadingState.SignIn, "work@example.com")
             : new Connection(account.Service, () => Task.Run(() => usage.Read(account.Service, home: home)), stop => Cli.Install(account.Service, stop), async stop =>
             {
                 usage.Forget(home);
@@ -276,9 +277,9 @@ internal sealed partial class App : Application
     }
 
     /// <summary>In the demo the same way is shown, but nothing is installed.</summary>
-    private static Connection Rehearsal(Service service, ReadingState state = ReadingState.Missing)
+    private static Connection Rehearsal(Service service, ReadingState state = ReadingState.Missing, string account = "home@example.com")
     {
-        return new Connection(service, async () => { await Task.Delay(700); return new Reading(84, null, 62, null, State: state); },
+        return new Connection(service, async () => { await Task.Delay(700); return new Reading(84, null, 62, null, State: state, Account: state == ReadingState.Ok ? account : null); },
             async stop => { await Task.Delay(4000, stop); state = ReadingState.SignIn; return true; },
             async stop => { await Task.Delay(3000, stop); state = ReadingState.Ok; });
     }

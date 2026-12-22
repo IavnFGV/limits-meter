@@ -45,6 +45,7 @@ public partial class AccountsPage : UserControl
         if (!wanted.SequenceEqual(shown)) Build(accounts);
         shown = wanted;
         foreach (var (row, account) in rows.Zip(accounts)) row.Account = account;
+        Compare();
     }
 
     private void Build(Account[] accounts)
@@ -62,9 +63,10 @@ public partial class AccountsPage : UserControl
             panel.Children.Add(title);
             foreach (var account in accounts.Where(account => account.Service == service))
             {
-                var row = new AccountRow(account, account.Main ? null : connect!(account));
+                var row = new AccountRow(account, connect!(account));
                 row.Changed += value => Tell(apply!(current!().With(value)));
                 row.Removed += Remove;
+                row.Known += Compare;
                 rows.Add(row);
                 panel.Children.Add(row);
             }
@@ -76,6 +78,14 @@ public partial class AccountsPage : UserControl
             frame.SetResourceReference(Border.BackgroundProperty, "Raised");
             List.Children.Add(frame);
         }
+    }
+
+    /// <summary>A browser likes to offer the old account again, and then two rows would show the same limits.</summary>
+    private void Compare()
+    {
+        foreach (var row in rows)
+            row.Twin = row.Email == null ? null : rows.TakeWhile(other => other != row).FirstOrDefault(other => other.Account.Service == row.Account.Service
+                && string.Equals(other.Email, row.Email, StringComparison.OrdinalIgnoreCase))?.Account.Label;
     }
 
     private void Add(Service service)

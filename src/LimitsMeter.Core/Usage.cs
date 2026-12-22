@@ -218,8 +218,26 @@ public sealed class Usage(string dataFolder)
     private async Task<string?> AntigravityAccount(string path, Home home, CancellationToken stop)
     {
         if (accounts.TryGetValue(home.Folder, out var known)) return known;
+        return await AntigravityLogin(path, home, stop) is { } name ? accounts[home.Folder] = name : null;
+    }
+
+    private async Task<string?> AntigravityLogin(string path, Home? home, CancellationToken stop)
+    {
         var (output, errors) = await cli.RunBoth(path, "login --status", home, stop);
-        return Regex.Match(output + errors, @"[^\s<(]+@[^\s>)]+") is { Success: true, Value: var name } ? accounts[home.Folder] = name : null;
+        return Regex.Match(output + errors, @"[^\s<(]+@[^\s>)]+") is { Success: true, Value: var name } ? name : null;
+    }
+
+    /// <summary>
+    /// The same as Read, but the main account of Antigravity is named too. Only for showing: its records in the history have no name.
+    /// </summary>
+    public async Task<Reading> ReadNamed(Service service, Home? home = null, CancellationToken stop = default)
+    {
+        var row = await Read(service, stop, home);
+        if (service != Service.Antigravity || row is not { State: ReadingState.Ok, Account: null } || Cli.Find(service) is not { } path) return row;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(TimeSpan.FromSeconds(8));
+        try { return row with { Account = await AntigravityLogin(path, home, limit.Token) }; }
+        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return row; }
     }
 
     /// <summary>After a sign-in it may be somebody else.</summary>

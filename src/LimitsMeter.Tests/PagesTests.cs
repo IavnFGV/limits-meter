@@ -52,8 +52,11 @@ public sealed class PagesTests
 
                 // A new account gets its row and its sign-in; the one that comes to the card takes the mark from the other.
                 var accounts = new AccountsPage { Background = page.Background, Foreground = page.Foreground };
+                var signedIn = false;
                 accounts.Use(() => settings, value => { settings = value; return true; },
-                    account => new Connection(account.Service, () => Task.FromResult(new Reading(State: ReadingState.SignIn)), _ => Task.FromResult(false), _ => Task.CompletedTask), _ => true);
+                    account => new Connection(account.Service, () => Task.FromResult(account.Main || signedIn ? new Reading(84, null, 62, null, State: ReadingState.Ok, Account: "home@example.com") : new Reading(State: ReadingState.SignIn)),
+                        _ => Task.FromResult(false), _ => { signedIn = true; return Task.CompletedTask; }), _ => true);
+                accounts.Begin();
                 var codex = (StackPanel)((Border)Find<Panel>(accounts, "List").Children[0]).Child;
                 codex.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 codex = (StackPanel)((Border)Find<Panel>(accounts, "List").Children[0]).Child;
@@ -66,6 +69,13 @@ public sealed class PagesTests
                 Find<CheckBox>(both[1], "CardBox").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Assert.Equal((false, true, Recharge.Always), (settings.AccountsOf(Service.Codex)[0].OnCard, settings.AccountsOf(Service.Codex)[1].OnCard, settings.AccountsOf(Service.Codex)[1].Recharge));
                 Assert.False(Find<CheckBox>(both[0], "CardBox").IsChecked);
+                // Whose sign-in it is can be read, and the same one twice is noticed.
+                both[0].Check();
+                Assert.Equal(("home@example.com", Visibility.Collapsed), (Find<TextBlock>(both[0], "EmailText").Text, Find<TextBlock>(both[1], "EmailText").Visibility));
+                Assert.Equal(Visibility.Collapsed, Find<TextBlock>(both[1], "TwinText").Visibility);
+                Find<Button>(both[1], "MainButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Equal("home@example.com", Find<TextBlock>(both[1], "EmailText").Text);
+                Assert.Equal((Visibility.Collapsed, Visibility.Visible), (Find<TextBlock>(both[0], "TwinText").Visibility, Find<TextBlock>(both[1], "TwinText").Visibility));
 
                 if (Environment.GetEnvironmentVariable("PAGES_FOLDER") is not { Length: > 0 } folder) return;
                 Keep(page, 520, 900, Path.Combine(folder, "page.png"));

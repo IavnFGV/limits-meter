@@ -69,6 +69,7 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("claude@example.com", accounts[Service.Claude]);
         Assert.Equal(quotaCalls, File.ReadAllLines(calls).Length);
 
+        Assert.Equal("antigravity@example.com", (await usage.ReadNamed(Service.Antigravity)).Account); // Only to be shown.
         // Another account is asked in its own folder, and a key in the environment does not get in the way.
         Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", "somebody else");
         foreach (var service in LimitModel.Services)

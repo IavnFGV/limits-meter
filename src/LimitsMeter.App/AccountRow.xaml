@@ -6,6 +6,8 @@
             <Button x:Name="RemoveButton" DockPanel.Dock="Right" Content="Убрать" Click="Remove" Style="{StaticResource Quiet}" Margin="8,0,0,0"/>
             <TextBox x:Name="NameBox" Style="{StaticResource Field}" MaxLength="20" LostFocus="Edited"/>
         </DockPanel>
+        <TextBlock x:Name="EmailText" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8,0,0"/>
+        <TextBlock x:Name="TwinText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
         <TextBlock x:Name="StateText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
         <ProgressBar x:Name="Bar" Height="4" Margin="0,8,0,0" IsIndeterminate="True" BorderThickness="0" Background="{DynamicResource Line}"
                      Foreground="{DynamicResource Accent}" AutomationProperties.Name="Выполняется"/>
