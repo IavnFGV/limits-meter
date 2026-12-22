@@ -436,7 +436,7 @@ internal sealed class MeterWindow : Window
         public void Write(Portion data, (string Name, double? Week, double? Short)? other)
         {
             var pace = data.Pace is >= .005 ? data.Pace : null;
-            var next = (Left(data.Short, data.ShortLeft, Rules.ShortMinutes, data.ShortEnds), Left(data.Week, data.WeekLeft, Rules.WeekMinutes, data.WeekEnds), Speed(data.Short, pace), Speed(data.Week, pace * data.Share), Rules.Wait(data.ShortLeft), Rules.Wait(data.WeekLeft), other);
+            var next = (Left(data.Short, data.ShortLeft, Rules.ShortMinutes, data.ShortEnds, pace == null), Left(data.Week, data.WeekLeft, Rules.WeekMinutes, data.WeekEnds, pace == null), Speed(data.Short, pace), Speed(data.Week, pace * data.Share), Rules.Wait(data.ShortLeft), Rules.Wait(data.WeekLeft), other);
             if (next == drawn) return;
             drawn = next;
             using var canvas = RenderOpen();
@@ -535,8 +535,8 @@ internal sealed class MeterWindow : Window
                 return rows.Max(row => Words(row.Name, false, Dim).Width) + gap + (RowsFor(size, timed) > 2 ? Math.Max(balance, speed) : balance + gap + speed);
             }
 
-            static Balance? Left(double? told, double? left, double whole, bool ends) =>
-                told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance ? balance with { Ends = ends } : null;
+            static Balance? Left(double? told, double? left, double whole, bool ends, bool rests) =>
+                told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance ? balance with { Ends = ends, Rests = rests } : null;
             static string Speed(double? told, double? value) => told == null ? "--"
                 : value is { } spent ? "-" + spent.ToString(spent < .1 ? "0.00" : "0.0", CultureInfo.InvariantCulture) + "%/мин" : "расхода нет";
         }

@@ -47,6 +47,7 @@ public sealed class PastaTests
         Assert.Equal(("ровно", true), (Rules.BalanceOf(48, 50)!.Value.Text, Rules.BalanceOf(48, 50)!.Value.Fits));
         Assert.Equal(("слишком быстро", false), (Rules.BalanceOf(47, 50)!.Value.Text, Rules.BalanceOf(47, 50)!.Value.Fits));
         Assert.Equal("слишком быстро", (Rules.BalanceOf(80, 50)!.Value with { Ends = true }).Text); // The reserve will not last.
+        Assert.Equal("потрачено лишнее", (Rules.BalanceOf(40, 50)!.Value with { Rests = true }).Text);
         Assert.Null(Rules.BalanceOf(47, Rules.Even(null, 300)));
     }
 

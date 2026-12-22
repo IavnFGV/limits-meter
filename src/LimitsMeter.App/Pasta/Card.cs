@@ -26,7 +26,7 @@ internal sealed record Card(Service Service, string Name, string Color, Portion 
             var week = Rules.BalanceOf(data.Week, Rules.Even(data.WeekLeft, Rules.WeekMinutes));
             var hours = Rules.BalanceOf(data.Short, Rules.Even(data.ShortLeft, Rules.ShortMinutes));
             var worst = new[] { ("Неделя", week), ("5 часов", hours) }.Where(item => item.Item2 is { Fits: false }).OrderBy(item => item.Item2!.Value.Difference).FirstOrDefault();
-            return worst.Item2 is { } lack ? ($"{worst.Item1}: {lack.Text}", NoteKind.Caution)
+            return worst.Item2 is { } lack ? ($"{worst.Item1}: {(lack with { Rests = data.Pace is not >= .005 }).Text}", NoteKind.Caution)
                 : week == null && hours == null ? ("", NoteKind.None) : ("Расход в пределах графика", NoteKind.None);
         }
     }

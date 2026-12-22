@@ -25,8 +25,10 @@ public readonly record struct Balance(int Difference)
     public bool Fits => Difference > -3 && !Ends;
     /// <summary>The forecast says that the limit will not last. A reserve does not help then.</summary>
     public bool Ends { get; init; }
+    /// <summary>Nothing is spent now, so there is no speed to speak of.</summary>
+    public bool Rests { get; init; }
     /// <summary>What to do about it; the percents are in the hint.</summary>
-    public string Text => !Fits ? "слишком быстро" : Difference >= 3 ? "можно быстрее" : "ровно";
+    public string Text => !Fits ? Rests ? "потрачено лишнее" : "слишком быстро" : Difference >= 3 ? "можно быстрее" : "ровно";
 }
 
 /// <summary>A counter as at a filling station: the tenths roll, Roll goes from 0 to 1 while Next replaces Tenth.</summary>
