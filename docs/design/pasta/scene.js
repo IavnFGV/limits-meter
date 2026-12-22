@@ -147,6 +147,19 @@ root.SCENE = {
 // ---------- Правила. Чистые функции: их и надо повторить в LimitsMeter.Core вместе с тестами.
 root.RULES = {
   state: d => SCENE.states.find(s => s.test(d)),
+  /** Показанное значение между опросами. shown: что на экране, told: последний ответ сервиса (целые проценты), pace: %/мин, dt: секунды.
+      Сервис округляет, поэтому ниже ответа уходим не больше чем на 0,9: дальше ждём подтверждения. Ноль показываем только со слов сервиса. */
+  glide(shown, told, pace, dt) {
+    if (told <= 0) return 0;
+    if (told > shown + 1) return Math.min(told, shown + Math.max(20, (told - shown) * 2.5) * dt);  // сброс: наполняется
+    if (shown > told) return Math.max(told, shown - Math.max(pace / 60, (shown - told) * .8, .15) * dt);  // отстали: догоняем
+    return Math.max(told - .9, .1, shown - pace / 60 * dt);
+  },
+  /** Что показывает счётчик. Число n десятых стоит, пока значение не подошло к n-1, затем барабан за последние 0,3 шага прокручивается. */
+  drum(v) {
+    const x = Math.max(0, v) * 10, n = Math.ceil(x - 1e-6), roll = Math.min(1, Math.max(0, (n - x - .7) / .3)), next = Math.max(0, n - 1);
+    return { whole: Math.floor((roll > .5 ? next : n) / 10), tenth: n % 10, next: next % 10, roll };
+  },
   tempo: pace => SCENE.tempo.filter(t => t.from <= pace).at(-1),
   /** Сколько можно съесть сейчас: 0..1. pasta = 1, если недели хватит хотя бы на одно полное окно. */
   plate: d => ({ pasta: Math.min(1, d.week / 100 / SCENE.share), sauce: d.short / 100 }),

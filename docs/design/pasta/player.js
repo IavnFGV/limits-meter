@@ -77,38 +77,57 @@ function header(d, f) {
   c.fillStyle = '#0d1113'; c.fillRect(0, 0, w, h); push(() => { c.globalAlpha = .3; c.fillStyle = lin(0, 0, w, 0, v.color, v.color, 'rgba(0,0,0,0)'); c.fillRect(0, 0, w, h); }); c.fillStyle = v.color; c.fillRect(0, h - 2, w, 2);
   push(() => { const k = 20 / size; c.translate(9, 4); c.scale(k, k); c.translate(-x, -y); c.fillStyle = { claude: '#D97757', codex: '#fff', ag: '#3186FF' }[d.svc]; c.fill(new Path2D(outline), 'evenodd'); });
   text(v.name, 36, 22.5, 24, '#fff', 'left', 800);
-  if (d.working && d.pace >= .05 && f.state.phrases && !f.state.once) text(`-${d.pace.toFixed(1)}%/мин`, w - 9, 20, 14, INK, 'right', 600);
 }
-/** Главная часть: числа и сами запасы. Рука берёт прямо из салатника, бутылка брызгает на порцию: один укус тратит оба лимита. */
-const BOTTLE = { x: 64, y: 236, k: 1.6 }, BOWL = { x: 204, y: 236, k: 1.72 }, NUMBERS = 74; // выше NUMBERS рука не рисуется никогда
+/** Главная часть. Слева столбик чисел, справа запасы друг над другом: соус капает сверху на вилку, вилка берёт из салатника. */
+const SPOUT = { x: 220, y: 116, kx: 1.95, ky: 1.36 }, BOWL = { x: 220, y: 241, k: 1.42 }, EDGE = 148; // левее EDGE рука не рисуется никогда
 function table(d, f) {
-  const st = f.state, w = S.size.table, known = d.known, u = f.uLeft ?? f.u ?? 0, eats = !f.pose && !f.still && known, grow = ease((u - .1) / .5);
-  const week = known ? d.week / 100 * (f.event === 'refillWeek' ? grow : 1) : 0, short = known ? d.short / 100 * (f.event === 'refillShort' ? grow : 1) : 0;
-  c.fillStyle = lin(0, 0, 0, 200, '#171d20', '#2a3233'); c.fillRect(0, 0, w, FH);
-  sprite('desk-' + f.wear, 0, 198, w, 72, () => { c.fillStyle = f.wear === 'space' ? lin(0, 198, 0, 270, '#7d8a94', '#434d55') : f.wear === 'halloween' ? lin(0, 198, 0, 270, '#4b2c3b', '#1f101a') : lin(0, 198, 0, 270, '#6f4527', '#3a2110'); c.fillRect(0, 198, w, 72); if (f.wear !== 'space') for (let i = 0; i < 30; i++) { const y = 200 + A.H(i) * 70; c.beginPath(); c.moveTo(-5, y); c.bezierCurveTo(90, y + 3 * A.H(i + 1), 200, y - 3 * A.H(i + 2), w + 5, y); stroke(`rgba(${i % 2 ? '20,8,2' : '235,175,115'},${.05 + A.H(i + 9) * .1})`, .9); } c.fillStyle = 'rgba(255,225,180,.3)'; c.fillRect(0, 198, w, 1); });
+  const st = f.state, w = S.size.table, known = d.known, u = f.uLeft ?? f.u ?? 0, eats = !f.pose && !f.still && known;
+  const now = d.shown ?? d, week = known ? now.week / 100 : 0, short = known ? now.short / 100 : 0;
+  c.fillStyle = lin(0, 0, 0, 220, '#171d20', '#2a3233'); c.fillRect(0, 0, w, FH);
+  sprite('desk-' + f.wear, 0, 214, w, 56, () => { c.fillStyle = f.wear === 'space' ? lin(0, 214, 0, 270, '#6d7982', '#434d55') : f.wear === 'halloween' ? lin(0, 214, 0, 270, '#4b2c3b', '#1f101a') : lin(0, 214, 0, 270, '#613b20', '#3a2110'); c.fillRect(0, 214, w, 56); if (f.wear !== 'space') for (let i = 0; i < 24; i++) { const y = 216 + A.H(i) * 54; c.beginPath(); c.moveTo(-5, y); c.bezierCurveTo(90, y + 3 * A.H(i + 1), 200, y - 3 * A.H(i + 2), w + 5, y); stroke(`rgba(${i % 2 ? '20,8,2' : '235,175,115'},${.05 + A.H(i + 9) * .1})`, .9); } c.fillStyle = 'rgba(255,225,180,.3)'; c.fillRect(0, 214, w, 1); });
   push(() => {
     if (st.id === 'stale') c.globalAlpha = .55; if (!known) c.globalAlpha = .45;
-    A.decor(f.wear, 112, 226);
-    push(() => { c.filter = 'blur(3px)'; oval(BOTTLE.x + 3, BOTTLE.y, 32, 6); fill('rgba(0,0,0,.5)'); });
-    const squirt = eats && short > .005 && f.tool !== 'bottle' && u > .27 && u < .38 ? Math.sin((u - .27) / .11 * Math.PI) : 0, shake = eats && f.tool === 'bottle' ? Math.sin(f.t * 26) * .05 : 0;
-    push(() => { c.translate(BOTTLE.x, BOTTLE.y); c.rotate(squirt * .13 + shake); c.scale(BOTTLE.k * (1 - squirt * .07), BOTTLE.k * (1 + squirt * .03)); A.ketchupBottle(0, 0, short); if (known) even(18, -58 * d.shortEven / 100); });
-    push(() => { c.beginPath(); c.rect(0, NUMBERS, w, FH - NUMBERS); c.clip();
-      const top = BOWL.y - (4 + 58 * week) * BOWL.k, rim = BOWL.y - 62 * BOWL.k;
-      bowl(BOWL, week, known ? d.weekEven / 100 : null, () => {
-        if (f.event === 'refillWeek') push(() => { c.beginPath(); c.rect(BOWL.x - 66, NUMBERS, 132, top - NUMBERS + 6); c.clip(); c.translate(BOWL.x - 75, NUMBERS); A.rainOf(u, 150, 150, 26); });
-        if (eats) A.scoop({ ...f, u }, { x: BOWL.x, rim, top });
-      });
-      if (squirt > .05) { const x0 = BOTTLE.x + 17, y0 = BOTTLE.y - 78 * BOTTLE.k + 1, x1 = BOWL.x - 8, y1 = rim - 14; c.lineCap = 'round'; for (const [q, z, dy] of [['#7d1208', 6, 0], ['#d8341b', 4.2, 0], ['rgba(255,185,165,.7)', 1.1, -1]]) { c.beginPath(); c.moveTo(x0, y0 + dy); c.quadraticCurveTo((x0 + x1) / 2, NUMBERS + 4 + dy, x1, y1 + dy); stroke(q, z * (.6 + .4 * squirt)); } for (let i = 0; i < 4; i++) A.drop(x1 - 8 + i * 6, y1 + 4 + (f.t * 40 + i * 7) % 16, 1.5); }
+    A.decor(f.wear, 163, 229);
+    c.beginPath(); c.rect(EDGE, 0, w - EDGE, FH); c.clip();
+    const pour = eats && short > .001 && f.tool !== 'bottle' && u > .3 && u < .41 ? Math.sin((u - .3) / .11 * Math.PI) : 0, shake = eats && f.tool === 'bottle' ? Math.sin(f.t * 26) * .04 : 0, dig = eats && f.tool !== 'bottle' && u > .15 && u < .3 ? Math.sin((u - .15) / .15 * Math.PI) : 0;
+    const top = BOWL.y - (4 + 58 * week) * BOWL.k, rim = BOWL.y - 62 * BOWL.k;
+    bowl(BOWL, Math.max(0, week - dig * .012), known ? d.weekEven / 100 : null, () => {
+      if (f.event === 'refillWeek') push(() => { c.beginPath(); c.rect(BOWL.x - 58, SPOUT.y, 116, Math.max(0, top - SPOUT.y + 6)); c.clip(); c.translate(BOWL.x - 65, SPOUT.y); A.rainOf(u, 130, 120, 22); });
+      if (eats) A.scoop({ ...f, u }, { x: BOWL.x, rim, top });
     });
+    if (pour > .05) { const y1 = rim - 12; c.lineCap = 'round'; for (const [q, z, dx] of [['#7d1208', 7, 0], ['#d8341b', 5, 0], ['rgba(255,185,165,.7)', 1.2, -1.2]]) { c.beginPath(); c.moveTo(SPOUT.x + dx, SPOUT.y - 2); c.lineTo(SPOUT.x + dx + Math.sin(f.t * 20) * .8, y1); stroke(q, z * (.5 + .5 * pour)); } }
+    // Держатель на стене и перевёрнутая бутылка: соус всегда у носика.
+    c.fillStyle = '#4a555b'; c.fillRect(w - 38, 40, 38, 7); c.fillStyle = '#6c7980'; c.fillRect(w - 38, 40, 38, 2);
+    push(() => { c.translate(SPOUT.x, SPOUT.y); c.rotate(Math.PI + shake); c.scale(SPOUT.kx * (1 - pour * .06), SPOUT.ky); A.ketchupBottle(0, 0, Math.max(0, short - pour * .008), true); if (known) even(18, 19 + 58 * d.shortEven / 100); });
+    box(SPOUT.x - 38, 38, 76, 11, 3); fill(lin(0, 38, 0, 49, 'rgba(150,165,173,.95)', 'rgba(70,82,89,.95)')); 
   });
-  if (!known) for (const x of [BOTTLE.x, BOWL.x]) text('?', x, 206, 44, 'rgba(255,255,255,.75)', 'center', 700);
-  const half = [[BOTTLE.x + 6, '5 часов', d.short, d.shortReset], [BOWL.x + 6, 'неделя', d.week, d.weekReset]];
-  for (const [x, name, v, reset] of half) { const low = known && v <= 10; text(known ? (low ? '! ' : '') + pct(v) : '--', x, 43, 46, low ? LOW : '#fff', 'center', 700);
-    c.font = '400 14px "Segoe UI", sans-serif'; const a = c.measureText(name + ' ').width, s = known ? reset : '--'; c.font = '600 14px "Segoe UI", sans-serif'; const b = c.measureText(s).width; text(name, x - (a + b) / 2, 63, 14, DIM, 'left', 400); text(s, x - (a + b) / 2 + a + 1, 63, 14, INK, 'left', 600); }
+  if (!known) { text('?', SPOUT.x, 72, 40, 'rgba(255,255,255,.75)', 'center', 700); text('?', BOWL.x, 212, 40, 'rgba(255,255,255,.75)', 'center', 700); }
+  c.fillStyle = 'rgba(255,255,255,.13)'; c.fillRect(12, 122, EDGE - 24, 1);
+  const moves = d.working && known && st.id !== 'stale' && !st.pose;
+  [['5 часов', d.short, now.short, d.shortReset, d.pace], ['неделя', d.week, now.week, d.weekReset, d.pace * S.share]].forEach(([name, told, value, reset, pace], i) => {
+    const y = i * 121, low = known && told <= 10, ink = low ? LOW : '#fff';
+    text((low ? '! ' : '') + name, 12, y + 20, 15, low ? LOW : DIM, 'left', 600);
+    counter(known ? value : null, 11, y + 66, ink);
+    text('сброс', 12, y + 86, 13, DIM, 'left', 400); text(known ? reset : '--', 51, y + 86, 13, INK, 'left', 600);
+    if (moves) text(`-${pace.toFixed(pace < .1 ? 2 : 1)}%/мин`, 12, y + 105, 13, low ? LOW : AMBER, 'left', 600);
+  });
   const over = known ? [['Неделя', d.weekEven - d.week], ['5 часов', d.shortEven - d.short]].filter(q => q[1] >= 3).sort((a, b) => b[1] - a[1])[0] : null;
   const note = { nodata: ['Нет данных', LOW], week0: ['Неделя исчерпана до ' + d.weekReset, LOW], short0: ['Соус через ' + d.shortReset, LOW], stale: [`Данные ${Math.floor((d.age ?? 0) / 60)} мин назад`, AMBER], lowWeek: ['Неделя на исходе', LOW], lowShort: ['5 часов на исходе', LOW] }[st.id]
     ?? (d.short - R.plate(d).pasta * 100 >= 3 ? ['Неделя кончится раньше 5 часов', AMBER] : over ? [`${over[0]}: перерасход ${Math.round(over[1])}%`, AMBER] : ['Расход в пределах графика', '#b9dca6']);
-  c.fillStyle = 'rgba(10,8,6,.78)'; c.fillRect(0, 247, w, 23); text(note[0], w / 2, 263.5, 15, note[1], 'center', 600);
+  c.fillStyle = 'rgba(10,8,6,.82)'; c.fillRect(0, 247, w, 23); text(note[0], w / 2, 263.5, 15, note[1], 'center', 600);
+}
+/** Счётчик: целые крупно, десятые крутятся барабаном, как на электросчётчике. */
+function counter(v, x, y, ink) {
+  if (v == null) return text('--', x, y, 50, ink, 'left', 700);
+  const { whole, tenth, next, roll } = R.drum(v);
+  text(String(whole), x, y, 50, ink, 'left', 700); let q = x + c.measureText(String(whole)).width;
+  if (whole < 100 && v > 0) {
+    text('.', q, y, 28, ink, 'left', 700); q += 8;
+    push(() => { c.beginPath(); c.rect(q - 1, y - 23, 18, 26); c.clip(); c.globalAlpha *= .85; // цифра уходит вниз, следующая меньшая приходит сверху
+      text(String(tenth), q, y + roll * 26, 28, ink, 'left', 700); if (roll > 0) text(String(next), q, y - 26 + roll * 26, 28, ink, 'left', 700); });
+    q += 17;
+  }
+  text('%', q, y, 28, ink, 'left', 700);
 }
 function even(x, y) { push(() => { c.setLineDash([3, 2.4]); c.beginPath(); c.moveTo(-x, y); c.lineTo(x, y); stroke('rgba(10,8,6,.8)', 3); stroke('#ffe9b0', 1.5); }); }
 /** between рисуется внутри посуды: за передним стеклом и передними макаронами. */

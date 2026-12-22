@@ -42,6 +42,15 @@ input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search);
 const usual = { svc: 'claude', week: 58, short: 71, weekEven: 49, shortEven: 62, pace: .3, working: true, known: true, age: null, weekReset: 'пн 09:00', shortReset: '2ч 14м' };
 const d = { ...usual, svc: q.get('svc') ?? 'claude' }, other = { ...usual, svc: 'codex', week: 34, short: 46, weekEven: 49, shortEven: 38, pace: .8, weekReset: 'чт 18:00', shortReset: '1ч 05м' };
+// Опыт: настоящий остаток тает непрерывно, сервис раз в минуту сообщает его целыми процентами, экран плавно ведёт между ответами.
+const POLL = 60;
+for (const x of [d, other]) { x.real = { week: x.week, short: x.short }; x.shown = { ...x.real }; x.poll = 0; }
+function live(x, dt) {
+  const st = RULES.state(x); if (!x.known || st.id === 'stale') return;
+  if (x.working && x.week > 0 && x.short > 0) { x.real.short = Math.max(0, x.real.short - x.pace / 60 * dt); x.real.week = Math.max(0, x.real.week - x.pace * SCENE.share / 60 * dt); }
+  if ((x.poll += dt) >= POLL) { x.poll %= POLL; for (const k of ['week', 'short']) x[k] = Math.ceil(x.real[k]); }
+  for (const [k, pace] of [['week', x.pace * SCENE.share], ['short', x.pace]]) x.shown[k] = RULES.glide(x.shown[k], x[k], x.working && x.week > 0 && x.short > 0 ? pace : 0, dt);
+}
 let costume = q.get('wear') ?? 'auto';
 const wearOf = () => costume === 'auto' ? RULES.costume(new Date()) : SCENE.costumes.find(k => k.id === costume);
 const opt = (list, v) => list.map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('');
@@ -51,19 +60,20 @@ $('panel').innerHTML = `
 <label>Неделя<input type="range" id="week" min="0" max="100"><output></output></label><label>5 часов<input type="range" id="short" min="0" max="100"><output></output></label>
 <label>Расход<input type="range" id="pace" min="0.05" max="1.5" step="0.05"><output></output></label>
 <div class="row checks"><label><input type="checkbox" id="working" checked>работает</label><label><input type="checkbox" id="known" checked>есть данные</label><label><input type="checkbox" id="old">устарели</label></div>
+<label class="two">Время<select id="speed">${opt([['1', 'как в жизни'], ['20', 'в 20 раз быстрее'], ['100', 'в 100 раз быстрее']], q.get('speed') ?? '1')}</select></label>
 <label class="two">Глюки<select id="gl">${opt([['', 'по расходу'], ['0', 'нет'], ['1', 'один'], ['2', 'два']], '')}</select></label>
 <div class="row"><button id="e1">Сброс 5 часов</button><button id="e2">Сброс недели</button><button id="e3">Снимает маску</button></div><div class="row"><button id="pause">Пауза</button><button id="next">Следующий план</button></div>`;
 const dir = new PLAYER.Director(), dirs = [new PLAYER.Director(), new PLAYER.Director()]; let paused = false;
 const sync = () => { for (const [id, f] of [['week', v => v + ' %'], ['short', v => v + ' %'], ['pace', v => v.toFixed(2)]]) { $(id).value = d[id]; $(id).nextElementSibling.textContent = f(d[id]); } };
-for (const id of ['week', 'short', 'pace']) $(id).oninput = e => { d[id] = +e.target.value; sync(); };
+for (const id of ['week', 'short', 'pace']) $(id).oninput = e => { d[id] = +e.target.value; if (id !== 'pace') d.real[id] = d.shown[id] = d[id]; sync(); };
 $('svc').onchange = e => d.svc = e.target.value; $('cos').onchange = e => { costume = e.target.value; };
 $('working').onchange = e => d.working = e.target.checked; $('known').onchange = e => d.known = e.target.checked; $('old').onchange = e => d.age = e.target.checked ? 420 : null; $('gl').onchange = e => d.glitch = e.target.value === '' ? undefined : +e.target.value;
-$('e1').onclick = () => { d.short = 100; sync(); dir.fire('refillShort'); }; $('e2').onclick = () => { d.week = 100; sync(); dir.fire('refillWeek'); }; $('e3').onclick = () => dir.fire('unmask');
+$('e1').onclick = () => { d.short = d.real.short = 100; sync(); dir.fire('refillShort'); }; $('e2').onclick = () => { d.week = d.real.week = 100; sync(); dir.fire('refillWeek'); }; $('e3').onclick = () => dir.fire('unmask');
 $('pause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Дальше' : 'Пауза'; }; $('next').onclick = () => { dir.n++; dir.u = 0; };
 sync();
 $('strip').innerHTML = Object.entries(SCENE.phrases).map(([set, all]) => all.map(p => `<div class="phrase"><div><b>${p.id}. ${p.name}</b><small>${set} · ${p.why}</small></div><div class="shots">${p.shots.map((s, i) => `<div class="shot" id="s-${p.id}-${i}"><b>${i + 1}. ${SCENE.tools[s.tool].name}</b>, ${SCENE.cameras[s.cam].name}<br>${s.does}<i>${s.why}</i></div>`).join('')}</div></div>`).join('')).join('');
 const none = SCENE.costumes.at(-1), stills = [];
-function still(host, title, note, data, wear, over) { const f = document.createElement('figure'); f.innerHTML = `<canvas width="960" height="600"></canvas><figcaption><b>${title}</b>${note}</figcaption>`; $(host).append(f); stills.push(() => { const z = { ...usual, ...data }; PLAYER.draw(f.firstChild, z, PLAYER.still(z, wear, over), wear); }); }
+function still(host, title, note, data, wear, over) { const f = document.createElement('figure'); f.innerHTML = `<canvas width="960" height="600"></canvas><figcaption><b>${title}</b>${note}</figcaption>`; $(host).append(f); stills.push(() => { const z = { ...usual, ...data };  PLAYER.draw(f.firstChild, z, PLAYER.still(z, wear, over), wear); }); }
 const byState = { nodata: [{ known: false }, { pose: 'bars' }], week0: [{ week: 0, svc: 'codex' }, { pose: 'gone', cam: 'wide' }], short0: [{ short: 0 }, { pose: 'wait' }], stale: [{ age: 420, svc: 'codex' }, { tool: 'fork', still: true }], idle: [{ working: false }, { pose: 'idle', cam: 'wide' }], lowWeek: [{ week: 4, short: 52, svc: 'codex' }, { tool: 'ladle' }], lowShort: [{ short: 8 }, { tool: 'bottle' }], eat: [{ svc: 'codex' }, { tool: 'fork' }] };
 SCENE.states.forEach((s, i) => still('states', `${i + 1}. ${s.name}`, `${s.when}. ${s.why}`, byState[s.id][0], none, byState[s.id][1]));
 SCENE.costumes.forEach((k, i) => still('wear', k.name, `${k.from ? (k.from === k.to ? k.from : k.from + ' … ' + k.to) + '. ' : ''}${k.why}`, { svc: i % 2 ? 'codex' : 'claude' }, k, { tool: k.tool ?? 'fork', cam: 'wide' }));
@@ -74,9 +84,9 @@ Object.entries(SCENE.glitches).forEach(([id, g], i) => still('extra', 'Глюк:
 let last = 0, lit;
 function tick(now) {
   const calm = !dir.event && ['idle', 'gone', 'wait'].includes(dir.frame(d, wearOf()).pose), step = 1000 / (calm ? SCENE.fps.idle : SCENE.fps.film); if (now - last >= step - 2) { const dt = Math.min(.2, (now - last) / 1000 || 0); last = now; const w = wearOf();
-    if (!paused) { dir.step(dt, d); dirs[0].step(dt, d); dirs[1].step(dt, other); }
+    if (!paused) { const k = +$('speed').value; live(d, dt * k); live(other, dt * k); if (document.activeElement?.type !== 'range') sync(); dir.step(dt, d); dirs[0].step(dt, d); dirs[1].step(dt, other); }
     const f = dir.frame(d, w); PLAYER.draw($('main'), d, f, w); PLAYER.draw($('w0'), other, dirs[1].frame(other, w), w); PLAYER.draw($('w1'), d, dirs[0].frame(d, w), w);
-    const s = f.shot; $('now').innerHTML = `<b>${f.state.name}</b> · ${f.event ? SCENE.events[f.event].film : s ? `${s.phrase.id} «${s.phrase.name}», план ${s.index + 1}: ${s.does} <span style="color:var(--dim)">${s.why}</span>` : f.state.film}<br><span style="color:var(--dim)">${s ? `Темп «${f.tempo.name}», план ${dir.length(d)} с. ${f.bad.length ? 'Глюки: ' + f.bad.map(id => SCENE.glitches[id].name).join(', ') + '.' : 'Глюков нет.'}` : f.state.why}</span>`;
+    const s = f.shot; $('now').innerHTML = `<b>${f.state.name}</b> · ${f.event ? SCENE.events[f.event].film : s ? `${s.phrase.id} «${s.phrase.name}», план ${s.index + 1}: ${s.does} <span style="color:var(--dim)">${s.why}</span>` : f.state.film}<br><span style="color:var(--dim)">${s ? `Ответ сервиса: 5 часов ${d.short} %, неделя ${d.week} %, следующий опрос через ${Math.ceil(POLL - d.poll)} с. Темп «${f.tempo.name}», план ${dir.length(d)} с. ${f.bad.length ? 'Глюки: ' + f.bad.map(id => SCENE.glitches[id].name).join(', ') + '.' : 'Глюков нет.'}` : f.state.why}</span>`;
     const id = s ? $(`s-${s.phrase.id}-${s.index}`) : null; if (id !== lit) { lit?.classList.remove('on'); id?.classList.add('on'); lit = id; } }
   requestAnimationFrame(tick);
 }

@@ -249,7 +249,7 @@ function ketchupBottle(x, y, level, up = false) {
   push(() => { c.translate(x, y); if (up) c.translate(0, 78); // тело: от -56 до 0, носик до -78
     const body = () => { c.beginPath(); c.moveTo(-17, -3); c.quadraticCurveTo(-17, 0, -13, 0); c.lineTo(13, 0); c.quadraticCurveTo(17, 0, 17, -3); c.lineTo(17, -42); c.bezierCurveTo(17, -52, 9, -54, 8, -59); c.lineTo(-8, -59); c.bezierCurveTo(-9, -54, -17, -52, -17, -42); c.closePath(); };
     body(); fill(lin(-17, 0, 17, 0, 'rgba(255,235,225,.30)', 'rgba(255,220,210,.10)', 'rgba(255,220,210,.22)'));
-    push(() => { body(); c.clip(); if (level > 0) { const h = 58 * level; if (up) { c.fillStyle = '#b3200f'; c.fillRect(-20, -59, 40, h); } else { c.fillStyle = lin(-17, 0, 17, 0, '#8d150a', '#dd3a20', '#c22a14', '#7d1208'); c.fillRect(-20, -h, 40, h + 1); oval(0, -h, 17, 2.6); fill('#ef6a4b'); } }
+    push(() => { body(); c.clip(); if (level > 0) { const h = 58 * level; if (up) { c.fillStyle = lin(-17, 0, 17, 0, '#8d150a', '#dd3a20', '#c22a14', '#7d1208'); c.fillRect(-20, -59, 40, h); oval(0, -59 + h, 17, 2.2); fill('#ef6a4b'); } else { c.fillStyle = lin(-17, 0, 17, 0, '#8d150a', '#dd3a20', '#c22a14', '#7d1208'); c.fillRect(-20, -h, 40, h + 1); oval(0, -h, 17, 2.6); fill('#ef6a4b'); } }
       for (let i = 0; i < 6; i++) { c.beginPath(); c.ellipse(-9 + H(i + 80) * 18, -10 - H(i + 81) * 44, 1.4, 3, 0, 0, TAU); fill('rgba(170,30,15,.4)'); } });
     body(); stroke('rgba(255,240,232,.8)', 1.3); c.lineCap = 'round'; c.beginPath(); c.moveTo(-12.5, -8); c.lineTo(-12.5, -40); stroke('rgba(255,255,255,.6)', 2.2);
     box(-10, -65, 20, 7, 2); fill(lin(-10, 0, 10, 0, '#ff6a4e', '#c92a16', '#7c1409')); poly([[-5, -65], [-1.8, -78], [1.8, -78], [5, -65]]); fill(lin(-5, 0, 5, 0, '#ff7f64', '#c92a16', '#7c1409'));
@@ -302,9 +302,9 @@ function toMouth(u, tool, m) {
 }
 /** Рука у салатника. b: x середины, rim высота края, top высота макарон. Над краем рукоять лежит почти плоско, чтобы не лезть на числа. */
 function toBowl(u, tool, b) {
-  const k = span(u, 0, .1) * (1 - span(u, .35, .45)), dip = span(u, .08, .16) * (1 - span(u, .25, .33)), dig = u > .15 && u < .27 ? Math.sin((u - .15) / .12 * Math.PI * 3) * 6 : 0;
+  const k = span(u, 0, .1) * (1 - span(u, .38, .46)), dip = span(u, .08, .16) * (1 - span(u, .25, .33)), dig = u > .15 && u < .27 ? Math.sin((u - .15) / .12 * Math.PI * 3) * 6 : 0;
   const deep = tool === 'ladle' ? b.rim + 6 : Math.max(b.top + 9, b.rim), flat = tool === 'foot' ? -1.5 : -1.72, down = tool === 'foot' ? -1.15 : tool === 'ladle' ? -2 : -2.55;
-  return { x: lerp(b.x + 170, b.x - 6 + dig, k), y: lerp(b.rim - 14, deep, dip), a: lerp(flat, down, dip) + dig * .02, load: u < .17 ? 0 : clamp((u - .17) / .08), dip, seen: u < .45 && tool !== 'bottle' };
+  return { x: lerp(b.x + 170, b.x + dig, k), y: lerp(b.rim - 9, deep, dip), a: lerp(flat, down, dip) + dig * .02, load: u < .17 ? 0 : clamp((u - .17) / .08), dip, seen: u < .46 && tool !== 'bottle' };
 }
 /** Рука с инструментом у салатника; соус на порции появляется после струи из бутылки. */
 function scoop(o, b) {
