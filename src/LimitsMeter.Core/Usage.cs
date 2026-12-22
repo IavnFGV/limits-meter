@@ -16,10 +16,10 @@ public sealed class Usage(string dataFolder)
     private static readonly TimeSpan AccountWait = TimeSpan.FromSeconds(3);
     private readonly Cli cli = new(dataFolder);
 
-    public async Task<Dictionary<Service, Reading>> ReadAll(CancellationToken stop = default)
+    public async Task<Dictionary<Service, Reading>> ReadAll(IReadOnlyList<Service> services, CancellationToken stop = default)
     {
-        var answers = await Task.WhenAll(LimitModel.Services.Select(service => Read(service, stop)));
-        return LimitModel.Services.Zip(answers).ToDictionary(pair => pair.First, pair => pair.Second);
+        var answers = await Task.WhenAll(services.Select(service => Read(service, stop)));
+        return services.Zip(answers).ToDictionary(pair => pair.First, pair => pair.Second);
     }
 
     /// <summary>Checks signed-in identities without requesting quota readings.</summary>

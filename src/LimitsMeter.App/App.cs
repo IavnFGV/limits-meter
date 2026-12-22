@@ -61,7 +61,7 @@ internal sealed partial class App : Application
 
     private static int Check(string file)
     {
-        var answers = new Usage(DataFolder(demo: false)).ReadAll().GetAwaiter().GetResult();
+        var answers = new Usage(DataFolder(demo: false)).ReadAll(LimitModel.Services).GetAwaiter().GetResult();
         File.WriteAllLines(file, answers.Select(item => $"{item.Key}={item.Value.State}"));
         return 0;
     }
@@ -86,9 +86,10 @@ internal sealed partial class App : Application
 
         usage = new Usage(folder);
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), () => Task.Run(() => usage.ReadAll()), () => Task.Run(Activity.Ages),
+        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
             history) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
+        meter.Show(settings.Shown());
         meter.Pause(settings.Paused);
         connections = [.. LimitModel.Services.Select(service => Connect(service, usage))];
         tray = new TrayIcon(ToggleWidget, Items, Peek);
@@ -168,6 +169,8 @@ internal sealed partial class App : Application
         new("История замеров…", OpenHistory),
         new(null),
         new(meter.Demo ? "Следующий пример" : "Обновить данные", meter.RefreshNow),
+        new("Показывать Codex", () => Change(settings with { CodexShown = !settings.CodexShown }), Checked: settings.CodexShown, Off: !settings.ClaudeShown),
+        new("Показывать Claude", () => Change(settings with { ClaudeShown = !settings.ClaudeShown }), Checked: settings.ClaudeShown, Off: !settings.CodexShown),
         new("Анимация паровой машины", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
         new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
         new(null),
@@ -220,6 +223,7 @@ internal sealed partial class App : Application
         settings = value;
         meter.UsualShare = value.BoilerShare / 100.0;
         window.Use(value);
+        meter.Show(value.Shown());
         peekWindow?.Use(value);
         if (settingsWindow is { IsActive: false }) settingsWindow.Redraw();
         return value.Save(settingsFile);
@@ -230,7 +234,7 @@ internal sealed partial class App : Application
     private void Told()
     {
         var lines = new List<string>();
-        foreach (var service in LimitModel.Services)
+        foreach (var service in meter.Shown)
         {
             var row = meter.Model[service].Now;
             lines.Add($"{service}: неделя {CardText.Percent(row.Weekly)}, 5 ч {CardText.Percent(row.Short)}");
@@ -240,7 +244,7 @@ internal sealed partial class App : Application
             Note(row.State == ReadingState.Ok ? null : new EventError(row.State.ToString(), null, null), $"poll_{service}".ToLowerInvariant());
         }
         tray.Tip(string.Join("\n", lines));
-        if (meter.Demo || settings.Introduced || !LimitModel.Services.All(service => Unconnected(meter.Model[service].Now.State))) return;
+        if (meter.Demo || settings.Introduced || !meter.Shown.All(service => Unconnected(meter.Model[service].Now.State))) return;
         Change(settings with { Introduced = true });
         Open(Section.Connect);
     }

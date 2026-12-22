@@ -129,6 +129,21 @@ public class ModelTests
     private CardText Text() => CardText.For("", Service.Codex, Codex, now, .2, TimeZoneInfo.Utc);
 
     [Fact]
+    public void The_card_tells_how_long_to_wait_for_the_week()
+    {
+        now = 1_797_500_040; // Thursday, 2026-12-17 09:34 UTC
+        Accept(Row(60, 90, now + 3 * 86400 + 10 * 3600));
+        now = 1_797_500_040; // The answer itself has taken a minute.
+        Assert.Equal(("3д 10ч", "вс 19:34"), (Text().WeeklyLeft, Text().WeeklyReset));
+        now += 3 * 86400;
+        Assert.Equal("10ч", Text().WeeklyLeft);
+        now += 10 * 3600;
+        Assert.Equal(("", "вот-вот"), (Text().WeeklyLeft, Text().WeeklyReset));
+        Accept(new Reading(State: ReadingState.SignIn));
+        Assert.Equal(("", "--"), (Text().WeeklyLeft, Text().WeeklyReset));
+    }
+
+    [Fact]
     public void The_week_is_foretold_only_when_it_does_not_last()
     {
         now = 1_797_500_040 - 60; // Thursday, 2026-12-17 09:34 UTC
@@ -276,7 +291,7 @@ public class MeterTests
     private readonly Dictionary<Service, Reading> answers = new();
     private readonly Dictionary<Service, long> ages = new();
     private int asked;
-    private Meter Create(bool demo = false) => new(demo, () => now, () => { asked++; return Task.FromResult(new Dictionary<Service, Reading>(answers)); }, () => Task.FromResult(ages));
+    private Meter Create(bool demo = false) => new(demo, () => now, _ => { asked++; return Task.FromResult(new Dictionary<Service, Reading>(answers)); }, () => Task.FromResult(ages));
     private void Answer(Service service, double? weekly, double? shorter, ReadingState state = ReadingState.Ok) => answers[service] = new(weekly, null, shorter, null, State: state);
 
     [Fact]

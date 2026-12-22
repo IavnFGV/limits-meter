@@ -6,9 +6,10 @@ namespace LimitsMeter.Core;
 public enum NoteKind { None, Caution, Alarm }
 
 /// <summary>What a card says besides the machine itself.</summary>
+/// <param name="WeeklyLeft">Time until the weekly reset; empty when it is not known or has just come.</param>
 /// <param name="Faded">The numbers are not fresh: the last polls have failed.</param>
 public sealed record CardText(string Title, string Weekly, bool WeeklyLow, string Short, bool ShortLow, bool ShortIdle,
-    string WeeklyReset, string ShortReset, string Note, NoteKind Kind, string Pace, bool Faded)
+    string WeeklyLeft, string WeeklyReset, string ShortReset, string Note, NoteKind Kind, string Pace, bool Faded)
 {
     private static readonly string[] Days = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
@@ -19,7 +20,7 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
         var (note, kind) = NoteFor(service, limits, now, ratio, zone ?? TimeZoneInfo.Local);
         var pace = row.Short > 0 && limits.Pace(now) is >= .05 and { } value ? FormattableString.Invariant($"-{value:0.0}%/мин") : "";
         return new CardText(title, Percent(row.Weekly), row.Weekly <= 10, Percent(row.Short), row.Short <= 10, limits.Blocked,
-            WeeklyLabel(row.WeeklyReset, now, zone), limits.Blocked ? "↑ неделя" : ShortLabel(row.ShortReset, now),
+            row.WeeklyReset > now ? Duration(row.WeeklyReset.Value, now) : "", WeeklyLabel(row.WeeklyReset, now, zone), limits.Blocked ? "↑ неделя" : ShortLabel(row.ShortReset, now),
             note, kind, pace, limits.Age(now) != null);
     }
 
@@ -82,6 +83,16 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
 
     /// <summary>"--" means no data, not zero.</summary>
     public static string Percent(double? value) => value is { } number ? number.ToString("0.#", CultureInfo.InvariantCulture) + "%" : "--";
+
+    /// <summary>The two largest units: days and hours, then hours and minutes.</summary>
+    public static string Duration(long reset, long now)
+    {
+        if (reset <= now) return "скоро";
+        var minutes = (long)Math.Ceiling(((double)reset - now) / 60);
+        var (days, hours, rest) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+        return days > 0 ? (hours > 0 ? $"{days}д {hours}ч" : $"{days}д")
+            : hours > 0 ? (rest > 0 ? $"{hours}ч {rest}м" : $"{hours}ч") : $"{rest}м";
+    }
 
     private static string WeeklyLabel(long? reset, long now, TimeZoneInfo? zone) => reset is not { } at ? "--" : at <= now ? "вот-вот"
         : Day(Local(at, zone ?? TimeZoneInfo.Local));

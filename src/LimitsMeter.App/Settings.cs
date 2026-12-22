@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows.Media;
+using LimitsMeter.Core;
 using Microsoft.Win32;
 
 namespace LimitsMeter.App;
@@ -18,6 +19,9 @@ public sealed record Settings
     public string ClaudeName { get; init; } = "Claude";
     public string CodexColor { get; init; } = "#45BCAF";
     public string ClaudeColor { get; init; } = "#D78763";
+    /// <summary>A service that is off is neither shown nor asked. At least one is always on.</summary>
+    public bool CodexShown { get; init; } = true;
+    public bool ClaudeShown { get; init; } = true;
     /// <summary>Percent of the natural size, 290 x 398 pixels.</summary>
     public int Size { get; init; } = 100;
     /// <summary>The way to connect Codex and Claude has been shown by itself once.</summary>
@@ -35,6 +39,9 @@ public sealed record Settings
     /// <summary>The place for every set of monitors that was ever connected.</summary>
     public Dictionary<string, Place> Places { get; init; } = [];
 
+    /// <summary>Top to bottom.</summary>
+    public Service[] Shown() => [.. LimitModel.Services.Where(service => service == Service.Codex ? CodexShown : ClaudeShown)];
+
     public Settings With(string monitors, Place place)
     {
         var places = Places.Where(item => item.Key != monitors).TakeLast(PlacesKept - 1).ToDictionary(item => item.Key, item => item.Value);
@@ -49,6 +56,7 @@ public sealed record Settings
         CodexColor = ColorOf(CodexColor) == null ? new Settings().CodexColor : CodexColor,
         ClaudeColor = ColorOf(ClaudeColor) == null ? new Settings().ClaudeColor : ClaudeColor,
         Size = Math.Clamp(Size, 50, 400), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
+        CodexShown = CodexShown || !ClaudeShown,
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };
 

@@ -15,7 +15,7 @@ namespace LimitsMeter.App;
 /// <summary>The widget on the desktop. It is opaque: a transparent window would be copied through memory in every frame.</summary>
 internal sealed class MeterWindow : Window
 {
-    private const double FullWidth = 290, FullHeight = 398, Second = 191, FooterTop = 381;
+    private const double FullWidth = 290, Second = 191, FooterHeight = 17;
     private const int DisplayChanged = 0x7E, SettingChanged = 0x1A, ScaleChanged = 0x2E0, RightUp = 0x205;
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
@@ -26,7 +26,7 @@ internal sealed class MeterWindow : Window
     private readonly DispatcherTimer frames, seconds;
     private readonly Stopwatch clock = new();
     private Settings settings;
-    private CardView[] cards = [];
+    private Dictionary<Service, CardView> cards = [];
     private FooterView? footer;
     private SimpleView? simple;
     private IntPtr handle;
@@ -79,8 +79,10 @@ internal sealed class MeterWindow : Window
 
     private bool Simple => peek || settings.SimpleView;
     private double Zoom => peek ? 1 : settings.Size / 100.0;
+    private Service[] Shown => settings.Shown();
+    private double FooterTop => Shown.Length * Second - 1;
     private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : FullWidth) * Zoom),
-        (int)Math.Round((Simple ? SimpleView.Height : FullHeight) * Zoom));
+        (int)Math.Round((Simple ? SimpleView.Height(Shown.Length) : FooterTop + FooterHeight) * Zoom));
 
     public void ShowPeek()
     {
@@ -94,8 +96,9 @@ internal sealed class MeterWindow : Window
         var old = settings;
         settings = value;
         Topmost = peek || value.Topmost;
-        if (!peek && (old.Size != value.Size || old.SimpleView != value.SimpleView)) Put();
-        if ((old.Size, old.SimpleView, old.CodexColor, old.ClaudeColor) != (value.Size, value.SimpleView, value.CodexColor, value.ClaudeColor)) Build();
+        var other = !old.Shown().SequenceEqual(value.Shown());
+        if (!peek && (other || old.Size != value.Size || old.SimpleView != value.SimpleView)) Put();
+        if (other || (old.Size, old.SimpleView, old.CodexColor, old.ClaudeColor) != (value.Size, value.SimpleView, value.CodexColor, value.ClaudeColor)) Build();
         Plan();
         Draw();
     }
@@ -127,10 +130,11 @@ internal sealed class MeterWindow : Window
             Draw();
             return;
         }
-        var accents = new[] { settings.CodexColor, settings.ClaudeColor }.Select(text => Settings.ColorOf(text)!.Value);
-        cards = [.. accents.Select((accent, i) => new CardView(new CardArt(accent, Zoom), Logos.Of((Service)i), Zoom) { Offset = new Vector(0, i * Second) })];
-        footer = new FooterView(Zoom);
-        foreach (var card in cards) stage.Root.Children.Add(card);
+        cards = Shown.Select((service, i) => (service, new CardView(new CardArt(
+            Settings.ColorOf(service == Service.Codex ? settings.CodexColor : settings.ClaudeColor)!.Value, Zoom), Logos.Of(service), Zoom)
+            { Offset = new Vector(0, i * Second) })).ToDictionary(item => item.service, item => item.Item2);
+        footer = new FooterView(Zoom) { Offset = new Vector(0, FooterTop) };
+        foreach (var card in cards.Values) stage.Root.Children.Add(card);
         stage.Root.Children.Add(footer);
         Draw();
     }
@@ -182,16 +186,16 @@ internal sealed class MeterWindow : Window
             simple?.Write(meter, settings);
             return;
         }
-        if (cards.Length == 0) return;
-        foreach (var service in LimitModel.Services)
-            cards[(int)service].Write(meter.TextOf(service, service == Service.Codex ? settings.CodexName : settings.ClaudeName));
+        if (cards.Count == 0) return;
+        foreach (var service in cards.Keys)
+            cards[service].Write(meter.TextOf(service, service == Service.Codex ? settings.CodexName : settings.ClaudeName));
         footer!.Write(meter.Footer);
-        var alive = LimitModel.Services.Any(meter.Alive);
+        var alive = cards.Keys.Any(meter.Alive);
         if (frames.IsEnabled && alive) Pace();
         else
         {
             frames.Stop();
-            foreach (var service in LimitModel.Services) Picture(service);
+            foreach (var service in cards.Keys) Picture(service);
             if (!alive || covered || locked) return;
             Pace();
             clock.Restart();
@@ -208,17 +212,17 @@ internal sealed class MeterWindow : Window
 
     private void Frame()
     {
-        var alive = LimitModel.Services.Where(meter.Alive).ToArray();
+        var alive = cards.Keys.Where(meter.Alive).ToArray();
         meter.Frame(Math.Min(.2, clock.Elapsed.TotalSeconds));
         clock.Restart();
         foreach (var service in alive) Picture(service);
-        if (LimitModel.Services.Any(meter.Alive)) Pace();
+        if (cards.Keys.Any(meter.Alive)) Pace();
         else frames.Stop();
     }
 
     private void Picture(Service service)
     {
-        var (card, machine, limits) = (cards[(int)service], meter.MachineOf(service), meter.Model[service]);
+        var (card, machine, limits) = (cards[service], meter.MachineOf(service), meter.Model[service]);
         card.Turn(machine);
         card.Flow(machine, limits, meter.ShareOf(service), meter.Now);
     }
@@ -227,9 +231,9 @@ internal sealed class MeterWindow : Window
     {
         if (Simple) return null;
         var dot = stage.Root.Transform.Inverse!.Transform(place);
-        foreach (var service in LimitModel.Services)
+        foreach (var (service, card) in cards)
         {
-            var inside = dot - new Vector(0, (int)service * Second);
+            var inside = dot - card.Offset;
             if (CardArt.TankGlass.Contains(inside)) return (service, true);
             if (CardArt.BoilerGlass.Contains(inside)) return (service, false);
         }
@@ -266,14 +270,19 @@ internal sealed class MeterWindow : Window
         if (Math.Abs(after.X - before.X) < 4 && Math.Abs(after.Y - before.Y) < 4)
         {
             if (low) meter.RefreshNow();
-            else if (App.Unconnected(meter.Model[Simple ? (line < SimpleView.Height / 2 ? Service.Claude : Service.Codex)
-                : (line < Second ? Service.Codex : Service.Claude)].Now.State)) connect();
+            else if (App.Unconnected(meter.Model[ServiceAt(line)].Now.State)) connect();
             return;
         }
         var (width, height) = Pixels;
         var place = Native.Fit(Native.PlaceOf(handle), width, height);
         Native.Move(handle, place.Left, place.Top, width, height);
         moved(place, Native.Monitors());
+    }
+
+    private Service ServiceAt(double line)
+    {
+        var rows = Simple ? SimpleView.Order(settings) : Shown;
+        return rows[Math.Clamp((int)(line / (Simple ? SimpleView.Row : Second)), 0, rows.Length - 1)];
     }
 
     private IntPtr Receive(IntPtr window, int message, IntPtr word, IntPtr data, ref bool handled)
@@ -316,9 +325,9 @@ internal sealed class MeterWindow : Window
             if (value == text) return;
             text = value;
             using var canvas = RenderOpen();
-            canvas.DrawRoundedRectangle(Plate, Edge, new Rect(1, 381, 288, 16), 8, 8);
+            canvas.DrawRoundedRectangle(Plate, Edge, new Rect(1, 0, 288, 16), 8, 8);
             var line = new FormattedText(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, 12, Ink, dpi);
-            canvas.DrawText(line, new Point(145 - line.Width / 2, 388.5 - line.Height / 2));
+            canvas.DrawText(line, new Point(145 - line.Width / 2, 7.5 - line.Height / 2));
         }
     }
 }

@@ -93,7 +93,7 @@ public sealed class UsageTests : IDisposable
         async Task<Dictionary<Service, Reading>> Read(string mode)
         {
             Environment.SetEnvironmentVariable("FAKE_MODE", mode);
-            return await usage.ReadAll();
+            return await usage.ReadAll(LimitModel.Services);
         }
         static (double?, long?, double?, long?, ReadingState, string?) Fields(Reading row) => (row.Weekly, row.WeeklyReset, row.Short, row.ShortReset, row.State, row.Account);
     }

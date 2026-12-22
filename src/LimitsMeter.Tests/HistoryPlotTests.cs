@@ -200,7 +200,7 @@ public sealed class HistoryPlotTests
                 var paper = Render(HistoryPalette.Paper);
                 Assert.NotEqual(dark, paper);
                 var saved = new List<bool>();
-                var meter = new Meter(true, () => Now, () => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+                var meter = new Meter(true, () => Now, _ => throw new InvalidOperationException(), () => throw new InvalidOperationException());
                 var window = new HistoryWindow(null, meter, paper: true, saved.Add);
                 var darkChoice = Assert.IsType<RadioButton>(window.FindName("DarkOption"));
                 var paperChoice = Assert.IsType<RadioButton>(window.FindName("PaperOption"));
@@ -213,7 +213,7 @@ public sealed class HistoryPlotTests
                 var history = new History(null, Now);
                 const string account = "long-account-name-for-testing@example.com";
                 history.Add(Service.Codex, new(80, State: ReadingState.Ok, Account: account), Now);
-                var liveMeter = new Meter(false, () => Now, () => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+                var liveMeter = new Meter(false, () => Now, _ => throw new InvalidOperationException(), () => throw new InvalidOperationException());
                 var liveWindow = new HistoryWindow(history, liveMeter, paper: true, _ => { });
                 try
                 {

@@ -5,10 +5,11 @@ using LimitsMeter.Core;
 
 namespace LimitsMeter.App;
 
-/// <summary>Two static rows in the B+ layout, used by either the desktop widget or the peek window.</summary>
+/// <summary>Static rows, one for each service, in the B+ layout, used by either the desktop widget or the peek window.</summary>
 internal sealed class SimpleView(double dpi = 1) : DrawingVisual
 {
-    public const int Width = 312, Height = 123;
+    public const int Width = 312;
+    public const double Row = 61.5;
     private const double MinWidth = 290, Padding = 13, ColumnGap = 16, BarHeight = 7;
     private static readonly FontFamily Family = new("Segoe UI");
     private static readonly Typeface Plain = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
@@ -20,37 +21,42 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
         EvenMark = Line(Brushes.White, 1, new DashStyle([2.4, 1.6], 0)), EvenShade = Line(Shade, 2),
         Forecast = Line(Amber, 1.2);
 
-    private (SimpleCard Claude, SimpleCard Codex, Color ClaudeColor, Color CodexColor, Rect Bounds, double Dpi)? drawn;
+    private ((SimpleCard Card, Color Color, Service Service)[] Rows, Rect Bounds, double Dpi)? drawn;
 
-    public void Write(Meter meter, Settings settings) => Write(meter, settings, new Rect(0, 0, Width, Height), dpi);
+    public static int Height(int rows) => (int)Math.Ceiling(rows * Row);
+
+    /// <summary>Top to bottom: here Claude is the first.</summary>
+    public static Service[] Order(Settings settings) => [.. settings.Shown().Reverse()];
+
+    public void Write(Meter meter, Settings settings) => Write(meter, settings, new Rect(0, 0, Width, Height(settings.Shown().Length)), dpi);
 
     /// <summary>Bounds are in the same logical coordinates as the host's other drawing visuals.</summary>
     public void Write(Meter meter, Settings settings, Rect bounds, double pixelsPerDip)
     {
         var now = meter.Now;
-        var claude = SimpleCard.For(settings.ClaudeName, meter.Model[Service.Claude], now);
-        var codex = SimpleCard.For(settings.CodexName, meter.Model[Service.Codex], now);
-        var claudeColor = Settings.ColorOf(settings.ClaudeColor) ?? Palette.Rgb(215, 135, 99);
-        var codexColor = Settings.ColorOf(settings.CodexColor) ?? Palette.Rgb(69, 188, 175);
-        var next = (claude, codex, claudeColor, codexColor, bounds, pixelsPerDip);
-        if (next == drawn) return;
+        var rows = Order(settings).Select(service => service == Service.Claude
+            ? (Card: SimpleCard.For(settings.ClaudeName, meter.Model[service], now), Color: Settings.ColorOf(settings.ClaudeColor) ?? Palette.Rgb(215, 135, 99), Service: service)
+            : (Card: SimpleCard.For(settings.CodexName, meter.Model[service], now), Color: Settings.ColorOf(settings.CodexColor) ?? Palette.Rgb(69, 188, 175), Service: service)).ToArray();
+        if (drawn is { } old && old.Bounds == bounds && old.Dpi == pixelsPerDip && old.Rows.SequenceEqual(rows)) return;
 
         using var canvas = RenderOpen();
-        drawn = next;
+        drawn = (rows, bounds, pixelsPerDip);
         if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return;
-        var scale = Math.Min(1, Math.Min(bounds.Width / MinWidth, bounds.Height / Height));
+        var scale = Math.Min(1, Math.Min(bounds.Width / MinWidth, bounds.Height / Height(rows.Length)));
         var (width, height) = (bounds.Width / scale, bounds.Height / scale);
-        var middle = height / 2;
+        var step = height / rows.Length;
         canvas.PushClip(new RectangleGeometry(bounds));
         canvas.PushTransform(new MatrixTransform(scale, 0, 0, scale, bounds.X, bounds.Y));
         canvas.DrawRoundedRectangle(Plate, Border, new Rect(.5, .5, width - 1, height - 1), 12, 12);
-        canvas.DrawLine(Rule, new Point(Padding - 2, middle), new Point(width - Padding + 2, middle));
-        Row(claude, Service.Claude, claudeColor, middle / 2 - Height / 4.0);
-        Row(codex, Service.Codex, codexColor, middle * 1.5 - Height / 4.0);
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (i > 0) canvas.DrawLine(Rule, new Point(Padding - 2, step * i), new Point(width - Padding + 2, step * i));
+            DrawRow(rows[i].Card, rows[i].Service, rows[i].Color, step * (i + .5) - Row / 2);
+        }
         canvas.Pop();
         canvas.Pop();
 
-        void Row(SimpleCard card, Service service, Color accent, double y)
+        void DrawRow(SimpleCard card, Service service, Color accent, double y)
         {
             var fill = Palette.Solid(accent);
             var logoBrush = Palette.Solid(Palette.Mix(accent, Colors.White, .23));
@@ -138,9 +144,6 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
 
         void Center(FormattedText line, double x, double y) => canvas.DrawText(line, new Point(x, y - line.Height / 2));
     }
-
-    public static Service? ServiceAt(Point point, Rect bounds) => !bounds.Contains(point) ? null
-        : point.Y < bounds.Top + bounds.Height / 2 ? Service.Claude : Service.Codex;
 
     private static Pen Line(Brush brush, double width, DashStyle? dash = null)
     {

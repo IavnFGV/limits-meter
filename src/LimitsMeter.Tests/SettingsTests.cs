@@ -1,4 +1,5 @@
 using LimitsMeter.App;
+using LimitsMeter.Core;
 
 namespace LimitsMeter.Tests;
 
@@ -42,6 +43,16 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal((true, false, true, "K"), (restored.SimpleView, restored.WidgetVisible, restored.PaperHistory, restored.PeekKey));
         Assert.True((chosen with { PeekKey = "" }).Save(File));
         Assert.Empty(Settings.Load(File).PeekKey);
+    }
+
+    [Fact]
+    public void At_least_one_service_stays_on()
+    {
+        Assert.Equal([Service.Codex, Service.Claude], Settings.Load(File).Shown());
+        Assert.True(new Settings { CodexShown = false }.Save(File));
+        Assert.Equal([Service.Claude], Settings.Load(File).Shown());
+        System.IO.File.WriteAllText(File, """{"CodexShown":false,"ClaudeShown":false}""");
+        Assert.Equal([Service.Codex], Settings.Load(File).Shown());
     }
 
     [Theory]

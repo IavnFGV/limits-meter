@@ -13,7 +13,7 @@ public sealed class SimpleCardTests
     public void Countdown_stays_short(long seconds, string expected)
     {
         const long now = 1_800_000_000;
-        Assert.Equal(expected, SimpleCard.Duration(now + seconds, now));
+        Assert.Equal(expected, CardText.Duration(now + seconds, now));
     }
 
     [Fact]

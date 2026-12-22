@@ -246,7 +246,12 @@ internal sealed class CardView : ContainerVisual
         Text("НЕДЕЛЯ", 11, 74, 60, Plain, outline: ThinOutline);
         Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream, outline: Outline);
         Text("5 ЧАСОВ", 10, 73, 143, Plain, outline: ThinOutline);
-        Text(value.WeeklyReset, 14, 222, 53.5, Plain);
+        if (value.WeeklyLeft == "") Text(value.WeeklyReset, 14, 222, 53.5, Plain);
+        else
+        {
+            Text(value.WeeklyLeft, value.WeeklyLeft.Length > 6 ? 10.5 : 12.5, 171, value.WeeklyLeft.Length > 6 ? 45.6 : 43.6, Plain, left: true);
+            Text(value.WeeklyReset, 8, 276, 54.5, Calm, right: true);
+        }
         Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, CardArt.Inlet + 49, 90.5, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
         if (value.Kind != NoteKind.None) Lamp(value.Kind == NoteKind.Alarm);

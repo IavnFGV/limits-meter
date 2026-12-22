@@ -38,6 +38,8 @@ public partial class WidgetPage : UserControl
         TopmostBox.IsChecked = settings.Topmost;
         MotionBox.IsChecked = !settings.Paused;
         NotificationsBox.IsChecked = settings.Notifications;
+        (CodexBox.IsChecked, ClaudeBox.IsChecked) = (settings.CodexShown, settings.ClaudeShown);
+        KeepOne();
         ViewBox.SelectedIndex = settings.SimpleView ? 1 : 0;
         PeekKeyBox.SelectedIndex = settings.PeekKey == "" ? 0 : settings.PeekKey[0] - 'A' + 1;
         SizeBox.ItemsSource = Sizes.Append(settings.Size).Distinct().Order().Select(size => $"{size} %").ToArray();
@@ -51,6 +53,9 @@ public partial class WidgetPage : UserControl
         DrawColors();
         DrawShortcut();
     }
+
+    /// <summary>The last one cannot be switched off.</summary>
+    private void KeepOne() => (CodexBox.IsEnabled, ClaudeBox.IsEnabled) = (ClaudeBox.IsChecked == true, CodexBox.IsChecked == true);
 
     private void DrawColors()
     {
@@ -72,6 +77,7 @@ public partial class WidgetPage : UserControl
         var changed = old with
         {
             Topmost = TopmostBox.IsChecked == true, Paused = MotionBox.IsChecked != true, Notifications = NotificationsBox.IsChecked == true,
+            CodexShown = CodexBox.IsChecked == true, ClaudeShown = ClaudeBox.IsChecked == true,
             SimpleView = ViewBox.SelectedIndex == 1,
             PeekKey = PeekKeyBox.SelectedIndex <= 0 ? "" : ((char)('A' + PeekKeyBox.SelectedIndex - 1)).ToString(),
             Size = int.Parse(((string)SizeBox.SelectedItem).TrimEnd(' ', '%')),
@@ -83,6 +89,7 @@ public partial class WidgetPage : UserControl
         if (changed != old)
         {
             Tell(apply!(changed));
+            KeepOne();
             DrawShortcut();
         }
 

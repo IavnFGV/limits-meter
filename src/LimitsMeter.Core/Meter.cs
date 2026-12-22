@@ -20,21 +20,39 @@ public sealed class Meter
     ];
     private const long LookEvery = 30, Shortest = 60;
     private readonly Func<long> clock;
-    private readonly Func<Task<Dictionary<Service, Reading>>> ask;
+    private readonly Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask;
     private readonly Func<Task<Dictionary<Service, long>>> look;
     private readonly Machine[] machines = [new(2.4, 0), new(.35, 2)];
     private readonly History history;
     private long demoWeek, demoHours, demoClock, nextPoll, nextLook, started;
     private int sample;
-    private bool busy, looking;
+    private bool busy, looking, again;
     private string updated = "--";
 
-    public Meter(bool demo, Func<long> clock, Func<Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null)
+    public Meter(bool demo, Func<long> clock, Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null)
     {
         (Demo, this.clock, this.ask, this.look) = (demo, clock, ask, look);
         this.history = history ?? new History(null, 0);
         demoClock = clock() - 60;
         if (demo) NextSample();
+    }
+
+    /// <summary>The services that are switched on. The others are not asked and give no alerts.</summary>
+    public IReadOnlyList<Service> Shown { get; private set; } = LimitModel.Services;
+
+    /// <summary>One that has just been switched on is asked at once.</summary>
+    public void Show(IReadOnlyList<Service> services)
+    {
+        if (services.SequenceEqual(Shown)) return;
+        var added = services.Except(Shown).Any();
+        Shown = services;
+        if (added && !Demo)
+        {
+            if (busy) again = true; // The question on its way is without the new one.
+            else Ask();
+        }
+        ReadingsChanged?.Invoke();
+        Changed?.Invoke();
     }
 
     public static int SampleCount => Samples.Length;
@@ -43,7 +61,7 @@ public sealed class Meter
     public LimitModel Model { get; } = new();
     public Machine MachineOf(Service service) => machines[(int)service];
     /// <summary>A wheel turns or a boiler is being filled: frames are needed often.</summary>
-    public bool Moving => !Paused && machines.Any(machine => machine.Moving);
+    public bool Moving => !Paused && Shown.Any(service => MachineOf(service).Moving);
     /// <summary>Something is to be drawn again and again, at least the water.</summary>
     public bool Alive(Service service) => !Paused && (MachineOf(service).Moving || Model[service].HasWater);
     /// <summary>The numbers or the state of the machines have changed.</summary>
@@ -57,7 +75,7 @@ public sealed class Meter
 
     public bool Busy => busy;
     public string Footer => (Demo ? $"Пример {sample} из {Samples.Length}, клик — следующий"
-        : busy ? "Спрашиваю Codex и Claude…" : $"Обновлено {updated}, снова через {Math.Max(0, nextPoll - clock())} с") + (Paused ? "  /  пауза" : "");
+        : busy ? $"Спрашиваю {string.Join(" и ", Shown)}…" : $"Обновлено {updated}, снова через {Math.Max(0, nextPoll - clock())} с") + (Paused ? "  /  пауза" : "");
 
     /// <summary>Used until the history is long enough to measure the share of each service.</summary>
     public double UsualShare { get; set; } = .2;
@@ -91,7 +109,7 @@ public sealed class Meter
     public void Frame(double seconds)
     {
         if (Paused) return;
-        foreach (var service in LimitModel.Services.Where(Alive)) MachineOf(service).Step(seconds);
+        foreach (var service in Shown.Where(Alive)) MachineOf(service).Step(seconds);
     }
 
     /// <summary>A pause stops only the picture: the numbers go on.</summary>
@@ -127,10 +145,13 @@ public sealed class Meter
     {
         (busy, started) = (true, clock());
         Changed?.Invoke();
-        var answers = await ask();
+        var answers = await ask(Shown);
         busy = false;
         if (answers.Values.Any(answer => answer.State == ReadingState.Ok)) updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         Accept(answers, clock());
+        if (!again) return;
+        again = false;
+        Ask();
     }
 
     /// <summary>A cheap look at the session files: polling becomes frequent as soon as somebody works.</summary>
@@ -139,7 +160,8 @@ public sealed class Meter
         (looking, nextLook) = (true, now + LookEvery);
         var ages = await look();
         looking = false;
-        if (Model.Activity(ages, clock()) && !busy) nextPoll = Math.Min(nextPoll, Math.Max(clock(), started + Shortest));
+        // Work in a service that is off is no reason to hurry.
+        if (Model.Activity(ages.Where(item => Shown.Contains(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()) && !busy) nextPoll = Math.Min(nextPoll, Math.Max(clock(), started + Shortest));
         Aim();
         Changed?.Invoke();
     }

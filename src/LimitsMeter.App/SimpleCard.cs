@@ -58,7 +58,7 @@ internal sealed record SimpleCard(string Name, string Status, SimpleStatus Tone,
 
     private static SimpleGauge Gauge(double? left, long? reset, long now, long length, double? projected) =>
         new(left, left is > 0 and < .1 ? "<0.1%" : left != null ? CardText.Percent(left) : "—",
-            reset != null ? $"↓ {Duration(reset.Value, now)}" : "",
+            reset != null ? $"↓ {CardText.Duration(reset.Value, now)}" : "",
             left != null ? LimitModel.Even(reset, now, length) : null, projected);
 
     /// <summary>With no recent pace supplied, use the average since the weekly reset.
@@ -78,15 +78,6 @@ internal sealed record SimpleCard(string Name, string Status, SimpleStatus Tone,
         var projected = left - rate.Value * remaining;
         var ends = projected < 0 ? Math.Min(at - 1, now + (long)Math.Ceiling(left / rate.Value)) : (long?)null;
         return (Math.Clamp(projected, 0, left), ends);
-    }
-
-    public static string Duration(long reset, long now)
-    {
-        if (reset <= now) return "скоро";
-        var minutes = (long)Math.Ceiling(((double)reset - now) / 60);
-        var (days, hours, rest) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
-        return days > 0 ? (hours > 0 ? $"{days}д {hours}ч" : $"{days}д")
-            : hours > 0 ? (rest > 0 ? $"{hours}ч {rest}м" : $"{hours}ч") : $"{rest}м";
     }
 
     private static string When(long at, long now, TimeZoneInfo zone)

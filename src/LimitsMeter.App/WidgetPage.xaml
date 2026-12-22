@@ -9,6 +9,12 @@
             <CheckBox x:Name="MotionBox" Content="Анимация паровой машины" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
             <CheckBox x:Name="NotificationsBox" Content="Уведомлять, когда остаётся 10 % или меньше" Checked="Edited" Unchecked="Edited"/>
 
+            <TextBlock Text="Какие сервисы показывать" FontWeight="SemiBold" Margin="0,20,0,8"/>
+            <CheckBox x:Name="CodexBox" Content="Codex" Checked="Edited" Unchecked="Edited" Margin="0,0,0,10"/>
+            <CheckBox x:Name="ClaudeBox" Content="Claude" Checked="Edited" Unchecked="Edited"/>
+            <TextBlock Text="Выключенный сервис виджет не показывает и не опрашивает, история по нему не пополняется. Хотя бы один остаётся включённым."
+                       TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+
             <TextBlock Text="Вид на рабочем столе" FontWeight="SemiBold" Margin="0,20,0,6"/>
             <ComboBox x:Name="ViewBox" Width="180" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Вид на рабочем столе">
                 <ComboBoxItem Content="Паровая машина"/>

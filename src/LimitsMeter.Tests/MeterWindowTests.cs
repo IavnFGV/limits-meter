@@ -1,0 +1,52 @@
+using System.Windows.Interop;
+using System.Windows.Media;
+using LimitsMeter.App;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.Tests;
+
+public sealed class MeterWindowTests
+{
+    [Fact]
+    public void A_service_is_switched_off_and_on_while_the_widget_runs()
+    {
+        Exception? error = null;
+        var sta = new Thread(() =>
+        {
+            try
+            {
+                var settings = new Settings();
+                var meter = new Meter(true, () => 1_800_000_000, _ => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+                var window = new MeterWindow(meter, settings, (_, _) => { }, () => [], () => { });
+                new WindowInteropHelper(window).EnsureHandle(); // Built but never shown on the desktop.
+                try
+                {
+                    Check(settings, cards: 2, 398);
+                    Check(settings with { CodexShown = false }, cards: 1, 207);
+                    Check(settings with { ClaudeShown = false }, cards: 1, 207);
+                    Check(settings with { ClaudeShown = false, SimpleView = true }, cards: 0, 62);
+                    Check(settings with { SimpleView = true }, cards: 0, 123);
+                    Check(settings, cards: 2, 398);
+                }
+                finally { window.Close(); }
+
+                void Check(Settings value, int cards, int height)
+                {
+                    window.Use(value);
+                    meter.Show(value.Shown());
+                    meter.RefreshNow();
+                    var root = (ContainerVisual)VisualTreeHelper.GetChild((Visual)window.Content, 0);
+                    Assert.Equal(cards, root.Children.OfType<CardView>().Count());
+                    var source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle)!;
+                    Assert.Equal(height, Math.Round(source.CompositionTarget.TransformToDevice.M22 * window.Height));
+                }
+            }
+            catch (Exception caught) { error = caught; }
+            finally { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(error);
+    }
+}
