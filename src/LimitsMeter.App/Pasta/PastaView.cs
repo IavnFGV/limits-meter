@@ -11,7 +11,7 @@ namespace LimitsMeter.App.Pasta;
 internal sealed class PastaView : DrawingVisual, IDisposable
 {
     /// <summary>At the size of 100%.</summary>
-    public const double Width = 360, Height = 240;
+    public const double Width = 360, Height = 225;
 
     private readonly Service service;
     private readonly WriteableBitmap picture;

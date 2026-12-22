@@ -137,7 +137,7 @@ public sealed class PastaTests
         frames.AddRange(new[] { Pose.Bars, Pose.Gone, Pose.Waits, Pose.Frozen, Pose.Idle }.Select(pose => usual with { Pose = pose, Part = pose == Pose.Frozen ? .52 : 0 }));
         frames.AddRange(Enum.GetValues<Happening>().Select(happening => usual with { Event = happening, Pose = happening == Happening.Unmask ? Pose.Unmasks : Pose.Cheers }));
 
-        const int columns = 10, width = 360, height = 240;
+        const int columns = 10, width = 360, height = 225;
         var rows = (frames.Count + columns - 1) / columns;
         using var sheet = SKSurface.Create(new SKImageInfo(columns * width, rows * height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var one = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));

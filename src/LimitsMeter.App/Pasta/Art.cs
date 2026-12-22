@@ -44,7 +44,7 @@ internal sealed class Sprites(double scale) : IDisposable
 
 /// <summary>
 /// The drawing of the scene. Knows nothing about limits or the order of shots: gets a ready Frame.
-/// Units: the whole card is 480 x 320, the film is 312 x 270 and only its left 188 are seen.
+/// Units: the whole card is 480 x 300, the film is 312 x 270 and only its left 188 are seen.
 /// </summary>
 internal sealed partial class Art(Canvas c, Sprites sprites)
 {
