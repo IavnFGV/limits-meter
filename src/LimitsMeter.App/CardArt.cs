@@ -18,7 +18,7 @@ internal sealed class CardArt
     private const double Gland = Machine.WheelY;
     private static readonly Brush Pin = Palette.Solid(46, 28, 14);
     private static readonly Pen Outline = Line(Palette.Solid(0, 0, 0, 130), 1), BrassEdge = Line(Palette.Solid(20, 14, 8, 170), .7);
-    public static readonly Rect TankGlass = new(16.4, 14.4, 115.2, 58.2), BoilerGlass = new(28.4, 109.4, 89.2, 43.2);
+    public static readonly Rect TankGlass = new(16.4, 14.4, 115.2, 58.2), BoilerGlass = new(28.4, 109.4, 89.2, 43.2), Name = new(145, 6, 137, 31);
     private readonly Palette colors;
     private readonly double scale;
 
@@ -32,13 +32,14 @@ internal sealed class CardArt
     public readonly Sprite Rod;
     public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop, Even;
     public readonly Brush Glass, Foam;
+    public readonly Color Accent;
 
     /// <param name="Area">Where the picture lies around its origin.</param>
     public sealed record Sprite(ImageSource Image, Rect Area);
 
     public CardArt(Color accent, double scale)
     {
-        colors = new Palette(accent);
+        (colors, Accent) = (new Palette(accent), accent);
         this.scale = scale;
         (Glass, Foam) = (Palette.Solid(colors.Glass), Palette.Solid(colors.Foam));
         var all = new Rect(0, 0, Width, Height);
@@ -107,7 +108,7 @@ internal sealed class CardArt
     // ---------------------------------------------------------------- the still parts
     private void Back(DrawingContext canvas)
     {
-        Box(canvas, colors.Card, Line(Palette.Solid(colors.Edge), 1.2), 1, 1, 288, 186, 12);
+        Box(canvas, colors.Card, Line(Palette.Solid(colors.Accent), 3), 1.5, 1.5, 287, 185, 11);
         canvas.DrawEllipse(Palette.Glow((Palette.Alpha(colors.Accent, 46), 0), (Palette.Alpha(colors.Accent, 0), 1)), null, new Point(92, 82), 90, 78);
         canvas.DrawRectangle(colors.Floor, null, new Rect(3, Ground, 284, 13));
         Shadow(canvas, 76, 62, 6);
@@ -128,14 +129,12 @@ internal sealed class CardArt
     private void Front(DrawingContext canvas)
     {
         canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 50), 2.6), Shape("22,36 | CurveTo 47,18,25,26,35,18 | LineTo 84,18"));
-        // Weekly supply: the cloud stands over its clock, and a short pipe leads from there into the tank.
+        // Weekly supply: a short pipe leads from its clock into the tank. The sign with the name stands on the clock.
         Pipe(canvas, "158,54 | LineTo 136,54", 6);
         Flange(canvas, 138, 54, 4, 11);
-        var cloud = Shape("215,38 | CurveTo 211,18,200,38,198,21 | CurveTo 231,11,214,9,224,7 | CurveTo 256,8,237,2,250,2 | " +
-                          "CurveTo 270,14,263,7,268,9 | CurveTo 272,38,285,14,290,38 | ClosePath 1").Clone();
-        cloud.Transform = new ScaleTransform(1.22, 1, 242.5, 0); // Room for the sign and the name.
-        canvas.DrawGeometry(Palette.Solid(0, 0, 0, 70), null, Moved(cloud, -19, 2));
-        canvas.DrawGeometry(colors.Cloud, Line(Palette.Solid(Palette.Alpha(colors.Foam, 190)), 1), Moved(cloud, -20, 0));
+        foreach (var x in new[] { 186, 260 }) Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 120), .7), x, Name.Bottom, 5, 6, 1);
+        Box(canvas, Palette.Solid(0, 0, 0, 90), null, Name.X + 1, Name.Y + 2, Name.Width, Name.Height, 9);
+        Box(canvas, Palette.Solid(Palette.Mix(colors.Accent, Palette.Rgb(7, 9, 11), .8)), null, Name.X, Name.Y, Name.Width, Name.Height, 9);
         // Supply of the 5-hour boiler: down from the tank through the clock.
         Clock(canvas, 158, 54, 124);
         Leg(canvas, 32, 45, 148, 24, 39);

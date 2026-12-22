@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using LimitsMeter.Core;
 
 namespace LimitsMeter.App;
@@ -18,6 +20,9 @@ internal sealed class CardView : ContainerVisual
         ThinOutline = Frozen(new Pen(Palette.Solid(6, 14, 20, 225), 2.4) { LineJoin = PenLineJoin.Round });
     private readonly double dpi;
     private readonly Geometry logo;
+    private readonly Color accent;
+    private readonly Brush shine;
+    private readonly DrawingVisual nameLight = new(), numberLight = new(); // Soft light behind the words; made again only with them.
     private readonly Water tank, boiler;
     private readonly Part weeklyAlarm, shortAlarm, warmth, ember, steam, spent, piston, rod, wheel;
     private readonly Part[] bubbles, risers, drops, flames, cores, puffs;
@@ -31,7 +36,8 @@ internal sealed class CardView : ContainerVisual
 
     public CardView(CardArt art, Geometry logo, double dpi)
     {
-        (this.logo, this.dpi) = (logo, dpi);
+        (this.logo, this.dpi, accent) = (logo, dpi, art.Accent);
+        shine = Palette.Solid(Palette.Mix(accent, Colors.White, .8));
         // Everything under the card shows only through its two holes.
         below = new ContainerVisual { Clip = new RectangleGeometry(new Rect(16, 14, 117, 139)) };
         Children.Add(below);
@@ -73,6 +79,9 @@ internal sealed class CardView : ContainerVisual
         piston = Add(this, art.Piston);
         rod = Add(this, art.Rod);
         foreach (var part in new[] { wheel, rim, piston, rod }) part.Show(1);
+        numberLight.Opacity = .5; // The level of the water must stay seen.
+        Children.Add(nameLight);
+        Children.Add(numberLight);
         Children.Add(words);
     }
 
@@ -111,6 +120,8 @@ internal sealed class CardView : ContainerVisual
     public void Flow(Machine machine, ServiceLimits limits, double ratio, long now)
     {
         var (row, blocked) = (limits.Now, limits.Blocked);
+        // The name breathes while the service works, as in the other scene. In steps: every change draws this corner again.
+        Fade(nameLight, machine.Rpm > 0 ? Math.Round((.8 - .2 * Math.Cos(machine.Phase * Math.PI)) * 20) / 20 : .5);
         Fade(below, limits.Age(now) != null ? .5 : 1);
         Fade(noWeek, row.Weekly == null ? 1 : 0); // Grey glass: not known, which is not the same as empty.
         Fade(noHours, row.Short == null ? 1 : 0);
@@ -239,13 +250,38 @@ internal sealed class CardView : ContainerVisual
         Dispatcher.VerifyAccess(); // Before anything is remembered as drawn.
         text = value;
         using var canvas = words.RenderOpen();
-        const double sign = 14, gap = 4, middle = 223, line = 25.5;
-        var title = new FormattedText(value.Title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, 13 * 96 / 72.0, Plain, dpi).Width;
-        var name = Text(value.Title, Math.Clamp(13 * 65 / title, 9.5, 13), middle + (sign + gap) / 2, line, Plain, width: 66);
-        Sign(middle + (sign + gap) / 2 - name / 2 - gap - sign, line - sign / 2);
-        Text(value.Weekly, value.Weekly.Length > 3 ? 22 : 26, 74, 36, value.Faded ? Idle : value.WeeklyLow ? Red : Cream, outline: Outline);
+        const double sign = 19, gap = 5;
+        var frame = CardArt.Name;
+        var middle = frame.Y + frame.Height / 2;
+        var name = Format(value.Title, 17, shine);
+        var size = Math.Min(17, 17 * (frame.Width - sign - gap - 16) / name.Width);
+        name = Format(value.Title, size, shine);
+        var start = frame.X + (frame.Width - sign - gap - name.Width) / 2;
+        var nameAt = new Point(start + sign + gap, middle - name.Height / 2 - 1);
+        var mark = new MatrixTransform(sign / Logos.Side, 0, 0, sign / Logos.Side, start, middle - sign / 2);
+        canvas.DrawRoundedRectangle(null, new Pen(shine, 1.6), frame, 9, 9);
+        canvas.PushTransform(mark);
+        canvas.DrawGeometry(shine, null, logo);
+        canvas.Pop();
+        canvas.DrawText(name, nameAt);
+
+        var week = Number(value.Weekly, value.Weekly.Length > 3 ? 23 : 28, 74, 35, value.WeeklyLow);
+        var hours = Number(value.Short, 22, 73, 124, value.ShortLow, value.ShortIdle);
+        Shine(nameLight, new Rect(136, 0, 154, 46), 7, light =>
+        {
+            var brush = Palette.Solid(accent);
+            light.DrawRoundedRectangle(null, new Pen(brush, 5), frame, 9, 9);
+            light.PushTransform(mark);
+            light.DrawGeometry(brush, new Pen(brush, 3), logo);
+            light.Pop();
+            light.DrawGeometry(brush, new Pen(brush, 2.5), name.BuildGeometry(nameAt));
+        });
+        Shine(numberLight, new Rect(4, 4, 136, 160), 9, light =>
+        {
+            foreach (var (shape, low) in new[] { (week, value.WeeklyLow), (hours, value.ShortLow) })
+                light.DrawGeometry(null, new Pen(low ? LampRed : Palette.Solid(accent), 9) { LineJoin = PenLineJoin.Round }, shape);
+        });
         Text("НЕДЕЛЯ", 11, 74, 60, Plain, outline: ThinOutline);
-        Text(value.Short, 20, 73, 125, value.ShortIdle || value.Faded ? Idle : value.ShortLow ? Red : Cream, outline: Outline);
         Text("5 ЧАСОВ", 10, 73, 143, Plain, outline: ThinOutline);
         if (value.WeeklyLeft == "") Text(value.WeeklyReset, 14, 222, 53.5, Plain);
         else
@@ -269,18 +305,23 @@ internal sealed class CardView : ContainerVisual
             canvas.DrawEllipse(Cream, null, new Point(15.5, 180.6), .8, .8);
         }
 
-        void Sign(double x, double y)
+        Geometry Number(string number, double points, double x, double y, bool low, bool idle = false)
         {
-            canvas.PushTransform(new MatrixTransform(sign / Logos.Side, 0, 0, sign / Logos.Side, x, y));
-            canvas.DrawGeometry(Plain, new Pen(Halo, 2.4), logo);
-            canvas.DrawGeometry(Plain, null, logo);
-            canvas.Pop();
+            var main = Format(number, points, value.Faded || idle ? Idle : low ? Red : Cream);
+            var place = new Point(x - main.WidthIncludingTrailingWhitespace / 2, y - main.Height / 2 - 1);
+            var shape = main.BuildGeometry(place);
+            canvas.DrawGeometry(null, Outline, shape);
+            canvas.DrawText(main, place);
+            return shape;
         }
 
-        double Text(string line, double points, double x, double y, Brush brush, double width = 0, bool left = false, bool right = false, Pen? outline = null)
+        FormattedText Format(string line, double points, Brush color) =>
+            new(line, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, points * 96 / 72, color, dpi);
+
+        double Text(string line, double points, double x, double y, Brush brush, bool left = false, bool right = false, Pen? outline = null)
         {
             if (line == "") return 0;
-            var main = Format(brush);
+            var main = Format(line, points, brush);
             var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / (right ? 1 : 2), y - main.Height / 2 - 1);
             if (outline != null)
             {
@@ -288,18 +329,28 @@ internal sealed class CardView : ContainerVisual
                 canvas.DrawText(main, place);
                 return main.Width;
             }
-            var edge = Format(Halo);
+            var edge = Format(line, points, Halo);
             foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) }) canvas.DrawText(edge, new Point(place.X + dx, place.Y + dy));
             canvas.DrawText(main, place);
             return main.Width;
-
-            FormattedText Format(Brush color)
-            {
-                var result = new FormattedText(line, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, points * 96 / 72, color, dpi);
-                if (width > 0) (result.MaxTextWidth, result.MaxLineCount, result.Trimming) = (width, 1, TextTrimming.CharacterEllipsis);
-                return result;
-            }
         }
+    }
+
+    /// <summary>A blur is slow, so it is made once into a picture. Twice over itself, or it would be too weak.</summary>
+    private void Shine(DrawingVisual target, Rect area, double radius, Action<DrawingContext> draw)
+    {
+        var soft = new DrawingVisual { Effect = new BlurEffect { Radius = radius * dpi, RenderingBias = RenderingBias.Quality } };
+        using (var light = soft.RenderOpen())
+        {
+            light.PushTransform(new MatrixTransform(dpi, 0, 0, dpi, -area.X * dpi, -area.Y * dpi));
+            draw(light);
+        }
+        var picture = new RenderTargetBitmap((int)Math.Ceiling(area.Width * dpi), (int)Math.Ceiling(area.Height * dpi), 96, 96, PixelFormats.Pbgra32);
+        picture.Render(soft);
+        picture.Render(soft);
+        picture.Freeze();
+        using var canvas = target.RenderOpen();
+        canvas.DrawImage(picture, new Rect(area.X, area.Y, picture.PixelWidth / dpi, picture.PixelHeight / dpi));
     }
 
     private static Pen Frozen(Pen pen)

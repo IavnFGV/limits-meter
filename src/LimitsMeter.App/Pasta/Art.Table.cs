@@ -30,28 +30,38 @@ internal sealed partial class Art
     /// <summary>Whose limits these are is seen at once: the name shines as a neon sign, and it breathes while the service works.</summary>
     private void Header(Card card, Frame f)
     {
-        const double x = 33, y = 26, sign = 32, left = 66;
+        const double x = 33, y = 26, sign = 28, left = 56, top = 6, tall = 39;
         var works = Works(f);
         var beat = works ? Beat(f, 2) : 0;
         c.FillStyle = Mix("#07090b", card.Color, .16);
         c.FillRect(0, 0, Card.Width, Card.Header);
-        if (works)
-        {
-            c.FillStyle = Rad(x, y, 46, Clear(card.Color, .95), Clear(card.Color, .95), Clear(card.Color, .3 + .35 * beat), Clear(card.Color, 0));
-            c.FillRect(0, 0, x + 46, Card.Header);
-        }
-        Oval(x, y, 21);
-        Fill("#0b1013");
+        var size = Math.Min(33, 33 * (Card.Width - left - 30) / Math.Max(1, c.Measure(card.Name, 33, 800)));
+        var wide = left + c.Measure(card.Name, size, 800); // From 12 to a gap of 12 after the name.
+        var strength = works ? .7 + .3 * beat : .45;
         Push(() =>
         {
-            c.Translate(x - sign / 2, y - sign / 2);
+            c.Alpha = strength;
+            Sprite($"frame {wide:0} {card.Color}", 0, 0, wide + 30, Card.Header, () =>
+            {
+                Box(12, top, wide, tall, 11);
+                Fill(Clear(card.Color, .22));
+                c.Blur = 5;
+                Stroke(card.Color, 7);
+                c.Blur = 2;
+                Stroke(card.Color, 4);
+            });
+        });
+        Box(12, top, wide, tall, 11);
+        Stroke(Mix(card.Color, "#ffffff", works ? .35 + .45 * beat : .15), 2.4);
+        Push(() =>
+        {
+            c.Translate(x + 3 - sign / 2, y - .5 - sign / 2);
             c.Scale(sign / Logos.Side, sign / Logos.Side);
-            c.FillStyle = Mix(card.Color, "#ffffff", works ? .5 + .5 * beat : .2);
+            c.FillStyle = Mix(card.Color, "#ffffff", works ? .75 + .25 * beat : .65);
             c.DrawPath(Signs[card.Service]);
         });
-        var size = Math.Min(38, 38 * (Card.Width - left - 16) / Math.Max(1, c.Measure(card.Name, 38, 800)));
-        Glow(card.Name, left, 39, size, card.Color, works ? .7 + .3 * beat : .45, 800);
-        c.Text(card.Name, left, 39, size, Mix(card.Color, "#ffffff", works ? .75 + .25 * beat : .65), 0, 800);
+        Glow(card.Name, left, 37, size, card.Color, strength, 800);
+        c.Text(card.Name, left, 37, size, Mix(card.Color, "#ffffff", works ? .75 + .25 * beat : .65), 0, 800);
     }
 
     /// <summary>The frame around the whole card, on whole pixels: it is drawn many times over itself.</summary>

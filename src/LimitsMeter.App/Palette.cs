@@ -12,7 +12,7 @@ internal sealed class Palette
     public static readonly Brush Brass = Down((BrassHigh, 0), (BrassMid, .4), (BrassLow, 1));
     public static readonly Brush BrassDark = Solid(BrassLow), BrassPlain = Solid(BrassMid), BrassLight = Solid(Alpha(BrassHigh, 210));
     public readonly Color Accent, Edge, High, Mid, Low, Dark, Glass, Foam, Water, Deep, CardLow;
-    public readonly Brush Steel, Iron, Card, Cloud, Floor;
+    public readonly Brush Steel, Iron, Card, Floor;
 
     public Palette(Color accent)
     {
@@ -28,7 +28,6 @@ internal sealed class Palette
         Steel = Down((High, 0), (Mid, .28), (Low, 1));
         Iron = Down((Mid, 0), (Low, .35), (Dark, 1));
         Card = Down((Mix(accent, Rgb(20, 28, 36), .90), 0), (CardLow, 1));
-        Cloud = Down((Mix(accent, Colors.White, .10), 0), (Mix(accent, Rgb(10, 30, 42), .30), .45), (Mix(accent, Rgb(10, 30, 42), .60), 1));
         Floor = Down((Alpha(Edge, 70), 0), (Alpha(Edge, 0), 1));
 
         Color Metal(byte r, byte g, byte b) => Mix(Rgb(r, g, b), accent, .16);
