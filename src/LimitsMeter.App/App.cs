@@ -155,7 +155,7 @@ internal sealed partial class App : Application
             new("Паровая машина", () => Dress(Scene.Engine), Checked: look.Scene == Scene.Engine),
             new("Макароны", () => Dress(Scene.Pasta), Checked: look.Scene == Scene.Pasta),
             new("Кто ест…", () => Choose(service)),
-            .. service == Service.Antigravity && (look.Scene == Scene.Engine || settings.SimpleView) // The pasta shows both groups.
+            .. service == Service.Antigravity && look.Scene == Scene.Engine && !settings.SimpleView // The other views show both groups.
                 ? new MenuItem[]
                 {
                     new(null),

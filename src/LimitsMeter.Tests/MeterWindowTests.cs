@@ -28,6 +28,7 @@ public sealed class MeterWindowTests
                     Check(settings with { ClaudeShown = false }, cards: 1, 248);
                     Check(settings with { ClaudeShown = false, SimpleView = true }, cards: 0, 62);
                     Check(settings with { SimpleView = true }, cards: 0, 123);
+                    Check(settings with { AntigravityShown = true, SimpleView = true }, cards: 0, 246); // Two of the four rows are of Antigravity.
                     Check(settings, cards: 2, 480);
                     Check(settings with { AntigravityShown = true }, cards: 3, 732);
                     Check(settings with { PanelSize = 200 }, cards: 2, 678);

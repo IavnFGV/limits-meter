@@ -106,7 +106,7 @@ internal sealed class MeterWindow : Window
     private bool right;
     private double TopOf(int row) => Shown.Take(row).Sum(HeightOf);
     private double FooterTop => TopOf(Shown.Length) - Grown;
-    private (double Width, double Height) Natural => Simple ? (SimpleView.Width, SimpleView.Height(Shown.Length)) : (Widest, FooterTop + FooterHeight * Grown);
+    private (double Width, double Height) Natural => Simple ? (SimpleView.Width, SimpleView.Height(settings)) : (Widest, FooterTop + FooterHeight * Grown);
     private (int Width, int Height) Pixels => ((int)Math.Round(Natural.Width * Zoom), (int)Math.Round(Natural.Height * Zoom));
 
     public void ShowPeek()
@@ -392,7 +392,7 @@ internal sealed class MeterWindow : Window
         if (Simple)
         {
             var rows = SimpleView.Order(settings);
-            return rows[Math.Clamp((int)(line / SimpleView.Row), 0, rows.Length - 1)];
+            return rows[Math.Clamp((int)(line / SimpleView.Row), 0, rows.Length - 1)].Service;
         }
         return Shown[Enumerable.Range(0, Shown.Length).Last(row => row == 0 || line >= TopOf(row))];
     }
