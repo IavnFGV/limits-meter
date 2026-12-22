@@ -16,6 +16,9 @@ public sealed class SendException(string message) : Exception(message);
 public sealed class Feedback
 {
     public const int MaxText = 20_000;
+    /// <summary>The hub takes 5 pictures of 5 MB and 20 MB in all; a little is left for the headers of the request.</summary>
+    public const int MaxPictures = 5, MaxPicture = 5_000_000, MaxReport = 20_000_000;
+    private const string PictureFolder = "report-hub/screenshots/";
     private static readonly JsonSerializerOptions Readable = new(Journal.Json) { WriteIndented = true }; // The user reads it too.
     private readonly AppInfo app;
     private readonly Journal journal;
@@ -43,9 +46,14 @@ public sealed class Feedback
 
     public bool CanSend => address != null;
 
-    /// <summary>The whole report: the user's words, versions and outcomes from the journal. Nothing else is added.</summary>
-    public byte[] Build(bool problem, string text, string? contact)
+    public static bool Fits(byte[] report) => report.Length <= MaxReport;
+
+    /// <summary>The whole report: the user's words and pictures, versions and outcomes from the journal. Nothing else is added.</summary>
+    /// <param name="pictures">PNG, JPEG or WebP, in the order of the screen. Names of the files are never sent.</param>
+    public byte[] Build(bool problem, string text, string? contact, IReadOnlyList<byte[]>? pictures = null)
     {
+        pictures ??= [];
+        if (pictures.Count > MaxPictures || pictures.Any(picture => picture.Length > MaxPicture)) throw new ArgumentException("Too many or too big", nameof(pictures));
         var envelope = new
         {
             format = 1, app = app.Id, version = app.Version.Product, build = app.Version.Released ? app.Version.Build : (int?)null,
@@ -63,6 +71,11 @@ public sealed class Feedback
         {
             Write("report-hub/envelope.json", JsonSerializer.Serialize(envelope, Readable));
             Write("report-hub/events.jsonl", journal.Read());
+            for (var i = 0; i < pictures.Count; i++)
+            {
+                using var entry = zip.CreateEntry($"{PictureFolder}{i + 1:00}.{Extension(pictures[i])}", CompressionLevel.NoCompression).Open();
+                entry.Write(pictures[i]);
+            }
 
             void Write(string name, string content)
             {
@@ -73,12 +86,20 @@ public sealed class Feedback
         return memory.ToArray();
     }
 
-    /// <summary>Everything the report contains, to be shown before sending.</summary>
+    /// <summary>The hub looks at the content too, not at the name.</summary>
+    private static string Extension(ReadOnlySpan<byte> picture) =>
+        picture.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) ? "png"
+        : picture.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "jpg"
+        : picture.Length > 12 && picture.StartsWith("RIFF"u8) && picture[8..].StartsWith("WEBP"u8) ? "webp"
+        : throw new ArgumentException("Not a picture", nameof(picture));
+
+    /// <summary>Everything the report contains, to be shown before sending. Pictures are only named here.</summary>
     public static string Describe(byte[] report)
     {
         using var zip = new ZipArchive(new MemoryStream(report));
         return string.Join("\n\n", zip.Entries.Select(entry =>
         {
+            if (entry.FullName.StartsWith(PictureFolder, StringComparison.Ordinal)) return $"{entry.FullName}\n(картинка, {Math.Max(1, entry.Length / 1000)} КБ)";
             using var reader = new StreamReader(entry.Open());
             var text = reader.ReadToEnd().Trim();
             return $"{entry.FullName}\n{(text == "" ? "(пусто)" : text)}";

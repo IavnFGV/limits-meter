@@ -5,6 +5,7 @@ using LimitsMeter.Core;
 
 namespace LimitsMeter.Tests;
 
+[Collection("windows")] // One after another: windows share the styles of the application.
 public sealed class MeterWindowTests
 {
     [Fact]

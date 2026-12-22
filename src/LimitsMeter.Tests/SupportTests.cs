@@ -98,6 +98,29 @@ public sealed class SupportTests : IDisposable
         Assert.Equal(envelope.GetProperty("installation_id").GetString(), again.GetProperty("installation_id").GetString());
     }
 
+    [Fact]
+    public void PicturesGoInTheOrderOfTheScreenAndWithoutTheirNames()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1], jpg = [0xFF, 0xD8, 0xFF, 2], webp = [.. "RIFF0000WEBPVP8 "u8];
+        var feedback = new Feedback(App(), new Journal(App()), Settings());
+        var report = feedback.Build(true, "", null, [jpg, png, webp]);
+        using var zip = new ZipArchive(new MemoryStream(report));
+        Assert.Equal(["01.jpg", "02.png", "03.webp"], zip.Entries.Skip(2).Select(entry => entry.FullName["report-hub/screenshots/".Length..]));
+        using var second = new MemoryStream();
+        zip.Entries[3].Open().CopyTo(second);
+        Assert.Equal(png, second.ToArray());
+        Assert.Equal("", JsonDocument.Parse(zip.Entries[0].Open()).RootElement.GetProperty("description").GetString());
+        Assert.Contains("02.png\n(картинка, 1 КБ)", Feedback.Describe(report));
+
+        Assert.Throws<ArgumentException>(() => feedback.Build(true, "", null, [[1, 2, 3]]));
+        Assert.Throws<ArgumentException>(() => feedback.Build(true, "", null, Enumerable.Repeat(png, 6).ToArray()));
+        var big = new byte[Feedback.MaxPicture];
+        png.CopyTo(big, 0);
+        Assert.Throws<ArgumentException>(() => feedback.Build(true, "", null, [[.. big, 0]]));
+        Assert.True(Feedback.Fits(feedback.Build(true, "", null, [big, big, big])));
+        Assert.False(Feedback.Fits(feedback.Build(true, "", null, [big, big, big, big])));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, null)]
     [InlineData(HttpStatusCode.Unauthorized, "ключ")]

@@ -1,6 +1,10 @@
 <UserControl x:Class="LimitsMeter.App.FeedbackPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.CommandBindings>
+        <!-- Preview as well: the text field would refuse a picture. -->
+        <CommandBinding Command="Paste" PreviewCanExecute="CanPaste" CanExecute="CanPaste" PreviewExecuted="Paste" Executed="Paste"/>
+    </UserControl.CommandBindings>
     <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Написать разработчику" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
@@ -12,29 +16,49 @@
             </StackPanel>
         </StackPanel>
 
+        <!-- A small window scrolls; a large one gives all the room to the message. -->
+        <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" Focusable="False" SizeChanged="FitForm">
         <DockPanel x:Name="Form">
-            <Border DockPanel.Dock="Top" Background="{DynamicResource Line}" CornerRadius="9" Padding="3" Margin="0,0,0,10">
+            <Border x:Name="KindPanel" DockPanel.Dock="Top" Background="{DynamicResource Line}" CornerRadius="9" Padding="3" Margin="0,0,0,10">
                 <UniformGrid Columns="2">
                     <RadioButton x:Name="ProblemChoice" Content="Проблема" IsChecked="True" Style="{StaticResource Choice}" Checked="Edited"/>
                     <RadioButton x:Name="IdeaChoice" Content="Идея" Style="{StaticResource Choice}" Checked="Edited"/>
                 </UniformGrid>
             </Border>
 
-            <StackPanel DockPanel.Dock="Bottom">
+            <StackPanel x:Name="BottomPanel" DockPanel.Dock="Bottom" SizeChanged="FitForm">
+                <StackPanel x:Name="Details">
+                <WrapPanel Margin="-10,6,0,0">
+                    <Button x:Name="AttachButton" Click="Attach" Content="Прикрепить скриншот…"/>
+                    <TextBlock x:Name="AttachHint" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Muted}" Margin="4,0,0,0"/>
+                </WrapPanel>
+                <StackPanel x:Name="PicturePanel" Visibility="Collapsed">
+                    <WrapPanel x:Name="Thumbnails" Margin="0,4,0,0"/>
+                    <TextBlock Text="Проверьте, что на скриншоте нет личного: его увидит разработчик." TextWrapping="Wrap" FontSize="13" Margin="0,4,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="PictureProblem" Visibility="Collapsed" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Warning}"
+                           Margin="0,4,0,0" AutomationProperties.LiveSetting="Assertive"/>
                 <TextBlock Text="Как с вами связаться, если хотите ответ" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
                 <TextBox x:Name="ContactBox" Style="{StaticResource Field}" MaxLength="200" TextChanged="Edited"
                          AutomationProperties.Name="Как с вами связаться, если хотите ответ"/>
                 <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"
-                           Text="В отчёте будут это сообщение, версии программы и Windows и журнал работы: чем закончились проверки, обновления и сбои. Остатков, аккаунтов и текста ваших сессий в журнале нет."/>
+                           Text="В отчёте будут это сообщение, скриншоты, которые вы приложили, версии программы и Windows и журнал работы: чем закончились проверки, обновления и сбои. Остатков, аккаунтов и текста ваших сессий в журнале нет."/>
+                </StackPanel>
                 <Button x:Name="PreviewButton" Click="TogglePreview" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,4"/>
                 <Button x:Name="SendButton" Click="Send" Style="{StaticResource Primary}" MinHeight="44"/>
             </StackPanel>
 
             <Grid>
                 <TextBox x:Name="MessageBox" Style="{StaticResource Field}" AcceptsReturn="True" TextChanged="Edited" MinHeight="60"/>
-                <TextBox x:Name="PreviewBox" Style="{StaticResource Field}" IsReadOnly="True" FontSize="12" FontFamily="Consolas"
-                         Visibility="Collapsed" AutomationProperties.Name="Что уйдёт"/>
+                <ScrollViewer x:Name="PreviewPane" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel>
+                        <StackPanel x:Name="PreviewPictures"/>
+                        <TextBox x:Name="PreviewBox" Style="{StaticResource Field}" IsReadOnly="True" FontSize="12" FontFamily="Consolas"
+                                 VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Что уйдёт"/>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
         </DockPanel>
+        </ScrollViewer>
     </DockPanel>
 </UserControl>

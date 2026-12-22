@@ -8,6 +8,7 @@ using LimitsMeter.Core;
 
 namespace LimitsMeter.Tests;
 
+[Collection("windows")] // One after another: windows share the styles of the application.
 public sealed class HistoryPlotTests
 {
     private const long Now = 1_798_000_000;
