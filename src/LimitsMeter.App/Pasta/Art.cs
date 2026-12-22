@@ -50,10 +50,10 @@ internal sealed partial class Art(Canvas c, Sprites sprites)
 {
     private const double Tau = Math.PI * 2, FilmWidth = 312, FilmHeight = 270;
 
-    private void Sprite(string key, double x, double y, double w, double h, Action draw)
+    private void Sprite(string key, double x, double y, double w, double h, Action draw, double? at = null)
     {
         var image = sprites.Get(key, x, y, w, h, c, draw);
-        c.DrawImage(image, new SKRect(0, 0, (float)(w * sprites.Scale), (float)(h * sprites.Scale)), SKRect.Create((float)x, (float)y, (float)w, (float)h));
+        c.DrawImage(image, new SKRect(0, 0, (float)(w * sprites.Scale), (float)(h * sprites.Scale)), SKRect.Create((float)x, (float)(at ?? y), (float)w, (float)h));
     }
 
     /// <summary>Chance that is always the same: 0 to 1 for a number.</summary>
