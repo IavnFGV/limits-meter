@@ -10,7 +10,8 @@ namespace LimitsMeter.App;
 /// <summary>One card on the screen: ready pictures in layers. A frame only changes their transforms and opacity.</summary>
 internal sealed class CardView : ContainerVisual
 {
-    private static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+    private static readonly Typeface Bold = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+        Heavy = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Black, FontStretches.Normal); // The names, as in the other scene.
     private static readonly Brush Cream = Palette.Solid(255, 248, 232), Plain = Palette.Solid(255, 244, 219), Red = Palette.Solid(255, 111, 113),
         Idle = Palette.Solid(171, 185, 183), Warning = Palette.Solid(255, 140, 130), Calm = Palette.Solid(205, 196, 172), Amber = Palette.Solid(255, 196, 92),
         Plate = Palette.Solid(92, 14, 20, 235), LampRed = Palette.Solid(226, 44, 48), LampAmber = Palette.Solid(236, 160, 44), Matte = Palette.Solid(104, 112, 118, 120), Halo = Palette.Solid(6, 14, 20, 120);
@@ -96,9 +97,9 @@ internal sealed class CardView : ContainerVisual
         using var canvas = words.RenderOpen();
         const double sign = 19, gap = 5;
         var middle = frame.Y + frame.Height / 2;
-        var name = Format(value.Title, 17, shine);
+        var name = Format(value.Title, 17, shine, Heavy);
         var size = Math.Min(17, 17 * (frame.Width - sign - gap - 16) / name.Width);
-        name = Format(value.Title, size, shine);
+        name = Format(value.Title, size, shine, Heavy);
         var start = frame.X + (frame.Width - sign - gap - name.Width) / 2;
         var nameAt = new Point(start + sign + gap, middle - name.Height / 2 - 1);
         var mark = new MatrixTransform(sign / Logos.Side, 0, 0, sign / Logos.Side, start, middle - sign / 2);
@@ -135,7 +136,7 @@ internal sealed class CardView : ContainerVisual
             {
                 var wait = value.WeeklyLeft == "" ? value.WeeklyReset : value.WeeklyLeft; // The day is told by the hint.
                 Text(wait, Math.Min(13.5, 13.5 * 63 / Math.Max(1, Format(wait, 13.5, Plain).Width)), Side(202), 53.5, Plain);
-                Text(other ? LimitModel.OtherGroup : LimitModel.OwnGroup, 11.5, Side(188), 79, shine);
+                Text(other ? LimitModel.OtherGroup : LimitModel.OwnGroup, 11.5, Side(188), 79, shine, face: Heavy);
             }
             else if (value.WeeklyLeft == "") Text(value.WeeklyReset, 14, 222, 53.5, Plain);
             else
@@ -175,13 +176,13 @@ internal sealed class CardView : ContainerVisual
             return shape;
         }
 
-        FormattedText Format(string line, double points, Brush color) =>
-            new(line, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Bold, points * 96 / 72, color, dpi);
+        FormattedText Format(string line, double points, Brush color, Typeface? face = null) =>
+            new(line, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face ?? Bold, points * 96 / 72, color, dpi);
 
-        double Text(string line, double points, double x, double y, Brush brush, bool left = false, bool right = false, Pen? outline = null)
+        double Text(string line, double points, double x, double y, Brush brush, bool left = false, bool right = false, Pen? outline = null, Typeface? face = null)
         {
             if (line == "") return 0;
-            var main = Format(line, points, brush);
+            var main = Format(line, points, brush, face);
             var place = left ? new Point(x, y - 1) : new Point(x - main.WidthIncludingTrailingWhitespace / (right ? 1 : 2), y - main.Height / 2 - 1);
             if (outline != null)
             {
@@ -189,7 +190,7 @@ internal sealed class CardView : ContainerVisual
                 canvas.DrawText(main, place);
                 return main.Width;
             }
-            var edge = Format(line, points, Halo);
+            var edge = Format(line, points, Halo, face);
             foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) }) canvas.DrawText(edge, new Point(place.X + dx, place.Y + dy));
             canvas.DrawText(main, place);
             return main.Width;
