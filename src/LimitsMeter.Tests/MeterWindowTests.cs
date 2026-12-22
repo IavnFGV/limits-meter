@@ -23,19 +23,19 @@ public sealed class MeterWindowTests
                 new WindowInteropHelper(window).EnsureHandle(); // Built but never shown on the desktop.
                 try
                 {
-                    Check(settings, cards: 2, 442);
-                    Check(settings with { CodexShown = false }, cards: 1, 229);
-                    Check(settings with { ClaudeShown = false }, cards: 1, 229);
+                    Check(settings, cards: 2, 468);
+                    Check(settings with { CodexShown = false }, cards: 1, 242);
+                    Check(settings with { ClaudeShown = false }, cards: 1, 242);
                     Check(settings with { ClaudeShown = false, SimpleView = true }, cards: 0, 62);
                     Check(settings with { SimpleView = true }, cards: 0, 123);
-                    Check(settings, cards: 2, 442);
-                    Check(settings with { AntigravityShown = true }, cards: 3, 655);
+                    Check(settings, cards: 2, 468);
+                    Check(settings with { AntigravityShown = true }, cards: 3, 694);
                     // The pasta is 360 wide, and an engine beside it grows to the same width.
-                    Check(settings with { ClaudeScene = Scene.Pasta }, cards: 1, 555, scenes: 1);
-                    Check(settings with { ClaudeScene = Scene.Pasta, ClaudeEater = "cat", Costume = Core.Pasta.Costume.Santa }, cards: 1, 555, scenes: 1);
-                    Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 831, scenes: 3);
+                    Check(settings with { ClaudeScene = Scene.Pasta }, cards: 1, 587, scenes: 1);
+                    Check(settings with { ClaudeScene = Scene.Pasta, ClaudeEater = "cat", Costume = Core.Pasta.Costume.Santa }, cards: 1, 587, scenes: 1);
+                    Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 879, scenes: 3);
                     Check(settings with { ClaudeScene = Scene.Pasta, SimpleView = true }, cards: 0, 123);
-                    Check(settings, cards: 2, 442);
+                    Check(settings, cards: 2, 468);
                 }
                 finally { window.Close(); }
 

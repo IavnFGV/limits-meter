@@ -42,7 +42,7 @@ public sealed record Settings
     public string AntigravityEater { get; init; } = "";
     /// <summary>What the eaters wear; null is by the calendar.</summary>
     public Costume? Costume { get; init; }
-    /// <summary>Percent of the natural size, 290 x 442 pixels.</summary>
+    /// <summary>Percent of the natural size, 290 x 468 pixels.</summary>
     public int Size { get; init; } = 100;
     /// <summary>The way to connect the services has been shown by itself once.</summary>
     public bool Introduced { get; init; }

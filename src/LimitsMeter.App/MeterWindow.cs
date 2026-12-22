@@ -17,7 +17,7 @@ namespace LimitsMeter.App;
 /// <summary>The widget on the desktop. It is opaque: a transparent window would be copied through memory in every frame.</summary>
 internal sealed class MeterWindow : Window
 {
-    private const double EngineWidth = 290, EngineHeight = 191, PaceHeight = 22, FooterHeight = 17, Gap = 3;
+    private const double EngineWidth = 290, EngineHeight = 191, PaceHeight = 35, FooterHeight = 17, Gap = 3;
     private const int DisplayChanged = 0x7E, SettingChanged = 0x1A, ScaleChanged = 0x2E0, RightUp = 0x205;
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
@@ -362,37 +362,50 @@ internal sealed class MeterWindow : Window
         protected override HitTestResult HitTestCore(PointHitTestParameters point) => new PointHitTestResult(this, point.HitPoint);
     }
 
-    /// <summary>Under every card: how fast the service spends its limits. It has a line of its own, so that the card has more room for the rest.</summary>
+    /// <summary>Under every card: how fast the service spends its limits and whether they will last. It has a line of its own, so that the card has more room for the rest.</summary>
     private sealed class PaceView(Color color, double dpi) : DrawingVisual
     {
         private static readonly FontFamily Family = new("Segoe UI");
         private static readonly Typeface Plain = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             Strong = new(Family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
-        private static readonly Brush Dim = Palette.Solid(190, 202, 206);
+        private static readonly Brush Dim = Palette.Solid(190, 202, 206), Good = Palette.Solid(185, 220, 166), Amber = Palette.Solid(255, 196, 92);
         private readonly Brush ink = Palette.Solid(Palette.Mix(color, Colors.White, .55)), plate = Palette.Solid(Palette.Mix(color, Palette.Rgb(9, 12, 15), .84));
         private readonly Pen edge = new(Palette.Solid(color), 1.2);
-        private string? drawn;
+        private (Balance? Short, Balance? Week, string ShortPace, string WeekPace)? drawn;
 
         public void Write(Portion data)
         {
-            (string Text, bool Loud)[] words = data.Pace is >= .005 and var pace
-                ? [("5 ч ", false), (Speed(pace), true), ("     неделя ", false), (Speed(pace * data.Share), true)]
-                : [(data.Known ? "сейчас расхода нет" : "расход неизвестен", false)];
-            var whole = string.Concat(words.Select(word => word.Text));
-            if (whole == drawn) return;
-            drawn = whole;
+            var pace = data.Pace is >= .005 ? data.Pace : null;
+            var next = (Left(data.Short, data.ShortLeft, Rules.ShortMinutes), Left(data.Week, data.WeekLeft, Rules.WeekMinutes), Speed(data.Short, pace), Speed(data.Week, pace * data.Share));
+            if (next == drawn) return;
+            drawn = next;
             using var canvas = RenderOpen();
             canvas.DrawRoundedRectangle(plate, edge, new Rect(1, .6, 288, PaceHeight - 3.2), 7, 7);
-            var parts = words.Select(word => new FormattedText(word.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                word.Loud ? Strong : Plain, word.Loud ? 14.5 : 13, word.Loud ? ink : Dim, dpi)).ToArray();
-            var x = 145 - parts.Sum(part => part.WidthIncludingTrailingWhitespace) / 2;
-            foreach (var part in parts)
+            canvas.DrawLine(edge, new Point(145, 6), new Point(145, PaceHeight - 8));
+            Half(72, "5 ч", next.Item1, next.Item3);
+            Half(218, "неделя", next.Item2, next.Item4);
+
+            void Half(double middle, string name, Balance? balance, string speed)
             {
-                canvas.DrawText(part, new Point(x, 14.2 - part.Baseline));
-                x += part.WidthIncludingTrailingWhitespace;
+                Row(middle, 14.5, (name + (balance == null ? "" : " "), false, Dim), (balance?.Text ?? "", true, balance?.Fits == true ? Good : Amber));
+                Row(middle, 28, (speed, true, speed.StartsWith('-') ? ink : Dim));
             }
 
-            static string Speed(double value) => "-" + value.ToString(value < .1 ? "0.00" : "0.0", CultureInfo.InvariantCulture) + "%/мин";
+            void Row(double middle, double line, params (string Text, bool Loud, Brush Ink)[] words)
+            {
+                var parts = words.Select(word => new FormattedText(word.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    word.Loud ? Strong : Plain, 13.2, word.Ink, dpi)).ToArray();
+                var x = middle - parts.Sum(part => part.WidthIncludingTrailingWhitespace) / 2;
+                foreach (var part in parts)
+                {
+                    canvas.DrawText(part, new Point(x, line - part.Baseline));
+                    x += part.WidthIncludingTrailingWhitespace;
+                }
+            }
+
+            static Balance? Left(double? told, double? left, double whole) => told > 0 ? Rules.BalanceOf(told, Rules.Even(left, whole)) : null;
+            static string Speed(double? told, double? value) => told == null ? "--"
+                : value is { } spent ? "-" + spent.ToString(spent < .1 ? "0.00" : "0.0", CultureInfo.InvariantCulture) + "%/мин" : "расхода нет";
         }
     }
 
