@@ -10,7 +10,7 @@ namespace LimitsMeter.App;
 /// <summary>Choices about the widget. Each one works at once, there is nothing to confirm.</summary>
 public partial class WidgetPage : UserControl
 {
-    private static readonly int[] Sizes = [75, 100, 125, 150, 175, 200, 250, 300];
+    private static readonly int[] Sizes = [75, 100, 125, 150, 175, 200, 250, 300], PanelSizes = [75, 100, 125, 150, 175, 200];
     private static readonly string[] Shortcuts = ["Отключена", .. Enumerable.Range('A', 26).Select(key => $"Ctrl+Alt+{(char)key}")];
     private Func<Settings>? current;
     private Func<Settings, bool>? apply;
@@ -56,6 +56,8 @@ public partial class WidgetPage : UserControl
         PeekKeyBox.SelectedIndex = settings.PeekKey == "" ? 0 : settings.PeekKey[0] - 'A' + 1;
         SizeBox.ItemsSource = Sizes.Append(settings.Size).Distinct().Order().Select(size => $"{size} %").ToArray();
         SizeBox.SelectedItem = $"{settings.Size} %";
+        PanelSizeBox.ItemsSource = PanelSizes.Append(settings.PanelSize).Distinct().Order().Select(size => $"{size} %").ToArray();
+        PanelSizeBox.SelectedItem = $"{settings.PanelSize} %";
         ShareBox.Text = $"{settings.BoilerShare}";
         MeasuredText.Text = "По вашей истории: " + string.Join(", ", LimitModel.Services.Select(service =>
             $"{service} — {(share!(service) is { } part ? $"{part * 100:0} %" : "пока мало данных")}")) + ".";
@@ -79,7 +81,7 @@ public partial class WidgetPage : UserControl
             Topmost = TopmostBox.IsChecked == true, Paused = MotionBox.IsChecked != true, Notifications = NotificationsBox.IsChecked == true,
             SimpleView = SimpleBox.IsChecked == true, Costume = CostumeBox.SelectedIndex > 0 ? Script.Costumes[CostumeBox.SelectedIndex - 1].Id : null,
             PeekKey = PeekKeyBox.SelectedIndex <= 0 ? "" : ((char)('A' + PeekKeyBox.SelectedIndex - 1)).ToString(),
-            Size = int.Parse(((string)SizeBox.SelectedItem).TrimEnd(' ', '%')),
+            Size = int.Parse(((string)SizeBox.SelectedItem).TrimEnd(' ', '%')), PanelSize = int.Parse(((string)PanelSizeBox.SelectedItem).TrimEnd(' ', '%')),
             BoilerShare = int.TryParse(ShareBox.Text, out var share) ? Math.Clamp(share, 0, 100) : old.BoilerShare,
         };
         foreach (var (service, row) in rows) changed = changed.With(service, row.Look);

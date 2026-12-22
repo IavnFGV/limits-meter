@@ -26,6 +26,10 @@
 
             <TextBlock Text="Размер" FontWeight="SemiBold" Margin="0,20,0,6"/>
             <ComboBox x:Name="SizeBox" Width="160" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Размер"/>
+            <TextBlock Text="Размер блока под карточкой" FontWeight="SemiBold" Margin="0,12,0,6"/>
+            <ComboBox x:Name="PanelSizeBox" Width="160" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Размер блока под карточкой"/>
+            <TextBlock Text="Запас, перебор и расход в минуту. Общий размер виджета меняет и этот блок."
+                       TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
 
             <TextBlock Text="Сколько недельного лимита занимает полный 5-часовой, %" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,6"/>
             <TextBox x:Name="ShareBox" Style="{StaticResource Field}" Width="80" MaxLength="3" HorizontalAlignment="Left" LostFocus="Edited"

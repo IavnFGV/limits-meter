@@ -42,8 +42,10 @@ public sealed record Settings
     public string AntigravityEater { get; init; } = "";
     /// <summary>What the eaters wear; null is by the calendar.</summary>
     public Costume? Costume { get; init; }
-    /// <summary>Percent of the natural size, 290 x 468 pixels.</summary>
+    /// <summary>Percent of the natural size, 290 x 480 pixels.</summary>
     public int Size { get; init; } = 100;
+    /// <summary>Percent of the usual letters in the lines under every card. They grow together with the widget too.</summary>
+    public int PanelSize { get; init; } = 100;
     /// <summary>The way to connect the services has been shown by itself once.</summary>
     public bool Introduced { get; init; }
     public bool Topmost { get; init; }
@@ -102,7 +104,7 @@ public sealed record Settings
     private Settings CheckedRest() => this with
     {
         Costume = Costume is { } costume && Enum.IsDefined(costume) ? costume : null,
-        Size = Math.Clamp(Size, 50, 400), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
+        Size = Math.Clamp(Size, 50, 400), PanelSize = Math.Clamp(PanelSize, 50, 200), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
         CodexShown = CodexShown || !(ClaudeShown || AntigravityShown),
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };

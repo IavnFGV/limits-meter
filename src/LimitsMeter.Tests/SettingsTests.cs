@@ -24,9 +24,9 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     public void A_spoiled_file_does_not_spoil_the_widget()
     {
-        System.IO.File.WriteAllText(File, """{"CodexColor":"red","Size":100000,"ClaudeName":" ","Places":null}""");
+        System.IO.File.WriteAllText(File, """{"CodexColor":"red","Size":100000,"PanelSize":7,"ClaudeName":" ","Places":null}""");
         var read = Settings.Load(File);
-        Assert.Equal((new Settings().CodexColor, 400, "Claude", 0), (read.CodexColor, read.Size, read.ClaudeName, read.Places.Count));
+        Assert.Equal((new Settings().CodexColor, 400, 50, "Claude", 0), (read.CodexColor, read.Size, read.PanelSize, read.ClaudeName, read.Places.Count));
         System.IO.File.WriteAllText(File, "{ broken");
         Assert.Equal(100, Settings.Load(File).Size);
         Assert.True(System.IO.File.Exists(File + ".broken"));

@@ -17,7 +17,7 @@ namespace LimitsMeter.App;
 /// <summary>The widget on the desktop. It is opaque: a transparent window would be copied through memory in every frame.</summary>
 internal sealed class MeterWindow : Window
 {
-    private const double EngineWidth = 290, EngineHeight = 191, PaceHeight = 35, FooterHeight = 17, Gap = 3;
+    private const double EngineWidth = 290, EngineHeight = 191, FooterHeight = 17, Gap = 3;
     private const int DisplayChanged = 0x7E, SettingChanged = 0x1A, ScaleChanged = 0x2E0, RightUp = 0x205;
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
@@ -91,6 +91,7 @@ internal sealed class MeterWindow : Window
     /// <summary>The scene with pasta is wider; engines beside it grow to the same width.</summary>
     private double Grown => HasPasta ? PastaView.Width / EngineWidth : 1;
     private double HeightOf(Service service) => (settings.Of(service).Scene == Scene.Pasta ? PastaView.Height + Gap : EngineHeight * Grown) + PaceHeight * Grown;
+    private double PaceHeight => PaceView.HeightFor(settings.PanelSize);
     private double TopOf(int row) => Shown.Take(row).Sum(HeightOf);
     private double FooterTop => TopOf(Shown.Length) - Grown;
     private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : EngineWidth * Grown) * Zoom),
@@ -109,8 +110,9 @@ internal sealed class MeterWindow : Window
         settings = value;
         Topmost = peek || value.Topmost;
         var other = LimitModel.Services.Any(service => Plain(old.Of(service)) != Plain(value.Of(service)));
-        if (!peek && (other || old.Size != value.Size || old.SimpleView != value.SimpleView)) Put();
-        if (other || old.Size != value.Size || old.SimpleView != value.SimpleView) Build();
+        var resized = other || old.Size != value.Size || old.PanelSize != value.PanelSize || old.SimpleView != value.SimpleView;
+        if (!peek && resized) Put();
+        if (resized) Build();
         Plan();
         Draw();
     }
@@ -150,7 +152,7 @@ internal sealed class MeterWindow : Window
                 : cards[service] = new CardView(new CardArt(Settings.ColorOf(look.Color)!.Value, Zoom * Grown), Logos.Of(service), Zoom * Grown) { Transform = new ScaleTransform(Grown, Grown) };
             card.Offset = new Vector(0, Math.Round(TopOf(i) * Zoom) / Zoom); // On a whole pixel, or a ready picture would be blurred.
             stage.Root.Children.Add(card);
-            var pace = paces[service] = new PaceView(Settings.ColorOf(look.Color)!.Value, Zoom * Grown)
+            var pace = paces[service] = new PaceView(Settings.ColorOf(look.Color)!.Value, settings.PanelSize, Zoom * Grown)
             {
                 Offset = new Vector(0, TopOf(i + 1) - (PaceHeight + 1) * Grown), Transform = new ScaleTransform(Grown, Grown),
             };
@@ -363,8 +365,15 @@ internal sealed class MeterWindow : Window
     }
 
     /// <summary>Under every card: how fast the service spends its limits and whether they will last. It has a line of its own, so that the card has more room for the rest.</summary>
-    private sealed class PaceView(Color color, double dpi) : DrawingVisual
+    private sealed class PaceView(Color color, int size, double dpi) : DrawingVisual
     {
+        private const double Edges = 9;
+
+        /// <summary>The size of the letters is chosen apart from that of the widget. Large ones do not fit side by side: then there are two rows for each limit.</summary>
+        public static double HeightFor(int size) => Math.Round(RowsFor(size) * FontFor(size) * 1.1 + Edges - 1);
+        private static double FontFor(int size) => 15 * size / 100.0;
+        private static int RowsFor(int size) => size > 130 ? 4 : 2;
+
         private static readonly FontFamily Family = new("Segoe UI");
         private static readonly Typeface Plain = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             Strong = new(Family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
@@ -380,27 +389,34 @@ internal sealed class MeterWindow : Window
             if (next == drawn) return;
             drawn = next;
             using var canvas = RenderOpen();
-            canvas.DrawRoundedRectangle(plate, edge, new Rect(1, .6, 288, PaceHeight - 3.2), 7, 7);
-            canvas.DrawLine(edge, new Point(145, 6), new Point(145, PaceHeight - 8));
-            Half(72, "5 ч", next.Item1, next.Item3);
-            Half(218, "неделя", next.Item2, next.Item4);
-
-            void Half(double middle, string name, Balance? balance, string speed)
+            canvas.DrawRoundedRectangle(plate, edge, new Rect(1, .6, 288, HeightFor(size) - 3.2), 7, 7);
+            const double from = 10, to = 280, gap = 9;
+            var font = FontFor(size);
+            (string Name, Balance? Balance, string Speed)[] rows = [("5 ч", next.Item1, next.Item3), ("неделя", next.Item2, next.Item4)];
+            if (size is > 100 and <= 130 or > 165) rows[1].Name = "нед."; // By the size and not by the words, so that all the cards look the same.
+            font *= Math.Min(1, (to - from) / Whole()); // Rare long words become smaller.
+            var second = from + rows.Max(row => Words(row.Name, false, Dim).Width) + gap;
+            var step = (HeightFor(size) - Edges) / RowsFor(size);
+            var line = .6 + (Edges - 3.2) / 2 + step / 2;
+            foreach (var row in rows)
             {
-                Row(middle, 14.5, (name + (balance == null ? "" : " "), false, Dim), (balance?.Text ?? "", true, balance?.Fits == true ? Good : Amber));
-                Row(middle, 28, (speed, true, speed.StartsWith('-') ? ink : Dim));
+                Put(Words(row.Name, false, Dim), from);
+                Put(Words(row.Balance?.Text ?? "", true, row.Balance?.Fits == true ? Good : Amber), second);
+                if (RowsFor(size) > 2) line += step;
+                var speed = Words(row.Speed, true, row.Speed.StartsWith('-') ? ink : Dim);
+                Put(speed, RowsFor(size) > 2 ? second : to - speed.Width);
+                line += step;
             }
 
-            void Row(double middle, double line, params (string Text, bool Loud, Brush Ink)[] words)
+            void Put(FormattedText words, double x) => canvas.DrawText(words, new Point(x, line - words.Height / 2));
+
+            FormattedText Words(string text, bool loud, Brush brush) =>
+                new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, loud ? Strong : Plain, font, brush, dpi);
+
+            double Whole()
             {
-                var parts = words.Select(word => new FormattedText(word.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                    word.Loud ? Strong : Plain, 13.2, word.Ink, dpi)).ToArray();
-                var x = middle - parts.Sum(part => part.WidthIncludingTrailingWhitespace) / 2;
-                foreach (var part in parts)
-                {
-                    canvas.DrawText(part, new Point(x, line - part.Baseline));
-                    x += part.WidthIncludingTrailingWhitespace;
-                }
+                var (balance, speed) = (rows.Max(row => Words(row.Balance?.Text ?? "", true, Dim).Width), rows.Max(row => Words(row.Speed, true, Dim).Width));
+                return rows.Max(row => Words(row.Name, false, Dim).Width) + gap + (RowsFor(size) > 2 ? Math.Max(balance, speed) : balance + gap + speed);
             }
 
             static Balance? Left(double? told, double? left, double whole) => told > 0 ? Rules.BalanceOf(told, Rules.Even(left, whole)) : null;
