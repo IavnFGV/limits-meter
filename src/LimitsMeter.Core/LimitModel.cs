@@ -109,11 +109,7 @@ public sealed class LimitModel
     /// <summary>The models of other companies were spent last, not its own.</summary>
     public bool OthersWork { get; private set; }
     /// <summary>Where there is room for one group only, it is the second one.</summary>
-    public bool Turned => Grouped && (pinned ?? OthersWork);
-    private bool? pinned;
-
-    /// <param name="other">Null: the group is found by what is being spent.</param>
-    public void Pin(bool? other) => pinned = other;
+    public bool Turned => Grouped && OthersWork;
 
     /// <summary>The files of the program do not tell which model works, so its work belongs to the group that was spent last.</summary>
     internal void Turn(bool other)

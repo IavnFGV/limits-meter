@@ -8,17 +8,21 @@ namespace LimitsMeter.App;
 
 /// <summary>
 /// Pictures of one card, drawn once for a color and a scale. Motion only turns, shifts and fades them.
-/// Units are those of the card, 290 x 188.
+/// Units are those of the card, 290 x 188. The one with two engines is wider: its right half is the left one in a mirror, with a common wheel.
 /// </summary>
 internal sealed class CardArt
 {
-    public const double Width = 290, Height = 188, Ground = 172;
+    public const double Width = 290, Wide = 2 * Machine.WheelX, Height = 188, Ground = 172;
     /// <summary>The pipe through which the boiler is filled.</summary>
     public const int Inlet = 31;
     private const double Gland = Machine.WheelY;
     private static readonly Brush Pin = Palette.Solid(46, 28, 14);
     private static readonly Pen Outline = Line(Palette.Solid(0, 0, 0, 130), 1), BrassEdge = Line(Palette.Solid(20, 14, 8, 170), .7);
-    public static readonly Rect TankGlass = new(16.4, 14.4, 115.2, 58.2), BoilerGlass = new(28.4, 109.4, 89.2, 43.2), Name = new(145, 6, 137, 31);
+    public static readonly Rect TankGlass = new(16.4, 14.4, 115.2, 58.2), BoilerGlass = new(28.4, 109.4, 89.2, 43.2);
+    public readonly Rect Name;
+    public readonly bool Twin;
+    public readonly double Full;
+    private double Plate => Twin ? 80 : 124; // Of the weekly clock.
     private readonly Palette colors;
     private readonly double scale;
 
@@ -30,35 +34,39 @@ internal sealed class CardArt
     public readonly Sprite Piston;
     /// <summary>The origin is the crosshead pin, the other end is the crank pin.</summary>
     public readonly Sprite Rod;
-    public readonly Sprite Puff, Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Steam, Drop, Even;
+    public readonly Sprite Bubble, Alarm, Heat, Flame, Core, Grate, Ember, Drop, Even;
+    /// <summary>For each engine: with two of them the steam has a slight tint, cold or warm, so that it is seen whose it is.</summary>
+    public readonly Sprite[] Puff, Steam;
     public readonly Brush Glass, Foam;
     public readonly Color Accent;
 
     /// <param name="Area">Where the picture lies around its origin.</param>
     public sealed record Sprite(ImageSource Image, Rect Area);
 
-    public CardArt(Color accent, double scale)
+    public CardArt(Color accent, double scale, bool twin = false)
     {
         (colors, Accent) = (new Palette(accent), accent);
-        this.scale = scale;
+        (this.scale, Twin, Full) = (scale, twin, twin ? Wide : Width);
+        Name = new(twin ? (Wide - 137) / 2 : 145, 6, 137, 31);
         (Glass, Foam) = (Palette.Solid(colors.Glass), Palette.Solid(colors.Foam));
-        var all = new Rect(0, 0, Width, Height);
-        var tank = Punch(Image(all, Back), new RectangleGeometry(TankGlass, 29.1, 29.1));
+        var all = new Rect(0, 0, Full, Height);
+        var tank = Punch(Image(all, Back), Holes(TankGlass, 29.1));
         var whole = Punch(Image(all, canvas =>
         {
             canvas.DrawImage(tank, Whole(tank));
             Front(canvas);
-        }), new RectangleGeometry(BoilerGlass, 21.6, 21.6));
+        }), Holes(BoilerGlass, 21.6));
         Card = Frozen(Image(all, canvas =>
         {
             canvas.DrawImage(whole, Whole(whole));
-            canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 52), 2.4), Shape("33,123 | CurveTo 50,112.5,35,116,42,112.5 | LineTo 72,112.5"));
+            Halves(canvas, _ => canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 52), 2.4), Shape("33,123 | CurveTo 50,112.5,35,116,42,112.5 | LineTo 72,112.5")));
         }));
         Wheel = Make(new Rect(-36, -36, 72, 72), Spokes);
         Rim = Make(new Rect(-40, -40, 80, 80), Ring);
         Piston = Make(new Rect(-4, -10, 48, 20), PistonAndRod);
         Rod = Make(new Rect(-5, -6, 66, 12), ConnectingRod);
-        Puff = Glowing(10.5, 9.3, (Color.FromArgb(255, 236, 243, 245), 0), (Color.FromArgb(153, 236, 243, 245), .5), (Color.FromArgb(0, 236, 243, 245), 1));
+        Color[] tints = twin ? [Palette.Rgb(184, 218, 255), Palette.Rgb(255, 214, 172)] : [Palette.Rgb(236, 243, 245)];
+        Puff = [.. tints.Select(tint => Glowing(10.5, 9.3, (tint, 0), (Palette.Alpha(tint, 153), .5), (Palette.Alpha(tint, 0), 1)))];
         Alarm = Glowing(46, 36, (Color.FromArgb(255, 235, 30, 42), 0), (Color.FromArgb(0, 235, 30, 42), 1));
         Heat = Glowing(52, 21, (Color.FromArgb(255, 255, 128, 40), 0), (Color.FromArgb(0, 255, 90, 20), 1));
         Bubble = Make(new Rect(-2.5, -2.5, 5, 5), canvas => canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Foam, 89)),
@@ -69,7 +77,7 @@ internal sealed class CardArt
             Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 140), .7), 50, Ground - 3, 46, 4, 1.5));
         Ember = Make(new Rect(53, Ground - 4, 40, 4), canvas => canvas.DrawLine(Round(Palette.Solid(255, 140, 50), 1),
             new Point(54, Ground - 2.4), new Point(92, Ground - 2.4)));
-        Steam = Make(new Rect(0, -8, 30, 16), canvas => canvas.DrawRectangle(Palette.Solid(226, 238, 240), null, new Rect(0, -8, 30, 16)));
+        Steam = [.. tints.Select(tint => Make(new Rect(0, -8, 30, 16), canvas => canvas.DrawRectangle(Palette.Solid(twin ? tint : Palette.Rgb(226, 238, 240)), null, new Rect(0, -8, 30, 16))))];
         // Where the water would stand if the quota were used evenly: a line across the glass, so that it is read as a level.
         Even = Make(new Rect(-62, -2, 124, 4), canvas =>
         {
@@ -108,9 +116,14 @@ internal sealed class CardArt
     // ---------------------------------------------------------------- the still parts
     private void Back(DrawingContext canvas)
     {
-        Box(canvas, colors.Card, Line(Palette.Solid(colors.Accent), 3), 1.5, 1.5, 287, 185, 11);
-        canvas.DrawEllipse(Palette.Glow((Palette.Alpha(colors.Accent, 46), 0), (Palette.Alpha(colors.Accent, 0), 1)), null, new Point(92, 82), 90, 78);
-        canvas.DrawRectangle(colors.Floor, null, new Rect(3, Ground, 284, 13));
+        Box(canvas, colors.Card, Line(Palette.Solid(colors.Accent), 3), 1.5, 1.5, Full - 3, 185, 11);
+        Halves(canvas, _ => canvas.DrawEllipse(Palette.Glow((Palette.Alpha(colors.Accent, 46), 0), (Palette.Alpha(colors.Accent, 0), 1)), null, new Point(92, 82), 90, 78));
+        canvas.DrawRectangle(colors.Floor, null, new Rect(3, Ground, Full - 6, 13));
+        Halves(canvas, _ => Tank(canvas));
+    }
+
+    private void Tank(DrawingContext canvas)
+    {
         Shadow(canvas, 76, 62, 6);
         // The tank hangs on a beam, so its bottom is in sight.
         Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 130), .7), 30, 2, 86, 3.5, 1.5);
@@ -126,21 +139,47 @@ internal sealed class CardArt
             foreach (var y in new[] { 11, 76 }) canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.Dark, 210)), null, new Point(x, y), 1, 1);
     }
 
+    /// <summary>With two engines everything is drawn once more in a mirror.</summary>
+    private void Halves(DrawingContext canvas, Action<bool> draw)
+    {
+        draw(false);
+        if (!Twin) return;
+        canvas.PushTransform(new MatrixTransform(-1, 0, 0, 1, Wide, 0));
+        draw(true);
+        canvas.Pop();
+    }
+
+    private Geometry Holes(Rect glass, double radius)
+    {
+        var holes = new GeometryGroup { Children = { new RectangleGeometry(glass, radius, radius) } };
+        if (Twin) holes.Children.Add(new RectangleGeometry(new Rect(Wide - glass.Right, glass.Top, glass.Width, glass.Height), radius, radius));
+        return holes;
+    }
+
     private void Front(DrawingContext canvas)
+    {
+        Shadow(canvas, Machine.WheelX, 42, 6);
+        Halves(canvas, mirrored => Engine(canvas, mirrored));
+        Box(canvas, Palette.Solid(0, 0, 0, 90), null, Name.X + 1, Name.Y + 2, Name.Width, Name.Height, 9);
+        Box(canvas, Palette.Solid(Palette.Mix(colors.Accent, Palette.Rgb(7, 9, 11), .8)), null, Name.X, Name.Y, Name.Width, Name.Height, 9);
+        // The wheel stand and the place of the wheel.
+        Leg(canvas, 239, 244, 126, 215, 230);
+        Leg(canvas, 246, 251, 126, 260, 275);
+        canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.CardLow, 120)), null, new Point(Machine.WheelX, Machine.WheelY), 33, 33);
+    }
+
+    private void Engine(DrawingContext canvas, bool mirrored)
     {
         canvas.DrawGeometry(null, Round(Palette.Solid(255, 255, 255, 50), 2.6), Shape("22,36 | CurveTo 47,18,25,26,35,18 | LineTo 84,18"));
         // Weekly supply: a short pipe leads from its clock into the tank. The sign with the name stands on the clock.
         Pipe(canvas, "158,54 | LineTo 136,54", 6);
         Flange(canvas, 138, 54, 4, 11);
-        foreach (var x in new[] { 186, 260 }) Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 120), .7), x, Name.Bottom, 5, 6, 1);
-        Box(canvas, Palette.Solid(0, 0, 0, 90), null, Name.X + 1, Name.Y + 2, Name.Width, Name.Height, 9);
-        Box(canvas, Palette.Solid(Palette.Mix(colors.Accent, Palette.Rgb(7, 9, 11), .8)), null, Name.X, Name.Y, Name.Width, Name.Height, 9);
+        foreach (var x in Twin ? new[] { 200 } : [186, 260]) Box(canvas, colors.Iron, Line(Palette.Solid(0, 0, 0, 120), .7), x, Name.Bottom, 5, 6, 1);
         // Supply of the 5-hour boiler: down from the tank through the clock.
-        Clock(canvas, 158, 54, 124);
+        Clock(canvas, 158, 54, Plate);
         Leg(canvas, 32, 45, 148, 24, 39);
         Leg(canvas, 101, 114, 148, 107, 122);
         Shadow(canvas, 160, 36, 5);
-        Shadow(canvas, 245, 42, 6);
         Pipe(canvas, "118,128 | LineTo 136,128", 6);
         Box(canvas, Palette.Solid(0, 0, 0, 90), null, 24.5, 107, 100, 54, 27);
         Box(canvas, colors.Steel, Outline, 23, 104, 100, 54, 27);
@@ -149,10 +188,8 @@ internal sealed class CardArt
         Pipe(canvas, $"{Inlet},76 | LineTo {Inlet},113", 6);
         Flange(canvas, Inlet, 106, 12, 4);
         Clock(canvas, Inlet, 91, 92);
-        // Base, wheel stand, crosshead guides, cylinder and its two exhaust pipes, one for each half.
-        Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), 134, Ground - 5, 150, 5, 1.5);
-        Leg(canvas, 239, 244, 126, 215, 230);
-        Leg(canvas, 246, 251, 126, 260, 275);
+        // Base, crosshead guides, cylinder and its two exhaust pipes, one for each half.
+        if (!mirrored) Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 120), .7), 134, Ground - 5, Twin ? Wide - 268 : 150, 5, 1.5);
         Leg(canvas, 141, 149, 134, 136, 147);
         Leg(canvas, 157, 165, 134, 159, 170);
         Leg(canvas, 194, 198, 130, 192, 200);
@@ -170,7 +207,6 @@ internal sealed class CardArt
         Flange(canvas, 138.5, Gland + 13, 7, 2.6);
         Flange(canvas, 171.5, Gland, 4, 11);
         foreach (var y in new[] { -7.8, 5.3 }) Box(canvas, colors.Steel, Line(Palette.Solid(0, 0, 0, 150), .6), 172, Gland + y, 29, 2.5, .8); // They end before the wheel.
-        canvas.DrawEllipse(Palette.Solid(Palette.Alpha(colors.CardLow, 120)), null, new Point(Machine.WheelX, Machine.WheelY), 33, 33);
     }
 
     private void Clock(DrawingContext canvas, double x, double y, double width)
@@ -303,7 +339,7 @@ internal sealed class CardArt
     /// <summary>Makes the inside of the shape transparent, with a smooth edge.</summary>
     private BitmapSource Punch(BitmapSource picture, Geometry hole)
     {
-        var mask = Image(new Rect(0, 0, Width, Height), canvas => canvas.DrawGeometry(Brushes.White, null, hole));
+        var mask = Image(new Rect(0, 0, Full, Height), canvas => canvas.DrawGeometry(Brushes.White, null, hole));
         var stride = picture.PixelWidth * 4;
         byte[] pixels = new byte[stride * picture.PixelHeight], holes = new byte[pixels.Length];
         picture.CopyPixels(pixels, stride, 0);

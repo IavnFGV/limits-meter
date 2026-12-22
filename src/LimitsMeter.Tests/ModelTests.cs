@@ -31,6 +31,31 @@ public class ModelTests
     }
 
     [Fact]
+    public void Two_engines_turn_one_wheel()
+    {
+        var twin = new Twin();
+        var alone = Speed(1, null);
+        Assert.Equal((1, 0), (twin.Held(false), twin.Held(true))); // The second one has let the wheel go.
+        Assert.True(Speed(1, .5) > alone);
+        Assert.Equal((1, 1), (twin.Held(false), twin.Held(true)));
+        Assert.Equal(Machine.RpmFor(.5), Speed(null, .5), 6);
+        Assert.Equal((0, 1), (twin.Held(false), twin.Held(true)));
+        Assert.Equal(0, Speed(null, null));
+        Assert.Equal((0, 1, false), (twin.Held(false), twin.Held(true), twin.Moving)); // At rest nothing changes.
+        twin.Aim(1, null);
+        Assert.True(twin.Moving);
+        twin.Settle();
+        Assert.Equal((1, 0), (twin.Held(false), twin.Held(true)));
+
+        double Speed(double? own, double? other)
+        {
+            twin.Aim(own, other);
+            for (var i = 0; i < 100; i++) twin.Step(.05);
+            return twin.Wheel.Rpm;
+        }
+    }
+
+    [Fact]
     public void Antigravity_shows_the_group_that_is_spent()
     {
         ServiceLimits Shown() => model[Service.Antigravity];
@@ -50,10 +75,8 @@ public class ModelTests
         Both(47, 58);
         Assert.False(model.Turned); // Both are spent: the one that goes faster.
         Assert.Equal(new LimitAlert(Service.Antigravity, true, 9, Other: false), Assert.Single(Both(9, 58)));
-        model.Pin(false);
-        Assert.Equal(new LimitAlert(Service.Antigravity, true, 8, Other: true), Assert.Single(Both(9, 8))); // Told although it is not on the card.
-        Assert.False(model.Turned);
-        model.Pin(true);
+        Assert.Equal(new LimitAlert(Service.Antigravity, true, 8, Other: true), Assert.Single(Both(9, 8)));
+        Assert.True(model.Turned);
         Assert.Equal(8, Shown().Now.Weekly);
         model.Accept(null, now += 60);
         Assert.Equal((true, 8), (model.Turned, Shown().Now.Weekly)); // One failed poll changes nothing.

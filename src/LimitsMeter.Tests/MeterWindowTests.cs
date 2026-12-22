@@ -30,7 +30,7 @@ public sealed class MeterWindowTests
                     Check(settings with { SimpleView = true }, cards: 0, 123);
                     Check(settings with { AntigravityShown = true, SimpleView = true }, cards: 0, 246); // Two of the four rows are of Antigravity.
                     Check(settings, cards: 2, 480);
-                    Check(settings with { AntigravityShown = true }, cards: 3, 732);
+                    Check(settings with { AntigravityShown = true }, cards: 3, 745);
                     Check(settings with { PanelSize = 200 }, cards: 2, 678);
                     Check(settings with { PanelSize = 200, SimpleView = true }, cards: 0, 123);
                     // The pasta is 360 wide, and an engine beside it grows to the same width.

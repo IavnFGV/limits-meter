@@ -27,7 +27,8 @@ public sealed class Meter
     private readonly Func<long> clock;
     private readonly Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask;
     private readonly Func<Task<Dictionary<Service, long>>> look;
-    private readonly Machine[] machines = [new(2.4, 0), new(.35, 2), new(1.2, 1)];
+    private readonly Machine[] machines = [new(2.4, 0), new(.35, 2), new(1.2, 1), new(1.2, 3)];
+    private static readonly (Service Service, bool Other)[] Sides = [(Service.Codex, false), (Service.Claude, false), (Service.Antigravity, false), (Service.Antigravity, true)];
     private readonly History history;
     private long demoWeek, demoHours, demoClock, nextPoll, nextLook, started;
     private int sample;
@@ -46,19 +47,7 @@ public sealed class Meter
         long Last(string? group) => this.history.Samples(Service.Antigravity, group) is { Count: > 0 } rows ? rows[^1].At : 0;
     }
 
-    /// <summary>Which group of Antigravity is shown; null is the one that is being spent.</summary>
-    public void Pin(bool? other)
-    {
-        var before = Model.Turned;
-        Model.Pin(other);
-        if (before == Model.Turned) return;
-        MachineOf(Service.Antigravity).Settle();
-        Aim();
-        ReadingsChanged?.Invoke();
-        Changed?.Invoke();
-    }
-
-    /// <summary>The name of the group on the card; null when the service has only one.</summary>
+    /// <summary>The name of the group that is being spent; null when the service has only one.</summary>
     public string? GroupOf(Service service) => service != Service.Antigravity || !Model.Grouped ? null : Model.Turned ? LimitModel.OtherGroup : LimitModel.OwnGroup;
 
     /// <summary>The services that are switched on. The others are not asked and give no alerts.</summary>
@@ -83,11 +72,16 @@ public sealed class Meter
     public bool Demo { get; }
     public bool Paused { get; private set; }
     public LimitModel Model { get; } = new();
-    public Machine MachineOf(Service service) => machines[(int)service];
+    /// <param name="other">The second engine of Antigravity.</param>
+    public Machine MachineOf(Service service, bool other = false) => machines[other ? 3 : (int)service];
+    /// <summary>The wheel that both engines of Antigravity turn.</summary>
+    public Twin Twin { get; } = new();
+    private ServiceLimits LimitsOf(Service service, bool other) => service == Service.Antigravity ? Model.GroupOf(other) : Model[service];
     /// <summary>A wheel turns or a boiler is being filled: frames are needed often.</summary>
-    public bool Moving => !Paused && Shown.Any(service => MachineOf(service).Moving);
+    public bool Moving => !Paused && Shown.Any(Turns);
+    public bool Turns(Service service) => MachineOf(service).Moving || service == Service.Antigravity && (MachineOf(service, true).Moving || Twin.Moving);
     /// <summary>Something is to be drawn again and again, at least the water.</summary>
-    public bool Alive(Service service) => !Paused && (MachineOf(service).Moving || Model[service].HasWater);
+    public bool Alive(Service service) => !Paused && (Turns(service) || Sides.Any(side => side.Service == service && LimitsOf(service, side.Other).HasWater));
     /// <summary>The numbers or the state of the machines have changed.</summary>
     public event Action? Changed;
     /// <summary>An actual poll or demo sample finished, including a failed reading.</summary>
@@ -113,7 +107,7 @@ public sealed class Meter
     public string? HintOf(Service service, bool weekly, bool tanks, bool? other = null)
     {
         var limits = other is { } group ? Model.GroupOf(group) : Model[service];
-        return CardText.Hint(limits, Now, weekly, history.Share(service, limits.Now.Account) ?? UsualShare, tanks);
+        return CardText.Hint(limits, Now, weekly, history.Share(service, limits.Now.Account) ?? UsualShare, tanks, day: other != null);
     }
 
     /// <summary>One group of Antigravity, for a card that shows both.</summary>
@@ -146,14 +140,20 @@ public sealed class Meter
     public void Frame(double seconds)
     {
         if (Paused) return;
-        foreach (var service in Shown.Where(Alive)) MachineOf(service).Step(seconds);
+        var alive = Shown.Where(Alive).ToArray();
+        foreach (var (service, other) in Sides.Where(side => alive.Contains(side.Service))) MachineOf(service, other).Step(seconds);
+        if (alive.Contains(Service.Antigravity)) Twin.Step(seconds);
     }
 
     /// <summary>A pause stops only the picture: the numbers go on.</summary>
     public void Pause(bool paused)
     {
         Paused = paused;
-        if (paused) foreach (var machine in machines) machine.Settle();
+        if (paused)
+        {
+            foreach (var machine in machines) machine.Settle();
+            Twin.Settle();
+        }
         Changed?.Invoke();
     }
 
@@ -215,11 +215,13 @@ public sealed class Meter
                     if (!limits.Failed && limits.Now.State == ReadingState.Ok) history.Add(service, limits.Now, now);
         if (!Paused)
         {
-            foreach (var service in LimitModel.Services)
-                if (Model[service] is { Blocked: false, RefilledFrom: { } from }) MachineOf(service).StartRefill(from);
-            foreach (var service in LimitModel.Services)
-                if (Model[service].Blocked || Model[service].Now.Short is null or 0) MachineOf(service).Settle(); // Nothing to pour any more.
-            foreach (var alert in alerts.Where(alert => alert.Service != Service.Antigravity || alert.Other == Model.Turned)) MachineOf(alert.Service).Flash(alert.Weekly);
+            foreach (var (service, other) in Sides)
+            {
+                var (limits, machine) = (LimitsOf(service, other), MachineOf(service, other));
+                if (limits is { Blocked: false, RefilledFrom: { } from }) machine.StartRefill(from);
+                if (limits.Blocked || limits.Now.Short is null or 0) machine.Settle(); // Nothing to pour any more.
+            }
+            foreach (var alert in alerts) MachineOf(alert.Service, alert.Other).Flash(alert.Weekly);
         }
         Aim();
         ReadingsChanged?.Invoke();
@@ -231,12 +233,15 @@ public sealed class Meter
 
     private void Aim()
     {
-        foreach (var service in LimitModel.Services)
+        foreach (var (service, other) in Sides) MachineOf(service, other).TargetRpm = Machine.RpmFor(Work(service, other));
+        Twin.Aim(Work(Service.Antigravity, false), Work(Service.Antigravity, true));
+
+        double? Work(Service service, bool other)
         {
-            var limits = Model[service];
+            var limits = LimitsOf(service, other);
             // No steam without water: an empty 5-hour quota stops the engine.
             var runs = limits.Now.Short is null ? limits.Now.Weekly != null : limits.Now.Short > 0;
-            MachineOf(service).TargetRpm = runs ? Machine.RpmFor(limits.Pace(Now)) : 0;
+            return runs ? limits.Pace(Now) : null;
         }
     }
 }

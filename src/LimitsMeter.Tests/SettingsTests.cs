@@ -67,8 +67,6 @@ public sealed class SettingsTests : IDisposable
         Assert.Contains("\"Pasta\"", System.IO.File.ReadAllText(File));
         var read = Settings.Load(File);
         Assert.Equal((Scene.Engine, Scene.Pasta, "cat"), (read.CodexScene, read.ClaudeScene, read.ClaudeEater));
-        Assert.True((chosen with { AntigravityGroup = Group.Others }).Save(File));
-        Assert.Equal(true, Settings.Load(File).Pinned);
         Assert.Equal((3, "Анти", Core.Pasta.Costume.Santa), (read.Shown().Length, read.AntigravityName, read.Costume));
     }
 
