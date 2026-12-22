@@ -128,22 +128,22 @@ public sealed class PastaTests
         var (juggler, rests) = (new Juggler(), Usual with { Pace = null });
         Go(3, Usual, rests);
         var (film, left, right) = Show(Usual, rests);
-        Assert.Equal((Pose.Eats, 0, false), (film.Pose, film.Guise!.On, film.Guise.Right)); // From his own bowl as he is.
+        Assert.Equal((Pose.Eats, 0, false, true), (film.Pose, film.Guise!.On, film.Guise.Right, film.UpsideDown)); // From his own bowl as he is.
         Assert.Equal((Pose.Eats, Pose.Idle), (left.Pose, right.Pose));
 
         Go(6, rests, Usual);
         (film, left, right) = Show(rests, Usual);
-        Assert.Equal((Pose.Eats, 1, true), (film.Pose, film.Guise!.On, film.Guise.Right));
+        Assert.Equal((Pose.Eats, 1, true, false), (film.Pose, film.Guise!.On, film.Guise.Right, film.UpsideDown));
         Assert.Equal((Pose.Idle, Pose.Eats), (left.Pose, right.Pose));
 
         var seen = new HashSet<(string Mask, bool Right)>();
-        for (var i = 0; i < 400; i++)
+        for (var i = 0; i < 600; i++)
         {
             Go(.1, Usual, Usual);
             (film, left, right) = Show(Usual, Usual);
             Assert.False(left.Pose == Pose.Eats && right.Pose == Pose.Eats); // He has one mouth.
             if (film.Pose != Pose.Eats) continue;
-            Assert.Equal(film.Guise!.Right ? 1 : 0, film.Guise.On);
+            Assert.Equal(film.Guise!.Right ? (1, 1, false) : (0, 0, true), (film.Guise.On, film.Guise.Turn, film.UpsideDown));
             seen.Add((film.Guise.Right ? film.Guise.Mask : "", film.Guise.Right));
         }
         Assert.Equal(3, seen.Count); // His own face and both masks.
@@ -215,7 +215,7 @@ public sealed class PastaTests
             foreach (var on in new[] { 0, .5, 1 })
             {
                 var card = new Card(Service.Antigravity, "Antigravity", "#7F9BE8", Usual, 60, 50, "Расход в пределах графика", NoteKind.None);
-                var frame = usual with { Costume = costume, Eater = "bat", UpsideDown = true, Pose = on == .5 ? Pose.Idle : Pose.Eats, Guise = new("shaggy", "monitor", false, on, on == 1) };
+                var frame = usual with { Costume = costume, Eater = "bat", UpsideDown = true, Pose = on == .5 ? Pose.Idle : Pose.Eats, Guise = new("shaggy", "monitor", false, on, on == 1 ? 1 : 0, on == 1) };
                 art.Wide(card, card, frame, frame, .75);
                 art.Film(frame, wide, .75);
                 canvas.Finish();

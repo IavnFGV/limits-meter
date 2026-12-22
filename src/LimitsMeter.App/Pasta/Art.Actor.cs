@@ -323,7 +323,6 @@ internal sealed partial class Art
             if (pose != Pose.Unmasks && guise is not { On: > 0 and < 1 } && !(busy && right2)) Hang(right, 1);
             if (!busy || right2) Hang(left, -1);
         }
-        if (guise != null) Pegs(guise);
         // While the hand is at the bowl he looks there: down and to its side.
         Dot gaze = m.Seen ? new(Clamp((headX - m.X) / 40, -1, 1), Clamp((m.Y - y) / 60, -1, 1)) : u < .5 ? new(-1, .8) : new(0, .2);
         if (right2) gaze = gaze with { X = -gaze.X };
@@ -362,10 +361,11 @@ internal sealed partial class Art
         Head(headX, y, pose switch { Pose.Idle => .05, Pose.Waits => Math.Sin(t * .8) * .03 - .04, _ => Math.Sin(u * Tau) * .035 }, mood);
         if (guise is { On: > 0 and < 1 }) // The hand brings the mask from its peg, or takes it back.
         {
-            var (k, peg) = (Ease(guise.On), PegOf(guise.Worn));
+            var (k, peg, sits) = (Ease(guise.On), PegOf(guise.Worn), guise.Turn >= 1);
+            if (sits) peg = new(peg.X, FilmHeight - 8 - peg.Y); // The peg stays where it is, only he has turned over.
             var (atX, atY) = (Lerp(peg.X, headX, k), Lerp(peg.Y, y, k) + Math.Sin(k * Math.PI) * 22);
             Arm(right, new(atX + 34, atY + 30), 1, wear, 66, 62);
-            At(atX, atY, Math.Sin(k * Math.PI) * .35, () => { var size = Lerp(PegSize, 1, k); c.Scale(size, size); Mask(guise.Mask, new(.1, 0, new(0, .2), .1, .3)); });
+            At(atX, atY, sits ? (1 - k) * Math.PI : Math.Sin(k * Math.PI) * .35, () => { var size = Lerp(PegSize, 1, k); c.Scale(size, size); Mask(guise.Mask, new(.1, 0, new(0, .2), .1, .3)); });
             At(atX + 34, atY + 30, .3, () => Fist(1, true, glove, false));
         }
         if (!eats) return;
@@ -390,16 +390,18 @@ internal sealed partial class Art
             HatFront(wear, guise.Mask, t);
         });
 
-        void Pegs(Guise all)
+    }
+
+    /// <summary>The masks that are not needed now. They hang head down, as their owner does.</summary>
+    private void Pegs(Guise all)
+    {
+        foreach (var second in new[] { false, true })
         {
-            foreach (var second in new[] { false, true })
-            {
-                if (all.On > 0 && all.Worn == second) continue;
-                var peg = PegOf(second);
-                Box(peg.X - 2.5, peg.Y - 34, 5, 12, 2);
-                Fill("#8a6a45");
-                At(peg.X, peg.Y, 0, () => { c.Scale(PegSize, PegSize); Mask(second ? all.Second : all.First, new(0, 0, new(0, .4), .62, 0)); });
-            }
+            if (all.On > 0 && all.Worn == second) continue;
+            var peg = PegOf(second);
+            Box(peg.X - 2.5, peg.Y - 34, 5, 12, 2);
+            Fill("#8a6a45");
+            At(peg.X, peg.Y, 0, () => { c.Scale(PegSize, PegSize); Mask(second ? all.Second : all.First, new(0, 0, new(0, .4), .62, 0)); });
         }
     }
 
@@ -422,11 +424,22 @@ internal sealed partial class Art
             At(150, 142, -.14 + Math.Sin(t * .6) * .012, () => { Mask(f.Eater, new(0, 0, new(0, .8), .72, 0)); HatFront(wear, f.Eater, t); });
             return;
         }
+        if (f.Guise is { } masks) Push(() => { Hang(); Pegs(masks); });
         Push(() =>
         {
-            if (f.UpsideDown) { c.Translate(0, FilmHeight - 8); c.Scale(1, -1); } // The hand still comes from the side of the bowl.
+            if (f.Guise is { Turn: > 0 and < 1 } guise) // Head over heels.
+            {
+                const double middle = (FilmHeight - 8) / 2;
+                c.Translate(154, middle);
+                c.Rotate(Math.PI * (1 - Ease(guise.Turn)));
+                c.Scale(.88, .88);
+                c.Translate(-154, -middle);
+            }
+            else if (f.UpsideDown) Hang(); // The hand still comes from the side of the bowl.
             Actor(f);
             if (f.Event == Happening.RefillWeek) RainOf(f.Part, FilmWidth, FilmHeight, 46);
         });
+
+        void Hang() { c.Translate(0, FilmHeight - 8); c.Scale(1, -1); }
     }
 }

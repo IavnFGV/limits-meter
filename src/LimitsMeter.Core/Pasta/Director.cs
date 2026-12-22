@@ -15,8 +15,9 @@ public sealed record Frame(State State, Pose Pose, Happening? Event, double Part
 /// <summary>The masks of the eater who has two bowls.</summary>
 /// <param name="Worn">Which of the two is on the face or on the way to it.</param>
 /// <param name="On">0 hangs aside, 1 is on the face.</param>
+/// <param name="Turn">0 hangs head down, 1 sits like everybody else; between them he turns over.</param>
 /// <param name="Right">Eats with the other hand, from the right bowl.</param>
-public sealed record Guise(string First, string Second, bool Worn, double On, bool Right)
+public sealed record Guise(string First, string Second, bool Worn, double On, double Turn, bool Right)
 {
     public string Mask => Worn ? Second : First;
 }

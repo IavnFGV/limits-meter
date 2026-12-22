@@ -339,7 +339,8 @@ internal sealed class MeterWindow : Window
             if (x < 0 || x >= (scene.Double ? Card.Wide : Card.Width) || y < 0 || y >= (scene.Double ? Card.Tall : Card.Height)) continue;
             if (x >= Card.Table && x < Card.Width) return (service, null, null);
             var high = y - (scene.Double ? Card.Lift : 0) < (Card.Height - Card.Footer) / 2;
-            return (service, high == (service == Service.Antigravity), scene.Double ? x > Card.Table : null);
+            var hangs = service == Service.Antigravity && !(scene.Double && x > Card.Table); // There the bowl is above the bottle.
+            return (service, high == hangs, scene.Double ? x > Card.Table : null);
         }
         foreach (var ((service, other), pace) in paces)
             if (pace.WeeklyAt(pace.Transform.Inverse!.Transform(dot - pace.Offset)) is { } weekly) return (service, weekly, IsDouble(service) ? other : null);

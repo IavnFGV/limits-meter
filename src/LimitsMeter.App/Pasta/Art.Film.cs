@@ -28,7 +28,7 @@ internal sealed partial class Art
             };
             Push(() =>
             {
-                if (f.UpsideDown) c.Translate(0, seen - FilmHeight); // His head is at the bottom: the line with the forecast must not hide it.
+                if (f.UpsideDown) c.Translate(0, (seen - FilmHeight) * (1 - (f.Guise?.Turn ?? 0))); // His head is at the bottom: the line with the forecast must not hide it.
                 zoom = 1 + (zoom - 1) * .5; // The column is narrow, so the camera comes half as close.
                 var (w, h) = (View / 2 / zoom, FilmHeight / 2 / zoom);
                 c.Translate(View / 2, FilmHeight / 2);
