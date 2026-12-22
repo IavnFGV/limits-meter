@@ -149,7 +149,8 @@ internal sealed class CardView : ContainerVisual
             var (begin, lamp, room) = !Double ? (0.0, 15.5, 254.0) : (other ? CardArt.Wide / 2 : 0, 11.5, 218.0);
             if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(begin + 5, 171, Double ? 235 : 280, 14.5), 6, 6);
             if (value.Kind != NoteKind.None) Lamp(begin + lamp, value.Kind == NoteKind.Alarm);
-            var wide = Format(value.Note, 12, Calm).Width;
+            var wide = Math.Max(Format(value.Note, 12, Calm).Width, Format(second?.Note ?? "", 12, Calm).Width); // Both halves in one size.
+            if (other) wide = Math.Max(wide, Format(text!.Note, 12, Calm).Width);
             var points = Math.Min(12, 12 * room / Math.Max(1, wide));
             Text(value.Note, points, begin + lamp + 9.5, 167 + (12 - points) * .8, value.Kind switch { NoteKind.Alarm => Warning, NoteKind.Caution => Amber, _ => Calm }, left: true);
 

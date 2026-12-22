@@ -46,8 +46,8 @@ internal sealed partial class Art
         Push(() => { c.Translate(second + Card.Table - Whole, Card.Lift); Numbers(other, right); });
         Name(LimitModel.OwnGroup, 12, left);
         Name(LimitModel.OtherGroup, second + Card.Table - Whole + 14, right);
-        Note(own, left, 0, Card.Wide / 2, Bottom + Card.Lift);
-        Note(other, right, Card.Wide / 2, Card.Wide / 2, Bottom + Card.Lift);
+        Note(own, left, 0, Card.Wide / 2, Bottom + Card.Lift, other.Note);
+        Note(other, right, Card.Wide / 2, Card.Wide / 2, Bottom + Card.Lift, own.Note);
         c.FillStyle = Clear(own.Color, .7);
         c.FillRect(Card.Wide / 2 - 1, Bottom + Card.Lift, 2, Card.Footer);
         Header(own, Works(left) ? left : right, (Card.Wide - 270) / 2, Card.Wide, Card.Wide);
@@ -397,11 +397,12 @@ internal sealed partial class Art
     }
 
     /// <summary>When the limit ends: the most important words, so they have the whole width.</summary>
-    private void Note(Card card, Frame f, double x, double width, double top)
+    /// <param name="beside">The line of the other half: both are of one size.</param>
+    private void Note(Card card, Frame f, double x, double width, double top, string beside = "")
     {
         c.FillStyle = "#0b0a09";
         c.FillRect(x, top, width, Card.Footer);
-        var size = Math.Min(23, 23 * (width - 28) / Math.Max(1, c.Measure(card.Note, 23, 700)));
+        var size = Math.Min(23, 23 * (width - 28) / Math.Max(1, Math.Max(c.Measure(card.Note, 23, 700), c.Measure(beside, 23, 700))));
         c.Text(card.Note, x + width / 2, top + 21.5, size, card.Kind switch
         {
             NoteKind.Alarm => Low, NoteKind.Caution => Amber, _ => f.State == State.NoData ? Dim : Good,

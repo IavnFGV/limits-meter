@@ -47,7 +47,7 @@ internal sealed class CardArt
     {
         (colors, Accent) = (new Palette(accent), accent);
         (this.scale, Twin, Full) = (scale, twin, twin ? Wide : Width);
-        Name = new(twin ? (Wide - 137) / 2 : 145, 6, 137, 31);
+        Name = twin ? new((Wide - 170) / 2, 6, 170, 31) : new(145, 6, 137, 31);
         (Glass, Foam) = (Palette.Solid(colors.Glass), Palette.Solid(colors.Foam));
         var all = new Rect(0, 0, Full, Height);
         var tank = Punch(Image(all, Back), Holes(TankGlass, 29.1));
