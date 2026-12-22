@@ -17,7 +17,7 @@ namespace LimitsMeter.App;
 /// <summary>The widget on the desktop. It is opaque: a transparent window would be copied through memory in every frame.</summary>
 internal sealed class MeterWindow : Window
 {
-    private const double EngineWidth = 290, EngineHeight = 191, FooterHeight = 17, Gap = 3;
+    private const double EngineWidth = 290, EngineHeight = 191, PaceHeight = 22, FooterHeight = 17, Gap = 3;
     private const int DisplayChanged = 0x7E, SettingChanged = 0x1A, ScaleChanged = 0x2E0, RightUp = 0x205;
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
@@ -32,6 +32,7 @@ internal sealed class MeterWindow : Window
     private Dictionary<Service, CardView> cards = [];
     private Dictionary<Service, PastaView> scenes = [];
     private Sprites? sprites;
+    private Dictionary<Service, PaceView> paces = [];
     private FooterView? footer;
     private SimpleView? simple;
     private IntPtr handle;
@@ -89,7 +90,7 @@ internal sealed class MeterWindow : Window
     private bool HasPasta => Shown.Any(service => settings.Of(service).Scene == Scene.Pasta);
     /// <summary>The scene with pasta is wider; engines beside it grow to the same width.</summary>
     private double Grown => HasPasta ? PastaView.Width / EngineWidth : 1;
-    private double HeightOf(Service service) => settings.Of(service).Scene == Scene.Pasta ? PastaView.Height + Gap : EngineHeight * Grown;
+    private double HeightOf(Service service) => (settings.Of(service).Scene == Scene.Pasta ? PastaView.Height + Gap : EngineHeight * Grown) + PaceHeight * Grown;
     private double TopOf(int row) => Shown.Take(row).Sum(HeightOf);
     private double FooterTop => TopOf(Shown.Length) - Grown;
     private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : EngineWidth * Grown) * Zoom),
@@ -149,6 +150,11 @@ internal sealed class MeterWindow : Window
                 : cards[service] = new CardView(new CardArt(Settings.ColorOf(look.Color)!.Value, Zoom * Grown), Logos.Of(service), Zoom * Grown) { Transform = new ScaleTransform(Grown, Grown) };
             card.Offset = new Vector(0, Math.Round(TopOf(i) * Zoom) / Zoom); // On a whole pixel, or a ready picture would be blurred.
             stage.Root.Children.Add(card);
+            var pace = paces[service] = new PaceView(Settings.ColorOf(look.Color)!.Value, Zoom * Grown)
+            {
+                Offset = new Vector(0, TopOf(i + 1) - (PaceHeight + 1) * Grown), Transform = new ScaleTransform(Grown, Grown),
+            };
+            stage.Root.Children.Add(pace);
         }
         footer = new FooterView(Zoom * Grown) { Offset = new Vector(0, FooterTop), Transform = new ScaleTransform(Grown, Grown) };
         stage.Root.Children.Add(footer);
@@ -158,7 +164,7 @@ internal sealed class MeterWindow : Window
     private void Clear()
     {
         stage.Root.Children.Clear();
-        (simple, footer, cards) = (null, null, []);
+        (simple, footer, cards, paces) = (null, null, [], []);
         foreach (var scene in scenes.Values) scene.Dispose();
         scenes = [];
         sprites?.Dispose();
@@ -220,6 +226,7 @@ internal sealed class MeterWindow : Window
             var (look, share) = (settings.Of(service), meter.ShareOf(service));
             scene.Write(Portion.Of(meter.Model[service], meter.Now, share), meter.TextOf(service, look.Name), look.Name, look.Color, costume, Rules.EaterOf(look.Eater, service));
         }
+        foreach (var (service, pace) in paces) pace.Write(Portion.Of(meter.Model[service], meter.Now, meter.ShareOf(service)));
         footer!.Write(meter.Footer);
         if (frames.IsEnabled && Alive) { Pace(); return; }
         frames.Stop();
@@ -353,6 +360,40 @@ internal sealed class MeterWindow : Window
         protected override int VisualChildrenCount => 1;
         protected override Visual GetVisualChild(int index) => Root;
         protected override HitTestResult HitTestCore(PointHitTestParameters point) => new PointHitTestResult(this, point.HitPoint);
+    }
+
+    /// <summary>Under every card: how fast the service spends its limits. It has a line of its own, so that the card has more room for the rest.</summary>
+    private sealed class PaceView(Color color, double dpi) : DrawingVisual
+    {
+        private static readonly FontFamily Family = new("Segoe UI");
+        private static readonly Typeface Plain = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            Strong = new(Family, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        private static readonly Brush Dim = Palette.Solid(190, 202, 206);
+        private readonly Brush ink = Palette.Solid(Palette.Mix(color, Colors.White, .55)), plate = Palette.Solid(Palette.Mix(color, Palette.Rgb(9, 12, 15), .84));
+        private readonly Pen edge = new(Palette.Solid(color), 1.2);
+        private string? drawn;
+
+        public void Write(Portion data)
+        {
+            (string Text, bool Loud)[] words = data.Pace is >= .005 and var pace
+                ? [("5 ч ", false), (Speed(pace), true), ("     неделя ", false), (Speed(pace * data.Share), true)]
+                : [(data.Known ? "сейчас расхода нет" : "расход неизвестен", false)];
+            var whole = string.Concat(words.Select(word => word.Text));
+            if (whole == drawn) return;
+            drawn = whole;
+            using var canvas = RenderOpen();
+            canvas.DrawRoundedRectangle(plate, edge, new Rect(1, .6, 288, PaceHeight - 3.2), 7, 7);
+            var parts = words.Select(word => new FormattedText(word.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                word.Loud ? Strong : Plain, word.Loud ? 14.5 : 13, word.Loud ? ink : Dim, dpi)).ToArray();
+            var x = 145 - parts.Sum(part => part.WidthIncludingTrailingWhitespace) / 2;
+            foreach (var part in parts)
+            {
+                canvas.DrawText(part, new Point(x, 14.2 - part.Baseline));
+                x += part.WidthIncludingTrailingWhitespace;
+            }
+
+            static string Speed(double value) => "-" + value.ToString(value < .1 ? "0.00" : "0.0", CultureInfo.InvariantCulture) + "%/мин";
+        }
     }
 
     private sealed class FooterView(double dpi) : DrawingVisual

@@ -365,35 +365,33 @@ internal sealed partial class Art
 
     private void Numbers(Card card, Frame f)
     {
-        const double Row = 146, right = Words;
+        const double right = Words;
+        var row = f.UpsideDown ? 153 : 134; // The week has one line more.
         var data = card.Data;
         c.FillStyle = "rgba(255,255,255,.13)";
-        c.FillRect(12, Row, right - 12, 1);
-        var moves = Works(f);
-        Column("5 часов", "5 ч", f.UpsideDown ? Row : 4, data.Short, card.Short, data.ShortLeft, Rules.ShortMinutes, "", data.Pace);
-        Column("неделя", "неделя", f.UpsideDown ? 4 : Row, data.Week, card.Week, data.WeekLeft, Rules.WeekMinutes, card.WeekReset, data.Pace * data.Share);
+        c.FillRect(12, row, right - 12, 1);
+        Column("5 часов", "5 ч", f.UpsideDown ? row : 4, data.Short, card.Short, data.ShortLeft, Rules.ShortMinutes, "");
+        Column("неделя", "неделя", f.UpsideDown ? 4 : row, data.Week, card.Week, data.WeekLeft, Rules.WeekMinutes, card.WeekReset);
 
-        void Column(string name, string brief, double y, double? told, double? shown, double? left, double whole, string reset, double? pace)
+        void Column(string name, string brief, double y, double? told, double? shown, double? left, double whole, string reset)
         {
             var low = told <= 10;
-            c.Text(low ? "! " + brief : name, 12, y + 17, 17.5, low ? Low : Dim);
-            if (told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance) c.Text(balance.Text, right, y + 17, 17, balance.Fits ? Good : Amber, 1);
-            Counter(shown, 8, y + 102, low ? Low : "#fff", low ? "#ff3b25" : card.Color, !moves ? .6 : low ? .5 + .5 * Beat(f, 1) : .85);
-            c.Text("сброс", 12, y + 121, 17, Dim, 0, 400);
-            c.Text(Rules.Wait(left), 17 + c.Measure("сброс", 17, 400), y + 121, 19.5, Light, 0, 700);
-            if (left != null && reset.Length > 0) Glow(reset, right - c.Measure(reset, 16, 600), y + 139, 16, Shade, 1, 600);
-            if (left != null) c.Text(reset, right, y + 139, 16, Light, 1);
-            if (moves && pace is >= .005 and var speed)
-                c.Text("-" + speed.ToString(speed < .1 ? "0.00" : "0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/мин", 12, y + 139, 17, low ? Low : Amber);
+            c.Text(low ? "! " + brief : name, 12, y + 18, 18.5, low ? Low : Dim);
+            if (told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance) c.Text(balance.Text, right, y + 18, Math.Min(18, 18 * (right - 20 - c.Measure(low ? "! " + brief : name, 18.5, 600)) / c.Measure(balance.Text, 18, 600)), balance.Fits ? Good : Amber, 1);
+            Counter(shown, 8, y + 106, low ? Low : "#fff", low ? "#ff3b25" : card.Color, !Works(f) ? .6 : low ? .5 + .5 * Beat(f, 1) : .85);
+            var (wait, start) = (Rules.Wait(left), 17 + c.Measure("сброс", 18.5, 400));
+            c.Text("сброс", 12, y + 128, 18.5, Dim, 0, 400);
+            c.Text(wait, start, y + 128, Math.Min(23, 23 * (right + 4 - start) / c.Measure(wait, 23, 700)), Light, 0, 700);
+            if (left != null) c.Text(reset, start, y + 147, 18.5, Light);
         }
     }
 
     /// <summary>As at a filling station: whole percents in full height, the tenths on a drum above the sign.</summary>
     private void Counter(double? value, double x, double y, string ink, string light, double strength)
     {
-        if (value is not { } number) { c.Text("--", x, y, 115, ink, 0, 700); return; }
+        if (value is not { } number) { c.Text("--", x, y, 118, ink, 0, 700); return; }
         var drum = Rules.DrumOf(number);
-        var (whole, size) = ($"{drum.Whole}", drum.Whole > 99 ? 92 : 115);
+        var (whole, size) = ($"{drum.Whole}", drum.Whole > 99 ? 95 : 118);
         var next = x + c.Measure(whole, size, 700) + 1;
         Glow("%", next + 2, y, 42, Shade, 1, 700); // These two stand before the glass.
         if (drum.Whole < 100 && number > 0) Glow($".{drum.Tenth}", next, y - 45, 44, Shade, .8, 700);
