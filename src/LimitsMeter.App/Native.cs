@@ -75,6 +75,17 @@ internal static class Native
         return string.Join(" | ", all.Order(StringComparer.Ordinal));
     }
 
+    /// <summary>How much of the screen under this place is free of the taskbar.</summary>
+    public static (double Width, double Height)? Room(Place? place, int width, int height)
+    {
+        var wanted = new Box { Left = place?.Left ?? 0, Top = place?.Top ?? 0 };
+        (wanted.Right, wanted.Bottom) = (wanted.Left + width, wanted.Top + height);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(place == null ? MonitorFromPoint(default, 1) : MonitorFromRect(ref wanted, 2), ref info)) return null;
+        var (across, down) = (info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top);
+        return across > 0 && down > 0 ? (across, down) : null;
+    }
+
     /// <summary>The same place, or the nearest one where the whole window can be seen.</summary>
     public static Place Fit(Place? place, int width, int height)
     {

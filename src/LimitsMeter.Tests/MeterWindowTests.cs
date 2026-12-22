@@ -36,6 +36,8 @@ public sealed class MeterWindowTests
                     Check(settings with { ClaudeScene = Scene.Pasta }, cards: 1, 608, scenes: 1);
                     Check(settings with { ClaudeScene = Scene.Pasta, ClaudeEater = "cat", Costume = Core.Pasta.Costume.Santa }, cards: 1, 608, scenes: 1);
                     Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 920, scenes: 3);
+                    // Higher than any screen: it becomes smaller and is not cut off.
+                    Check(settings with { Size = 400, CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 3680, scenes: 3);
                     Check(settings with { ClaudeScene = Scene.Pasta, SimpleView = true }, cards: 0, 123);
                     Check(settings, cards: 2, 480);
                 }
@@ -50,7 +52,11 @@ public sealed class MeterWindowTests
                     Assert.Equal(cards, root.Children.OfType<CardView>().Count());
                     Assert.Equal(scenes, root.Children.OfType<PastaView>().Count());
                     var source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle)!;
-                    Assert.Equal(height, Math.Round(source.CompositionTarget.TransformToDevice.M22 * window.Height));
+                    var scale = source.CompositionTarget.TransformToDevice.M22;
+                    var room = Math.Round(scale * System.Windows.SystemParameters.WorkArea.Height); // The build server has a small screen.
+                    Assert.Equal(Math.Min(height, room), Math.Round(scale * window.Height));
+                    var width = Math.Round(scale * window.Width);
+                    if (height == 3680) Assert.Equal(Math.Round(1440 * room / height), width, 2.0); // Of the same shape.
                 }
             }
             catch (Exception caught) { error = caught; }

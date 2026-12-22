@@ -85,7 +85,9 @@ internal sealed class MeterWindow : Window
     }
 
     private bool Simple => peek || settings.SimpleView;
-    private double Zoom => peek ? 1 : settings.Size / 100.0;
+    /// <summary>The chosen size, or less when the whole widget would not fit on the screen: Windows would cut off its end.</summary>
+    private double Zoom => peek ? 1 : Math.Min(settings.Size / 100.0, most);
+    private double most = double.MaxValue;
     private Service[] Shown => settings.Shown();
     private bool HasPasta => Shown.Any(service => settings.Of(service).Scene == Scene.Pasta);
     /// <summary>The scene with pasta is wider; engines beside it grow to the same width.</summary>
@@ -94,8 +96,8 @@ internal sealed class MeterWindow : Window
     private double PaceHeight(Service service) => PaceView.HeightFor(settings.PanelSize, settings.Of(service).Scene == Scene.Pasta);
     private double TopOf(int row) => Shown.Take(row).Sum(HeightOf);
     private double FooterTop => TopOf(Shown.Length) - Grown;
-    private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : EngineWidth * Grown) * Zoom),
-        (int)Math.Round((Simple ? SimpleView.Height(Shown.Length) : FooterTop + FooterHeight * Grown) * Zoom));
+    private (double Width, double Height) Natural => Simple ? (SimpleView.Width, SimpleView.Height(Shown.Length)) : (EngineWidth * Grown, FooterTop + FooterHeight * Grown);
+    private (int Width, int Height) Pixels => ((int)Math.Round(Natural.Width * Zoom), (int)Math.Round(Natural.Height * Zoom));
 
     public void ShowPeek()
     {
@@ -124,11 +126,23 @@ internal sealed class MeterWindow : Window
     private void Put()
     {
         if (handle == IntPtr.Zero) return;
+        if (!peek && Native.Room(settings.Places.GetValueOrDefault(Native.Monitors()), Pixels.Width, Pixels.Height) is var (roomWidth, roomHeight))
+            most = Math.Min(roomWidth / Natural.Width, roomHeight / Natural.Height);
         var (width, height) = Pixels;
         var place = peek ? Native.NearClock(width, height) : Native.Fit(settings.Places.GetValueOrDefault(Native.Monitors()), width, height);
         Native.Move(handle, place.Left, place.Top, width, height);
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         stage.Root.Transform = new ScaleTransform(Zoom / dpi, Zoom / dpi); // Sizes are in pixels, the same on every monitor.
+    }
+
+    /// <summary>The screen is another one: the pictures are made anew only when their size changes.</summary>
+    private void Refit()
+    {
+        var before = Zoom;
+        Put();
+        if (Zoom == before) return;
+        Build();
+        Draw();
     }
 
     /// <summary>All pictures are made here, once for these colors and this size.</summary>
@@ -326,6 +340,7 @@ internal sealed class MeterWindow : Window
         var place = Native.Fit(Native.PlaceOf(handle), width, height);
         Native.Move(handle, place.Left, place.Top, width, height);
         moved(place, Native.Monitors());
+        Refit(); // It may be another screen now.
     }
 
     private Service ServiceAt(double line)
@@ -345,7 +360,7 @@ internal sealed class MeterWindow : Window
             case DisplayChanged:
             case SettingChanged when (int)word == 0x2F: // The work area: the taskbar has moved.
             case ScaleChanged:
-                Dispatcher.BeginInvoke(Put, DispatcherPriority.Background); // After WPF has had its own say.
+                Dispatcher.BeginInvoke(Refit, DispatcherPriority.Background); // After WPF has had its own say.
                 break;
             case RightUp:
                 handled = true;
