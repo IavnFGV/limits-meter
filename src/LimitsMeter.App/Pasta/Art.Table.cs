@@ -9,7 +9,7 @@ internal sealed partial class Art
 {
     private const string Low = "#ff9184", Light = "#f7efdf", Dim = "#c3b59f", Amber = "#ffc45c", Good = "#b9dca6", Shade = "#05080a";
     private const double SpoutX = 229, SpoutY = 146, SpoutWide = 1.95, SpoutTall = 1.22, BowlX = 229, BowlY = 284, BowlSize = 1.38;
-    private const double Bottom = 290, DeskY = 256, Holder = SpoutY - 20 * SpoutTall; // Where the line with the forecast begins; the table; what holds the bottle.
+    private const double Bottom = Card.Height - Card.Footer, DeskY = 256, Holder = SpoutY - 20 * SpoutTall; // Where the line with the forecast begins; the table; what holds the bottle.
     private const double Edge = 156, Words = 187; // The hand is never drawn to the left of the first; the numbers stand before the vessels and end at the second.
     private const double Veil = .28; // The pasta and the sauce are quieter than the numbers.
     private static readonly Dictionary<Service, SKPath> Signs = LimitModel.Services.ToDictionary(service => service, service => SKPath.ParseSvgPathData(Logos.Outline(service)));
@@ -27,6 +27,7 @@ internal sealed partial class Art
         Vessels(card, f);
         Numbers(card, f);
         c.Restore();
+        Note(card, f);
         Header(card, f);
         c.Restore();
     }
@@ -350,60 +351,65 @@ internal sealed partial class Art
         });
     }
 
+    /// <summary>When the limit ends: the most important words, so they have the whole width.</summary>
+    private void Note(Card card, Frame f)
+    {
+        c.FillStyle = "#0b0a09";
+        c.FillRect(0, Bottom, Card.Width, Card.Footer);
+        var size = Math.Min(23, 23 * (Card.Width - 28) / Math.Max(1, c.Measure(card.Note, 23, 700)));
+        c.Text(card.Note, Card.Width / 2, Bottom + 21.5, size, card.Kind switch
+        {
+            NoteKind.Alarm => Low, NoteKind.Caution => Amber, _ => f.State == State.NoData ? Dim : Good,
+        }, .5, 700);
+    }
+
     private void Numbers(Card card, Frame f)
     {
-        const double Row = 147, right = Words;
+        const double Row = 146, right = Words;
         var data = card.Data;
         c.FillStyle = "rgba(255,255,255,.13)";
         c.FillRect(12, Row, right - 12, 1);
         var moves = Works(f);
-        Column("5 часов", "5 ч", f.UpsideDown ? Row : 5, data.Short, card.Short, data.ShortLeft, Rules.ShortMinutes, "", data.Pace);
-        Column("неделя", "неделя", f.UpsideDown ? 5 : Row, data.Week, card.Week, data.WeekLeft, Rules.WeekMinutes, card.WeekReset, data.Pace * data.Share);
-        c.FillStyle = "rgba(10,8,6,.82)";
-        c.FillRect(0, Bottom, Card.Table, Card.Height - Bottom);
-        var size = Math.Min(17, 17 * (Card.Table - 20) / Math.Max(1, c.Measure(card.Note, 17, 600)));
-        c.Text(card.Note, Card.Table / 2 + 2, 308, size, card.Kind switch
-        {
-            NoteKind.Alarm => Low, NoteKind.Caution => Amber, _ => f.State == State.NoData ? Dim : Good,
-        }, .5);
+        Column("5 часов", "5 ч", f.UpsideDown ? Row : 4, data.Short, card.Short, data.ShortLeft, Rules.ShortMinutes, "", data.Pace);
+        Column("неделя", "неделя", f.UpsideDown ? 4 : Row, data.Week, card.Week, data.WeekLeft, Rules.WeekMinutes, card.WeekReset, data.Pace * data.Share);
 
         void Column(string name, string brief, double y, double? told, double? shown, double? left, double whole, string reset, double? pace)
         {
             var low = told <= 10;
-            c.Text(low ? "! " + brief : name, 12, y + 15, 15.5, low ? Low : Dim);
-            if (told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance) c.Text(balance.Text, right, y + 15, 14, balance.Fits ? Good : Amber, 1);
-            Counter(shown, 8, y + 106, low ? Low : "#fff", low ? "#ff3b25" : card.Color, !moves ? .6 : low ? .5 + .5 * Beat(f, 1) : .85);
-            c.Text("сброс через", 12, y + 123, 13, Dim, 0, 400);
-            c.Text(Rules.Wait(left), 16 + c.Measure("сброс через", 13, 400), y + 123, 14, Light);
-            if (left != null && reset.Length > 0) Glow(reset, right - c.Measure(reset, 13, 400), y + 138, 13, Shade, 1, 400);
-            if (left != null) c.Text(reset, right, y + 138, 13, Dim, 1, 400);
+            c.Text(low ? "! " + brief : name, 12, y + 17, 17.5, low ? Low : Dim);
+            if (told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance) c.Text(balance.Text, right, y + 17, 17, balance.Fits ? Good : Amber, 1);
+            Counter(shown, 8, y + 102, low ? Low : "#fff", low ? "#ff3b25" : card.Color, !moves ? .6 : low ? .5 + .5 * Beat(f, 1) : .85);
+            c.Text("сброс", 12, y + 121, 17, Dim, 0, 400);
+            c.Text(Rules.Wait(left), 17 + c.Measure("сброс", 17, 400), y + 121, 19.5, Light, 0, 700);
+            if (left != null && reset.Length > 0) Glow(reset, right - c.Measure(reset, 16, 600), y + 139, 16, Shade, 1, 600);
+            if (left != null) c.Text(reset, right, y + 139, 16, Light, 1);
             if (moves && pace is >= .005 and var speed)
-                c.Text("-" + speed.ToString(speed < .1 ? "0.00" : "0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/мин", 12, y + 138, 14, low ? Low : Amber);
+                c.Text("-" + speed.ToString(speed < .1 ? "0.00" : "0.0", System.Globalization.CultureInfo.InvariantCulture) + "%/мин", 12, y + 139, 17, low ? Low : Amber);
         }
     }
 
     /// <summary>As at a filling station: whole percents in full height, the tenths on a drum above the sign.</summary>
     private void Counter(double? value, double x, double y, string ink, string light, double strength)
     {
-        if (value is not { } number) { c.Text("--", x, y, 122, ink, 0, 700); return; }
+        if (value is not { } number) { c.Text("--", x, y, 115, ink, 0, 700); return; }
         var drum = Rules.DrumOf(number);
-        var (whole, size) = ($"{drum.Whole}", drum.Whole > 99 ? 94 : 122);
+        var (whole, size) = ($"{drum.Whole}", drum.Whole > 99 ? 92 : 115);
         var next = x + c.Measure(whole, size, 700) + 1;
         Glow("%", next + 2, y, 42, Shade, 1, 700); // These two stand before the glass.
-        if (drum.Whole < 100 && number > 0) Glow($".{drum.Tenth}", next, y - 49, 47, Shade, .8, 700);
+        if (drum.Whole < 100 && number > 0) Glow($".{drum.Tenth}", next, y - 45, 44, Shade, .8, 700);
         Glow(whole, x, y, size, light, strength, 700);
-        if (drum.Whole < 100 && number > 0) Glow($".{drum.Tenth}", next, y - 49, 47, light, strength, 700);
+        if (drum.Whole < 100 && number > 0) Glow($".{drum.Tenth}", next, y - 45, 44, light, strength, 700);
         c.Text(whole, x, y, size, ink, 0, 700);
         if (drum.Whole < 100 && number > 0)
         {
-            c.Text(".", next, y - 49, 47, ink, 0, 700);
+            c.Text(".", next, y - 45, 44, ink, 0, 700);
             Push(() =>
             {
                 c.BeginPath();
-                c.Rect(next + 11, y - 87, 32, 45);
+                c.Rect(next + 10, y - 81, 31, 42);
                 c.Clip(); // The old digit goes down, the next one, smaller, comes from above.
-                c.Text($"{drum.Tenth}", next + 13, y - 49 + drum.Roll * 45, 47, ink, 0, 700);
-                if (drum.Roll > 0) c.Text($"{drum.Next}", next + 13, y - 94 + drum.Roll * 45, 47, ink, 0, 700);
+                c.Text($"{drum.Tenth}", next + 12.2, y - 45 + drum.Roll * 42, 44, ink, 0, 700);
+                if (drum.Roll > 0) c.Text($"{drum.Next}", next + 12.2, y - 87 + drum.Roll * 42, 44, ink, 0, 700);
             });
         }
         c.Text("%", next + 2, y, 42, ink, 0, 700);

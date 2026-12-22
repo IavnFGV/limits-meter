@@ -287,7 +287,7 @@ internal sealed class CardView : ContainerVisual
         else
         {
             Text(value.WeeklyLeft, value.WeeklyLeft.Length > 6 ? 10.5 : 12.5, 171, value.WeeklyLeft.Length > 6 ? 45.6 : 43.6, Plain, left: true);
-            Text(value.WeeklyReset, 8, 276, 54.5, Calm, right: true);
+            Text(value.WeeklyReset, value.WeeklyLeft.Length > 6 ? 8 : 9, 278, 54.2, Calm, right: true);
         }
         Text(value.ShortReset, value.ShortReset.Length > 7 ? 12 : 14, CardArt.Inlet + 49, 90.5, Plain);
         if (value.Kind == NoteKind.Alarm) canvas.DrawRoundedRectangle(Plate, null, new Rect(5, 171, 280, 14.5), 6, 6);
