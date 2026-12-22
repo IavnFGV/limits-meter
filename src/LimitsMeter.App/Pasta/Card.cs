@@ -6,7 +6,7 @@ namespace LimitsMeter.App.Pasta;
 /// <summary>Everything written on a card and the levels in its vessels.</summary>
 internal sealed record Card(Service Service, string Name, string Color, Portion Data, double? Week, double? Short, string WeekReset, string Note, NoteKind Kind)
 {
-    public const double Width = 480, Height = 300, Header = 30, Table = 292;
+    public const double Width = 480, Height = 320, Header = 50, Table = 292;
 
     public static Card For(Service service, string name, string color, Portion data, Director director, CardText text)
     {

@@ -137,7 +137,7 @@ public sealed class PastaTests
         frames.AddRange(new[] { Pose.Bars, Pose.Gone, Pose.Waits, Pose.Frozen, Pose.Idle }.Select(pose => usual with { Pose = pose, Part = pose == Pose.Frozen ? .52 : 0 }));
         frames.AddRange(Enum.GetValues<Happening>().Select(happening => usual with { Event = happening, Pose = happening == Happening.Unmask ? Pose.Unmasks : Pose.Cheers }));
 
-        const int columns = 10, width = 360, height = 225;
+        const int columns = 10, width = 360, height = 240;
         var rows = (frames.Count + columns - 1) / columns;
         using var sheet = SKSurface.Create(new SKImageInfo(columns * width, rows * height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var one = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
@@ -153,10 +153,11 @@ public sealed class PastaTests
             var card = new Card(service, $"{service}", new App.Settings().Of(service).Color, Usual, 60, 50, "вс 14:00", "Расход в пределах графика", NoteKind.None);
             art.Table(card, frames[i], .75);
             art.Film(frames[i], one, .75);
+            art.Border(card.Color, width, height, .75);
             canvas.Finish();
             using var picture = one.Snapshot();
             sheet.Canvas.DrawImage(picture, i % columns * width, i / columns * height, new SKSamplingOptions(SKFilterMode.Nearest));
-            using var film = one.Snapshot(new SKRectI(225, 30, width, height));
+            using var film = one.Snapshot(new SKRectI(225, 40, width, height));
             using var pixels = SKBitmap.FromImage(film);
             seen.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.GetPixelSpan())));
         }

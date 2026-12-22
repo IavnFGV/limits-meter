@@ -31,9 +31,9 @@ public sealed class MeterWindowTests
                     Check(settings, cards: 2, 398);
                     Check(settings with { AntigravityShown = true }, cards: 3, 589);
                     // The pasta is 360 wide, and an engine beside it grows to the same width.
-                    Check(settings with { ClaudeScene = Scene.Pasta }, cards: 1, 485, scenes: 1);
-                    Check(settings with { ClaudeScene = Scene.Pasta, ClaudeEater = "cat", Costume = Core.Pasta.Costume.Santa }, cards: 1, 485, scenes: 1);
-                    Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 704, scenes: 3);
+                    Check(settings with { ClaudeScene = Scene.Pasta }, cards: 1, 500, scenes: 1);
+                    Check(settings with { ClaudeScene = Scene.Pasta, ClaudeEater = "cat", Costume = Core.Pasta.Costume.Santa }, cards: 1, 500, scenes: 1);
+                    Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 749, scenes: 3);
                     Check(settings with { ClaudeScene = Scene.Pasta, SimpleView = true }, cards: 0, 123);
                     Check(settings, cards: 2, 398);
                 }

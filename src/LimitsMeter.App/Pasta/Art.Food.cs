@@ -65,7 +65,8 @@ internal sealed partial class Art
         }
     }
 
-    private void KetchupBottle(double x, double y, double level, bool up = false)
+    /// <param name="veil">How much the sauce is darkened, 0 to 1.</param>
+    private void KetchupBottle(double x, double y, double level, bool up = false, double veil = 0)
     {
         Push(() =>
         {
@@ -101,6 +102,7 @@ internal sealed partial class Art
                     c.BeginPath(); c.Ellipse(-9 + H(i + 80) * 18, -10 - H(i + 81) * 44, 1.4, 3, 0, 0, Tau);
                     Fill("rgba(170,30,15,.4)");
                 }
+                if (veil > 0) { c.FillStyle = Rgba(8, 12, 15, veil); c.FillRect(-20, -60, 40, 62); }
             });
             body(); Stroke("rgba(255,240,232,.8)", 1.3); c.LineCap = SKStrokeCap.Round; c.BeginPath(); c.MoveTo(-12.5, -8);
             c.LineTo(-12.5, -40); Stroke("rgba(255,255,255,.6)", 2.2);

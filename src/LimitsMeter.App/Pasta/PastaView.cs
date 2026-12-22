@@ -11,7 +11,7 @@ namespace LimitsMeter.App.Pasta;
 internal sealed class PastaView : DrawingVisual, IDisposable
 {
     /// <summary>At the size of 100%.</summary>
-    public const double Width = 360, Height = 225;
+    public const double Width = 360, Height = 240;
 
     private readonly Service service;
     private readonly WriteableBitmap picture;
@@ -81,6 +81,7 @@ internal sealed class PastaView : DrawingVisual, IDisposable
                 canvas.Target = surface.Canvas;
                 if (table) art.Table(card, frame, scale);
                 if (film) art.Film(frame, surface, scale);
+                art.Border(card.Color, picture.PixelWidth, picture.PixelHeight, scale); // Last: the film is drawn up to the edge.
                 surface.Canvas.Flush();
                 canvas.Finish();
             }
