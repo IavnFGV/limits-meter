@@ -10,7 +10,7 @@ public sealed class Cli(string dataFolder)
 
     public static string? Find(Service service)
     {
-        var name = service.ToString().ToLowerInvariant();
+        var name = service == Service.Antigravity ? "agy" : service.ToString().ToLowerInvariant();
         var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var folder in folders.Where(Path.IsPathFullyQualified))
             foreach (var extension in new[] { ".exe", ".cmd", ".bat" })
@@ -20,6 +20,7 @@ public sealed class Cli(string dataFolder)
         string[] usual =
         [
             Path.Combine(local, "Programs", "OpenAI", "Codex", "bin", name + ".exe"),
+            Path.Combine(local, "agy", "bin", name + ".exe"),
             Path.Combine(local, "Microsoft", "WinGet", "Links", name + ".exe"),
             Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE") ?? "", ".local", "bin", name + ".exe"),
             Path.Combine(Environment.GetEnvironmentVariable("APPDATA") ?? "", "npm", name + ".cmd"),
@@ -40,7 +41,12 @@ public sealed class Cli(string dataFolder)
     /// <summary>Runs the official installer of the program without a window. True when the program is there afterwards.</summary>
     public static async Task<bool> Install(Service service, CancellationToken stop)
     {
-        var address = service == Service.Claude ? "https://claude.ai/install.ps1" : "https://chatgpt.com/codex/install.ps1";
+        var address = service switch
+        {
+            Service.Claude => "https://claude.ai/install.ps1",
+            Service.Codex => "https://chatgpt.com/codex/install.ps1",
+            _ => "https://antigravity.google/cli/install.ps1",
+        };
         var start = new ProcessStartInfo(SystemFile(@"WindowsPowerShell\v1.0\powershell.exe"))
         {
             WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), UseShellExecute = false, CreateNoWindow = true,
@@ -85,11 +91,16 @@ public sealed class Cli(string dataFolder)
     }
 
     /// <summary>Runs to the end and returns everything printed.</summary>
-    public async Task<string> Run(string path, string arguments, CancellationToken stop)
+    public async Task<string> Run(string path, string arguments, CancellationToken stop) => (await RunBoth(path, arguments, stop)).Output;
+
+    /// <summary>The same with the beginning of what was printed as errors.</summary>
+    public async Task<(string Output, string Errors)> RunBoth(string path, string arguments, CancellationToken stop)
     {
         await using var talk = Start(path, arguments);
         talk.Process.StandardInput.Close();
-        return await talk.Process.StandardOutput.ReadToEndAsync(stop);
+        var output = await talk.Process.StandardOutput.ReadToEndAsync(stop);
+        await talk.Process.WaitForExitAsync(stop); // The errors are complete only now.
+        return (output, talk.Errors);
     }
 
     private static string SystemFile(string name) => Path.Combine(Environment.SystemDirectory, name);
@@ -97,12 +108,20 @@ public sealed class Cli(string dataFolder)
     /// <summary>A running program; leaving it ends only the process tree started here.</summary>
     public sealed class Conversation : IAsyncDisposable
     {
+        private const int ErrorsKept = 4000;
+        private readonly StringBuilder errors = new();
+
         public Process Process { get; }
+        public string Errors { get { lock (errors) return errors.ToString(); } }
 
         internal Conversation(Process process)
         {
             Process = process;
-            process.ErrorDataReceived += (_, _) => { }; // Read and dropped, or a full pipe would stop the program.
+            process.ErrorDataReceived += (_, line) => // Always read to the end, or a full pipe would stop the program.
+            {
+                lock (errors)
+                    if (line.Data != null && errors.Length < ErrorsKept) errors.AppendLine(line.Data);
+            };
             process.BeginErrorReadLine();
         }
 

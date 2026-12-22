@@ -4,7 +4,8 @@ namespace LimitsMeter.App;
 
 /// <param name="Text">Null is a line between groups.</param>
 /// <param name="Off">Seen but cannot be chosen.</param>
-internal sealed record MenuItem(string? Text, Action? Act = null, bool Checked = false, bool Main = false, bool Off = false);
+/// <param name="Inside">Opens these to the side instead of acting.</param>
+internal sealed record MenuItem(string? Text, Action? Act = null, bool Checked = false, bool Main = false, bool Off = false, IReadOnlyList<MenuItem>? Inside = null);
 
 /// <summary>A menu of Windows itself: keyboard, screen reader and high contrast work in it as everywhere.</summary>
 internal static class Menu
@@ -14,26 +15,36 @@ internal static class Menu
     public static void Show(IntPtr window, int x, int y, IReadOnlyList<MenuItem> items)
     {
         if (open) return;
-        const uint check = 0x08, gray = 0x01, separator = 0x800, returnCommand = 0x100, rightButton = 0x02;
-        var menu = CreatePopupMenu();
+        const uint check = 0x08, gray = 0x01, popup = 0x10, separator = 0x800, returnCommand = 0x100, rightButton = 0x02;
+        var all = new List<MenuItem>(); // The number of a line is its place here, from 1.
+        var menu = Fill(items);
         var chosen = 0;
         open = true;
         try
         {
-            for (var i = 0; i < items.Count; i++)
-            {
-                AppendMenu(menu, items[i].Text == null ? separator : (items[i].Checked ? check : 0) | (items[i].Off ? gray : 0), (nuint)(i + 1), items[i].Text);
-                if (items[i].Main) SetMenuDefaultItem(menu, (uint)(i + 1), 0);
-            }
             SetForegroundWindow(window); // Or a click elsewhere would not close the menu.
             chosen = TrackPopupMenuEx(menu, returnCommand | rightButton, x, y, window, IntPtr.Zero);
         }
         finally
         {
             open = false;
-            DestroyMenu(menu);
+            DestroyMenu(menu); // With everything inside.
         }
-        if (chosen > 0) items[chosen - 1].Act?.Invoke();
+        if (chosen > 0) all[chosen - 1].Act?.Invoke();
+
+        IntPtr Fill(IReadOnlyList<MenuItem> lines)
+        {
+            var list = CreatePopupMenu();
+            foreach (var line in lines)
+            {
+                all.Add(line);
+                var id = (uint)all.Count;
+                if (line.Inside is { } inside) AppendMenu(list, popup, (nuint)Fill(inside), line.Text);
+                else AppendMenu(list, line.Text == null ? separator : (line.Checked ? check : 0) | (line.Off ? gray : 0), id, line.Text);
+                if (line.Main) SetMenuDefaultItem(list, id, 0);
+            }
+            return list;
+        }
     }
 
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();

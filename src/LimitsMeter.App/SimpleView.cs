@@ -26,7 +26,7 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
     public static int Height(int rows) => (int)Math.Ceiling(rows * Row);
 
     /// <summary>Top to bottom: here Claude is the first.</summary>
-    public static Service[] Order(Settings settings) => [.. settings.Shown().Reverse()];
+    public static Service[] Order(Settings settings) => [.. settings.Shown().OrderBy(service => service switch { Service.Claude => 0, Service.Codex => 1, _ => 2 })];
 
     public void Write(Meter meter, Settings settings) => Write(meter, settings, new Rect(0, 0, Width, Height(settings.Shown().Length)), dpi);
 
@@ -34,9 +34,8 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
     public void Write(Meter meter, Settings settings, Rect bounds, double pixelsPerDip)
     {
         var now = meter.Now;
-        var rows = Order(settings).Select(service => service == Service.Claude
-            ? (Card: SimpleCard.For(settings.ClaudeName, meter.Model[service], now), Color: Settings.ColorOf(settings.ClaudeColor) ?? Palette.Rgb(215, 135, 99), Service: service)
-            : (Card: SimpleCard.For(settings.CodexName, meter.Model[service], now), Color: Settings.ColorOf(settings.CodexColor) ?? Palette.Rgb(69, 188, 175), Service: service)).ToArray();
+        var rows = Order(settings).Select(service => (Card: SimpleCard.For(settings.Of(service).Name, meter.Model[service], now),
+            Color: Settings.ColorOf(settings.Of(service).Color) ?? Colors.White, Service: service)).ToArray();
         if (drawn is { } old && old.Bounds == bounds && old.Dpi == pixelsPerDip && old.Rows.SequenceEqual(rows)) return;
 
         using var canvas = RenderOpen();

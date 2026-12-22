@@ -2,9 +2,17 @@ using System.IO;
 using System.Text.Json;
 using System.Windows.Media;
 using LimitsMeter.Core;
+using LimitsMeter.Core.Pasta;
 using Microsoft.Win32;
 
 namespace LimitsMeter.App;
+
+/// <summary>How one service looks on the desktop.</summary>
+public enum Scene { Engine, Pasta }
+
+/// <summary>What is chosen for one service.</summary>
+/// <param name="Eater">Who eats in the pasta scene; empty is the usual one of the service.</param>
+public sealed record Look(string Name, string Color, bool Shown, Scene Scene, string Eater);
 
 /// <summary>Where the widget stood, in pixels of the screen.</summary>
 public sealed record Place(int Left, int Top);
@@ -12,19 +20,31 @@ public sealed record Place(int Left, int Top);
 /// <summary>Everything the user can choose. Lives outside the folder of the program, so updates do not touch it.</summary>
 public sealed record Settings
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
     private const int PlacesKept = 10;
 
     public string CodexName { get; init; } = "Codex";
     public string ClaudeName { get; init; } = "Claude";
+    public string AntigravityName { get; init; } = "Antigravity";
     public string CodexColor { get; init; } = "#45BCAF";
     public string ClaudeColor { get; init; } = "#D78763";
+    public string AntigravityColor { get; init; } = "#7F9BE8";
     /// <summary>A service that is off is neither shown nor asked. At least one is always on.</summary>
     public bool CodexShown { get; init; } = true;
     public bool ClaudeShown { get; init; } = true;
+    /// <summary>Off at first: an update must not add to the widget by itself.</summary>
+    public bool AntigravityShown { get; init; }
+    public Scene CodexScene { get; init; }
+    public Scene ClaudeScene { get; init; }
+    public Scene AntigravityScene { get; init; }
+    public string CodexEater { get; init; } = "";
+    public string ClaudeEater { get; init; } = "";
+    public string AntigravityEater { get; init; } = "";
+    /// <summary>What the eaters wear; null is by the calendar.</summary>
+    public Costume? Costume { get; init; }
     /// <summary>Percent of the natural size, 290 x 398 pixels.</summary>
     public int Size { get; init; } = 100;
-    /// <summary>The way to connect Codex and Claude has been shown by itself once.</summary>
+    /// <summary>The way to connect the services has been shown by itself once.</summary>
     public bool Introduced { get; init; }
     public bool Topmost { get; init; }
     public bool Paused { get; init; }
@@ -40,7 +60,21 @@ public sealed record Settings
     public Dictionary<string, Place> Places { get; init; } = [];
 
     /// <summary>Top to bottom.</summary>
-    public Service[] Shown() => [.. LimitModel.Services.Where(service => service == Service.Codex ? CodexShown : ClaudeShown)];
+    public Service[] Shown() => [.. LimitModel.Services.Where(service => Of(service).Shown)];
+
+    public Look Of(Service service) => service switch
+    {
+        Service.Codex => new(CodexName, CodexColor, CodexShown, CodexScene, CodexEater),
+        Service.Claude => new(ClaudeName, ClaudeColor, ClaudeShown, ClaudeScene, ClaudeEater),
+        _ => new(AntigravityName, AntigravityColor, AntigravityShown, AntigravityScene, AntigravityEater),
+    };
+
+    public Settings With(Service service, Look look) => service switch
+    {
+        Service.Codex => this with { CodexName = look.Name, CodexColor = look.Color, CodexShown = look.Shown, CodexScene = look.Scene, CodexEater = look.Eater },
+        Service.Claude => this with { ClaudeName = look.Name, ClaudeColor = look.Color, ClaudeShown = look.Shown, ClaudeScene = look.Scene, ClaudeEater = look.Eater },
+        _ => this with { AntigravityName = look.Name, AntigravityColor = look.Color, AntigravityShown = look.Shown, AntigravityScene = look.Scene, AntigravityEater = look.Eater },
+    };
 
     public Settings With(string monitors, Place place)
     {
@@ -50,13 +84,26 @@ public sealed record Settings
     }
 
     /// <summary>A file edited by hand must not spoil the window.</summary>
-    private Settings Checked() => this with
+    private Settings Checked()
     {
-        CodexName = Name(CodexName, "Codex"), ClaudeName = Name(ClaudeName, "Claude"),
-        CodexColor = ColorOf(CodexColor) == null ? new Settings().CodexColor : CodexColor,
-        ClaudeColor = ColorOf(ClaudeColor) == null ? new Settings().ClaudeColor : ClaudeColor,
+        var (result, usual) = (this, new Settings());
+        foreach (var service in LimitModel.Services)
+        {
+            var (look, first) = (Of(service), usual.Of(service));
+            result = result.With(service, look with
+            {
+                Name = Name(look.Name, first.Name), Color = ColorOf(look.Color) == null ? first.Color : look.Color,
+                Scene = Enum.IsDefined(look.Scene) ? look.Scene : Scene.Engine, Eater = look.Eater ?? "",
+            });
+        }
+        return result.CheckedRest();
+    }
+
+    private Settings CheckedRest() => this with
+    {
+        Costume = Costume is { } costume && Enum.IsDefined(costume) ? costume : null,
         Size = Math.Clamp(Size, 50, 400), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
-        CodexShown = CodexShown || !ClaudeShown,
+        CodexShown = CodexShown || !(ClaudeShown || AntigravityShown),
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };
 
@@ -70,7 +117,7 @@ public sealed record Settings
 
     public static Settings Load(string path)
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(path))?.Checked() ?? new(); }
+        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json)?.Checked() ?? new(); }
         catch (JsonException)
         {
             try { File.Move(path, path + ".broken", overwrite: true); } // Somebody may want to repair it.

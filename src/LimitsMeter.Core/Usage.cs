@@ -7,9 +7,11 @@ namespace LimitsMeter.Core;
 /// <summary>
 /// Asks the official programs how much is left. They use their own sign-in; tokens are never read here.
 /// Codex: app-server, request account/rateLimits/read. Claude: -p /usage, a built-in command that does not call the model.
+/// Antigravity: agy usage, also without a model.
 /// </summary>
 public sealed class Usage(string dataFolder)
 {
+    public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Every flag keeps the question free: no session, no tools, no user settings, and no money to spend.</summary>
     public const string ClaudeArguments = "-p /usage --output-format json --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
@@ -31,7 +33,7 @@ public sealed class Usage(string dataFolder)
 
         async Task<string?> ReadAccount(Service service)
         {
-            if (Cli.Find(service) is not { } path) return null;
+            if (service == Service.Antigravity || Cli.Find(service) is not { } path) return null; // It does not tell the account.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
             try
@@ -50,7 +52,12 @@ public sealed class Usage(string dataFolder)
         limit.CancelAfter(TimeSpan.FromSeconds(40));
         try
         {
-            var row = service == Service.Codex ? await ReadCodex(path, limit.Token) : await ReadClaude(path, limit.Token);
+            var row = service switch
+            {
+                Service.Codex => await ReadCodex(path, limit.Token),
+                Service.Claude => await ReadClaude(path, limit.Token),
+                _ => await ReadAntigravity(path, limit.Token),
+            };
             stop.ThrowIfCancellationRequested();
             return row;
         }
@@ -132,17 +139,10 @@ public sealed class Usage(string dataFolder)
     {
         // If some version takes /usage for an ordinary question, it would spend the quota on every poll.
         // One such answer is enough: that version is not asked again.
-        var file = new FileInfo(path);
-        var version = FormattableString.Invariant($"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
-        var guard = Path.Combine(dataFolder, "claude-not-supported.txt");
-        if (File.Exists(guard) && await File.ReadAllTextAsync(guard, stop) == version) return new Reading(State: ReadingState.Old);
+        if (await Spends(Service.Claude, path, stop)) return new Reading(State: ReadingState.Old);
         if (Parse(await cli.Run(path, ClaudeArguments, stop)) is { } answer)
         {
-            if (Number(answer, "num_turns") > 0 || Number(answer, "total_cost_usd") > 0)
-            {
-                await File.WriteAllTextAsync(guard, version, CancellationToken.None);
-                return new Reading(State: ReadingState.Old);
-            }
+            if (Number(answer, "num_turns") > 0 || Number(answer, "total_cost_usd") > 0) return await NeverAgain(Service.Claude, path);
             if (answer.TryGetProperty("result", out var text) && FromClaude(text.ToString(), DateTime.Now) is { State: ReadingState.Ok } row)
             {
                 using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -195,7 +195,65 @@ public sealed class Usage(string dataFolder)
         return null;
     }
 
+    // ------------------------------------------------------------------ Antigravity
+    private async Task<Reading> ReadAntigravity(string path, CancellationToken stop)
+    {
+        if (await Spends(Service.Antigravity, path, stop)) return new Reading(State: ReadingState.Old);
+        var (output, errors) = await cli.RunBoth(path, AntigravityArguments, stop);
+        if (Parse(output) is { } answer)
+        {
+            if (Number(answer, "num_turns") > 0) return await NeverAgain(Service.Antigravity, path);
+            if (FromAntigravity(answer) is { State: ReadingState.Ok } row) return row;
+        }
+        if (errors.Contains("sign in", StringComparison.OrdinalIgnoreCase)) return new Reading(State: ReadingState.SignIn);
+        // A version before this command or this format.
+        return new Reading(State: Regex.IsMatch(errors, "unknown (command|flag)|flag provided but not defined", RegexOptions.IgnoreCase) ? ReadingState.Old : ReadingState.Error);
+    }
+
+    /// <summary>The limits of its own models, Gemini. Models of other companies are counted there separately and are not shown.</summary>
+    public static Reading FromAntigravity(JsonElement answer)
+    {
+        var row = new Reading();
+        if (Property(answer, "command") is not { } command || Property(command, "data") is not { } data
+            || Property(data, "groups") is not { ValueKind: JsonValueKind.Array } groups) return row;
+        foreach (var group in groups.EnumerateArray())
+        {
+            if (Property(group, "buckets") is not { ValueKind: JsonValueKind.Array } buckets) continue;
+            foreach (var bucket in buckets.EnumerateArray())
+            {
+                if (Identity(bucket, "id")?.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) != true || Number(bucket, "remaining_fraction") is not { } part) continue;
+                var left = Math.Round(Math.Clamp(part, 0, 1) * 100, 1);
+                long? reset = DateTimeOffset.TryParse(Identity(bucket, "reset_time"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time.ToUnixTimeSeconds() : null;
+                row = Identity(bucket, "window") switch
+                {
+                    "weekly" => row with { Weekly = left, WeeklyReset = reset },
+                    "5h" => row with { Short = left, ShortReset = reset },
+                    _ => row,
+                };
+            }
+        }
+        return Done(row);
+    }
+
     // ------------------------------------------------------------------ tools
+    /// <summary>This very file of the program has once taken the question for work and spent the quota.</summary>
+    private async Task<bool> Spends(Service service, string path, CancellationToken stop) =>
+        File.Exists(GuardOf(service)) && await File.ReadAllTextAsync(GuardOf(service), stop) == VersionOf(path);
+
+    private async Task<Reading> NeverAgain(Service service, string path)
+    {
+        await File.WriteAllTextAsync(GuardOf(service), VersionOf(path), CancellationToken.None);
+        return new Reading(State: ReadingState.Old);
+    }
+
+    private string GuardOf(Service service) => Path.Combine(dataFolder, $"{service.ToString().ToLowerInvariant()}-not-supported.txt");
+
+    private static string VersionOf(string path)
+    {
+        var file = new FileInfo(path);
+        return FormattableString.Invariant($"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
+    }
+
     private static bool CliFailure(Exception error) => error is OperationCanceledException or IOException or JsonException
         or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
 
@@ -234,19 +292,20 @@ public static class Activity
         {
             [Service.Codex] = Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(home, ".codex"), "sessions"),
             [Service.Claude] = Path.Combine(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Path.Combine(home, ".claude"), "projects"),
+            [Service.Antigravity] = Path.Combine(home, ".gemini", "antigravity-cli", "conversations"),
         };
         var ages = new Dictionary<Service, long>();
         foreach (var (service, folder) in folders)
-            if (Age(folder, DateTime.UtcNow) is { } age) ages[service] = age;
+            if (Age(folder, DateTime.UtcNow, service == Service.Antigravity ? "*.db*" : "*.jsonl") is { } age) ages[service] = age;
         return ages;
     }
 
-    public static long? Age(string folder, DateTime now)
+    public static long? Age(string folder, DateTime now, string files = "*.jsonl")
     {
         try
         {
             var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
-            var latest = new DirectoryInfo(folder).EnumerateFiles("*.jsonl", options).Select(file => file.LastWriteTimeUtc).DefaultIfEmpty().Max();
+            var latest = new DirectoryInfo(folder).EnumerateFiles(files, options).Select(file => file.LastWriteTimeUtc).DefaultIfEmpty().Max();
             return latest == default ? null : Math.Max(0, (long)(now - latest).TotalSeconds);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }

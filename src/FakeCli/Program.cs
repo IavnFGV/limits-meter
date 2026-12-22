@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-// Stands in for codex and claude in the tests.
+// Stands in for codex, claude and agy in the tests.
 var mode = Environment.GetEnvironmentVariable("FAKE_MODE");
 if (args[0] == "app-server")
 {
@@ -38,6 +38,25 @@ if (args[0] == "app-server")
             deferredAccount = null;
         }
     }
+    return 0;
+}
+if (args[0] == "usage")
+{
+    if (mode == "login")
+    {
+        Console.Error.WriteLine("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.");
+        return 1;
+    }
+    if (mode == "old")
+    {
+        Console.Error.WriteLine("Error: unknown flag: --output-format");
+        return 1;
+    }
+    Console.WriteLine("""
+        {"status":"SUCCESS","num_turns":TURNS,"command":{"name":"usage","data":{"groups":[
+        {"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.1579,"reset_time":"2026-12-25T19:13:14Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":1}]},
+        {"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-26T19:42:43Z"}]}]}}}
+        """.Replace("TURNS", mode == "spends" ? "1" : "0"));
     return 0;
 }
 if (args[0] == "auth")

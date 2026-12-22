@@ -47,7 +47,7 @@ try {
     Check ((Install $setup '/TASKS=autostart') -eq 0) 'installs silently'
     Check ((Get-Item $exe).VersionInfo.ProductVersion.StartsWith((Get-Version $setup))) 'the version is right'
     Check ((Get-ItemProperty $runKey).LimitsMeter -eq "`"$exe`"") 'it will start together with Windows'
-    Check ((Run $exe @('--check', "`"$work\accounts.txt`"")) -eq 0 -and @(Get-Content "$work\accounts.txt").Count -eq 2) 'it can ask codex and claude'
+    Check ((Run $exe @('--check', "`"$work\accounts.txt`"")) -eq 0 -and @(Get-Content "$work\accounts.txt").Count -eq 3) 'it can ask every service'
     Get-Content "$work\accounts.txt" | Out-Host
 
     '{"CodexName":"mine","Size":150}' | Set-Content "$demoData\settings.json" -Encoding ASCII

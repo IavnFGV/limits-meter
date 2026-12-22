@@ -16,7 +16,7 @@ public partial class ConnectPage : UserControl
         this.connections = connections;
         foreach (var connection in connections)
         {
-            (connection.Service == Service.Codex ? CodexCard : ClaudeCard).Use(connection);
+            CardOf(connection.Service).Use(connection);
             connection.Changed += Draw;
         }
         Draw();
@@ -31,15 +31,16 @@ public partial class ConnectPage : UserControl
     internal void Stop()
     {
         foreach (var connection in connections) connection.Changed -= Draw;
-        CodexCard.Stop();
-        ClaudeCard.Stop();
+        foreach (var connection in connections) CardOf(connection.Service).Stop();
     }
+
+    private ConnectCard CardOf(Service service) => service switch { Service.Codex => CodexCard, Service.Claude => ClaudeCard, _ => AntigravityCard };
 
     private void Draw()
     {
         var ready = connections.Any(connection => connection.Step == ConnectStep.Ready);
-        TitleText.Text = ready ? "Готово, виджет показывает лимиты" : "Подключите Claude или Codex";
-        IntroText.Text = ready ? "Окно можно закрыть. Вторую программу подключать не обязательно."
+        TitleText.Text = ready ? "Готово, виджет показывает лимиты" : "Подключите Claude, Codex или Antigravity";
+        IntroText.Text = ready ? "Окно можно закрыть. Остальные программы подключать не обязательно."
             : "Лимиты виджет узнаёт у программ самих сервисов. Подключите то, чем пользуетесь: хватит и одной.";
     }
 

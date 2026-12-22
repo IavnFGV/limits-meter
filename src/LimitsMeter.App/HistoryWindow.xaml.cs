@@ -43,6 +43,7 @@ internal sealed partial class HistoryWindow : Window
             choice.Checked += (_, _) => QueueRebuild();
         CodexOption.Checked += (_, _) => { RebuildAccountList(); QueueRebuild(); };
         ClaudeOption.Checked += (_, _) => { RebuildAccountList(); QueueRebuild(); };
+        AntigravityOption.Checked += (_, _) => { RebuildAccountList(); QueueRebuild(); };
         DarkOption.Checked += (_, _) => ThemeChanged(false);
         PaperOption.Checked += (_, _) => ThemeChanged(true);
         this.history.Changed += SampleChanged;
@@ -59,7 +60,7 @@ internal sealed partial class HistoryWindow : Window
         };
     }
 
-    private Service Selection => ClaudeOption.IsChecked == true ? Service.Claude : Service.Codex;
+    private Service Selection => ClaudeOption.IsChecked == true ? Service.Claude : AntigravityOption.IsChecked == true ? Service.Antigravity : Service.Codex;
     private AccountChoice SelectedAccount => AccountOption.SelectedItem as AccountChoice ?? AllAccounts;
 
     private void SampleChanged(Service service, string? account)

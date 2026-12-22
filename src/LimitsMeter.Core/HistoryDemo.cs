@@ -1,6 +1,6 @@
 namespace LimitsMeter.Core;
 
-/// <summary>Two fictional series; never reads from or writes to the app data folder.</summary>
+/// <summary>Fictional series of every service; never reads from or writes to the app data folder.</summary>
 public static class HistoryDemo
 {
     public static History Create(long now)
@@ -11,8 +11,8 @@ public static class HistoryDemo
         var weekReset = now + LimitModel.Week / 4;
         var shortReset = now + LimitModel.FiveHours / 4;
         var random = new Random(87);
-        var weekly = new double[2];
-        var shorter = new double[2];
+        var weekly = new double[LimitModel.Services.Count];
+        var shorter = new double[LimitModel.Services.Count];
         for (var at = now - 23 * 86400; at <= now; at += step)
         {
             var weekEnd = weekReset - (weekReset - at - 1) / LimitModel.Week * LimitModel.Week;

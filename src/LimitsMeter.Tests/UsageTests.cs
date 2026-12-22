@@ -43,10 +43,10 @@ public sealed class UsageTests : IDisposable
     }
 
     [Fact]
-    public async Task Asks_both_programs_and_stops_one_that_spends()
+    public async Task Asks_every_program_and_stops_one_that_spends()
     {
         var bin = Directory.CreateDirectory(Path.Combine(work, "bin")).FullName;
-        foreach (var name in new[] { "codex", "claude" }) // Scripts, as npm makes them.
+        foreach (var name in new[] { "codex", "claude", "agy" }) // Scripts, as npm makes them.
             File.WriteAllText(Path.Combine(bin, name + ".cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
         var calls = Path.Combine(work, "calls.txt");
         Environment.SetEnvironmentVariable("FAKE_CALLS", calls);
@@ -59,6 +59,7 @@ public sealed class UsageTests : IDisposable
         var rows = await Read("good");
         Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok, "codex@example.com"), Fields(rows[Service.Codex]));
         Assert.Equal((80, null, 90, null, ReadingState.Ok, "claude@example.com"), Fields(rows[Service.Claude]));
+        Assert.Equal((15.8, new DateTimeOffset(2026, 12, 25, 19, 13, 14, TimeSpan.Zero).ToUnixTimeSeconds(), 100, null, ReadingState.Ok, null), Fields(rows[Service.Antigravity]));
         // Every flag that keeps the question free has arrived.
         Assert.Equal(Usage.ClaudeArguments.Replace("\"\"", ""), File.ReadAllLines(calls)[0]);
         var quotaCalls = File.ReadAllLines(calls).Length;
@@ -75,7 +76,9 @@ public sealed class UsageTests : IDisposable
         rows = await Read("login");
         Assert.All(rows.Values, row => Assert.Equal(ReadingState.SignIn, row.State));
 
-        Assert.Equal(ReadingState.Old, (await Read("spends"))[Service.Claude].State);
+        Assert.Equal(ReadingState.Old, (await Read("old"))[Service.Antigravity].State);
+        rows = await Read("spends");
+        Assert.Equal((ReadingState.Old, ReadingState.Old), (rows[Service.Claude].State, rows[Service.Antigravity].State));
         var asked = File.ReadAllLines(calls).Length;
         Assert.Equal(ReadingState.Old, (await Read("spends"))[Service.Claude].State);
         Assert.Equal(asked, File.ReadAllLines(calls).Length); // Not asked again, so nothing more is spent.
@@ -83,7 +86,7 @@ public sealed class UsageTests : IDisposable
         Environment.SetEnvironmentVariable("PATH", Path.Combine(work, "nothing here"));
         Assert.All((await Read("good")).Values, row => Assert.Equal(ReadingState.Missing, row.State));
         // Fresh installations are found although PATH does not know them yet.
-        foreach (var (service, file) in new[] { (Service.Codex, @"Programs\OpenAI\Codex\bin\codex.exe"), (Service.Claude, @".local\bin\claude.exe") })
+        foreach (var (service, file) in new[] { (Service.Codex, @"Programs\OpenAI\Codex\bin\codex.exe"), (Service.Claude, @".local\bin\claude.exe"), (Service.Antigravity, @"agy\bin\agy.exe") })
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(work, file))!);
             File.WriteAllText(Path.Combine(work, file), "");
@@ -110,6 +113,7 @@ public sealed class UsageTests : IDisposable
             File.SetLastWriteTimeUtc(Path.Combine(folder, name), time.AddSeconds(-age));
         }
         Assert.Equal(40, Activity.Age(work, time));
+        Assert.Equal(1, Activity.Age(work, time, "*.txt"));
         Assert.Null(Activity.Age(Path.Combine(work, "none"), time));
     }
 }

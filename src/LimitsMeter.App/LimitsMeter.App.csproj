@@ -17,6 +17,9 @@
     <ProjectReference Include="..\AppSupport\AppSupport.csproj" />
     <ProjectReference Include="..\LimitsMeter.Core\LimitsMeter.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+  </ItemGroup>
   <!-- The desktop runtime also carries Windows Forms, which is not used here. -->
   <Target Name="LeaveOutWindowsForms" AfterTargets="ResolveRuntimePackAssets">
     <ItemGroup>
@@ -27,6 +30,8 @@
   <Target Name="DoNotPublishWindowsForms" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(WindowsForms)" />
+      <!-- Symbols of Skia alone are 100 MB. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'libSkiaSharp.pdb'" />
     </ItemGroup>
   </Target>
 </Project>

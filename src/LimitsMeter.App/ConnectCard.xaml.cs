@@ -25,11 +25,16 @@ public partial class ConnectCard : UserControl
 
     private void Draw()
     {
-        var (claude, row) = (connection!.Service == Service.Claude, connection.Reading);
+        var row = connection!.Reading;
+        var need = connection.Service switch
+        {
+            Service.Claude => "Нужна программа Claude Code и подписка Claude Pro или Max. Виджет сам скачает её с сайта claude.ai.",
+            Service.Codex => "Нужна программа Codex и аккаунт ChatGPT. Виджет сам скачает её с сайта chatgpt.com.",
+            _ => "Нужна программа Antigravity CLI и аккаунт Google. Виджет сам скачает её с сайта antigravity.google.",
+        };
         var (text, button) = connection.Step switch
         {
-            ConnectStep.Missing => ((claude ? "Нужна программа Claude Code и подписка Claude Pro или Max."
-                : "Нужна программа Codex и аккаунт ChatGPT.") + " Виджет сам скачает её с сайта " + (claude ? "claude.ai." : "chatgpt.com."), "Установить"),
+            ConnectStep.Missing => (need, "Установить"),
             ConnectStep.Installing => ("Скачиваю и устанавливаю. Это займёт несколько минут.", null),
             ConnectStep.InstallFailed => ("Не получилось установить. Проверьте интернет и попробуйте ещё раз или поставьте по инструкции.", "Попробовать ещё раз"),
             ConnectStep.SignIn => ("Программа установлена. Осталось войти в свой аккаунт.", "Войти"),
@@ -61,7 +66,12 @@ public partial class ConnectCard : UserControl
 
     private void Help(object sender, RoutedEventArgs e)
     {
-        var address = connection!.Service == Service.Claude ? "https://code.claude.com/docs/en/setup" : "https://developers.openai.com/codex/cli";
+        var address = connection!.Service switch
+        {
+            Service.Claude => "https://code.claude.com/docs/en/setup",
+            Service.Codex => "https://developers.openai.com/codex/cli",
+            _ => "https://antigravity.google/docs/cli/install",
+        };
         using var _ = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
     }
 }

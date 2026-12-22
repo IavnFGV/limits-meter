@@ -1,6 +1,6 @@
 namespace LimitsMeter.Core;
 
-public enum Service { Codex, Claude }
+public enum Service { Codex, Claude, Antigravity }
 
 /// <summary>Why there are numbers or not.</summary>
 public enum ReadingState { Ok, Missing, SignIn, Old, Error }
@@ -90,8 +90,8 @@ public sealed class LimitModel
     private static readonly int[] Schedule = [60, 120, 300, 600];
     private int tier, quiet;
 
-    public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude];
-    private readonly ServiceLimits[] limits = [new(), new()];
+    public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude, Service.Antigravity];
+    private readonly ServiceLimits[] limits = [new(), new(), new()];
     public ServiceLimits this[Service service] => limits[(int)service];
 
     /// <param name="ages">Seconds since each program last wrote to its session files; absent when unknown.</param>

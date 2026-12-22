@@ -176,7 +176,7 @@ public sealed class HistoryPlotTests
     }
 
     [Fact]
-    public void Synthetic_history_has_both_services_and_ranges_and_renders_in_both_themes()
+    public void Synthetic_history_has_every_service_and_ranges_and_renders_in_both_themes()
     {
         var demo = HistoryDemo.Create(Now);
         foreach (var service in LimitModel.Services)

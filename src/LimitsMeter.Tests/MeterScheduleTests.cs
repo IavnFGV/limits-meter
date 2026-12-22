@@ -57,7 +57,7 @@ public sealed class MeterScheduleTests
         Assert.Equal(["Claude"], asked);
         Assert.False(meter.Model[Service.Codex].Working(now)); // It works, but nobody wants to know.
         Assert.Equal((null, 50), (meter.Model[Service.Codex].Now.Weekly, meter.Model[Service.Claude].Now.Weekly));
-        meter.Show(LimitModel.Services);
+        meter.Show([Service.Codex, Service.Claude]);
         Assert.Equal(["Claude", "Codex+Claude"], asked);
         Assert.Equal(50, meter.Model[Service.Codex].Now.Weekly);
 
@@ -65,7 +65,7 @@ public sealed class MeterScheduleTests
         meter.Show([Service.Codex]);
         hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         meter.RefreshNow();
-        meter.Show(LimitModel.Services);
+        meter.Show([Service.Codex, Service.Claude]);
         Assert.Equal("Codex", asked[^1]);
         var (waiting, answered) = (hold, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         hold = null;

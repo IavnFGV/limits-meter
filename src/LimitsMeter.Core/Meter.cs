@@ -9,12 +9,16 @@ namespace LimitsMeter.Core;
 public sealed class Meter
 {
     private sealed record Sample(double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort,
-        ReadingState Codex = ReadingState.Ok, ReadingState Claude = ReadingState.Ok, long After = 60);
+        ReadingState Codex = ReadingState.Ok, ReadingState Claude = ReadingState.Ok, long After = 60,
+        double? AntigravityWeekly = null, double? AntigravityShort = null);
 
     private static readonly Sample[] Samples =
     [
-        new(94, 86, 55, 12), new(92, 82, 53, 10), new(89, 70, 52, 8), new(89, 100, 52, 100), new(20, 70, 20, 70), new(10, 100, 1, 50),
-        new(0, 42, 0, 42), new(100, 100, 100, 100), new(60, 0, 82, 64),
+        new(94, 86, 55, 12, AntigravityWeekly: 48, AntigravityShort: 77), new(92, 82, 53, 10, AntigravityWeekly: 47, AntigravityShort: 74),
+        new(89, 70, 52, 8, AntigravityWeekly: 45, AntigravityShort: 66), new(89, 100, 52, 100, AntigravityWeekly: 44, AntigravityShort: 60),
+        new(20, 70, 20, 70, AntigravityWeekly: 16, AntigravityShort: 100), new(10, 100, 1, 50, AntigravityWeekly: 9, AntigravityShort: 40),
+        new(0, 42, 0, 42, AntigravityWeekly: 0, AntigravityShort: 30), new(100, 100, 100, 100, AntigravityWeekly: 100, AntigravityShort: 100),
+        new(60, 0, 82, 64, AntigravityWeekly: 70, AntigravityShort: 0),
         new(null, null, null, null, ReadingState.Error, ReadingState.Error, After: 720), // The last good numbers stay for a while.
         new(null, null, null, null, ReadingState.Error, ReadingState.SignIn, After: 1500),
     ];
@@ -22,7 +26,7 @@ public sealed class Meter
     private readonly Func<long> clock;
     private readonly Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask;
     private readonly Func<Task<Dictionary<Service, long>>> look;
-    private readonly Machine[] machines = [new(2.4, 0), new(.35, 2)];
+    private readonly Machine[] machines = [new(2.4, 0), new(.35, 2), new(1.2, 1)];
     private readonly History history;
     private long demoWeek, demoHours, demoClock, nextPoll, nextLook, started;
     private int sample;
@@ -137,6 +141,7 @@ public sealed class Meter
         {
             [Service.Codex] = new(next.CodexWeekly, demoWeek, next.CodexShort, demoHours, State: next.Codex),
             [Service.Claude] = new(next.ClaudeWeekly, demoWeek, next.ClaudeShort, demoHours, State: next.Claude),
+            [Service.Antigravity] = new(next.AntigravityWeekly, demoWeek, next.AntigravityShort, demoHours, State: next.Codex),
         }, demoClock);
     }
 

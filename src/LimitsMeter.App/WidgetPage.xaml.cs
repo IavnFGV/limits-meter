@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using LimitsMeter.Core;
+using LimitsMeter.Core.Pasta;
 
 namespace LimitsMeter.App;
 
@@ -15,12 +16,22 @@ public partial class WidgetPage : UserControl
     private Func<Settings, bool>? apply;
     private Func<bool>? peekKeyAvailable;
     private Func<Service, double?>? share;
+    private readonly Dictionary<Service, ServiceRow> rows = [];
     private bool drawing;
 
     public WidgetPage()
     {
         InitializeComponent();
         PeekKeyBox.ItemsSource = Shortcuts;
+        CostumeBox.ItemsSource = Script.Costumes.Select(costume => costume.Name).Prepend("По календарю").ToArray();
+        foreach (var service in LimitModel.Services)
+        {
+            var row = new ServiceRow(service.ToString());
+            row.Changed += () => Edited(row, new RoutedEventArgs());
+            row.Choose += () => new EaterWindow(service, current!, value => apply!(value)) { Owner = Window.GetWindow(this) }.ShowDialog();
+            rows[service] = row;
+            ServiceList.Children.Add(row);
+        }
     }
 
     /// <param name="apply">False when the choice works but could not be saved.</param>
@@ -38,36 +49,25 @@ public partial class WidgetPage : UserControl
         TopmostBox.IsChecked = settings.Topmost;
         MotionBox.IsChecked = !settings.Paused;
         NotificationsBox.IsChecked = settings.Notifications;
-        (CodexBox.IsChecked, ClaudeBox.IsChecked) = (settings.CodexShown, settings.ClaudeShown);
+        foreach (var (service, row) in rows) row.Look = settings.Of(service);
         KeepOne();
-        ViewBox.SelectedIndex = settings.SimpleView ? 1 : 0;
+        SimpleBox.IsChecked = settings.SimpleView;
+        CostumeBox.SelectedIndex = settings.Costume is { } costume ? 1 + Array.FindIndex(Script.Costumes, item => item.Id == costume) : 0;
         PeekKeyBox.SelectedIndex = settings.PeekKey == "" ? 0 : settings.PeekKey[0] - 'A' + 1;
         SizeBox.ItemsSource = Sizes.Append(settings.Size).Distinct().Order().Select(size => $"{size} %").ToArray();
         SizeBox.SelectedItem = $"{settings.Size} %";
-        (CodexNameBox.Text, ClaudeNameBox.Text) = (settings.CodexName, settings.ClaudeName);
-        (CodexColorBox.Text, ClaudeColorBox.Text) = (settings.CodexColor, settings.ClaudeColor);
         ShareBox.Text = $"{settings.BoilerShare}";
         MeasuredText.Text = "По вашей истории: " + string.Join(", ", LimitModel.Services.Select(service =>
             $"{service} — {(share!(service) is { } part ? $"{part * 100:0} %" : "пока мало данных")}")) + ".";
         drawing = false;
-        DrawColors();
         DrawShortcut();
     }
 
     /// <summary>The last one cannot be switched off.</summary>
-    private void KeepOne() => (CodexBox.IsEnabled, ClaudeBox.IsEnabled) = (ClaudeBox.IsChecked == true, CodexBox.IsChecked == true);
-
-    private void DrawColors()
+    private void KeepOne()
     {
-        foreach (var (box, swatch) in new[] { (CodexColorBox, CodexSwatch), (ClaudeColorBox, ClaudeSwatch) })
-            swatch.Background = Settings.ColorOf(box.Text) is { } color ? new SolidColorBrush(color) : Brushes.Transparent;
-    }
-
-    private void ColorTyped(object sender, RoutedEventArgs e)
-    {
-        if (drawing) return;
-        DrawColors();
-        if (Settings.ColorOf(((TextBox)sender).Text) != null) Edited(sender, e); // Half a color is not a choice yet.
+        var only = rows.Values.Count(row => row.Look.Shown) == 1;
+        foreach (var row in rows.Values) row.Fixed = only && row.Look.Shown;
     }
 
     private void Edited(object sender, RoutedEventArgs e)
@@ -77,29 +77,27 @@ public partial class WidgetPage : UserControl
         var changed = old with
         {
             Topmost = TopmostBox.IsChecked == true, Paused = MotionBox.IsChecked != true, Notifications = NotificationsBox.IsChecked == true,
-            CodexShown = CodexBox.IsChecked == true, ClaudeShown = ClaudeBox.IsChecked == true,
-            SimpleView = ViewBox.SelectedIndex == 1,
+            SimpleView = SimpleBox.IsChecked == true, Costume = CostumeBox.SelectedIndex > 0 ? Script.Costumes[CostumeBox.SelectedIndex - 1].Id : null,
             PeekKey = PeekKeyBox.SelectedIndex <= 0 ? "" : ((char)('A' + PeekKeyBox.SelectedIndex - 1)).ToString(),
             Size = int.Parse(((string)SizeBox.SelectedItem).TrimEnd(' ', '%')),
-            CodexName = Text(CodexNameBox, old.CodexName), ClaudeName = Text(ClaudeNameBox, old.ClaudeName),
-            CodexColor = Settings.ColorOf(CodexColorBox.Text) != null ? CodexColorBox.Text : old.CodexColor,
-            ClaudeColor = Settings.ColorOf(ClaudeColorBox.Text) != null ? ClaudeColorBox.Text : old.ClaudeColor,
             BoilerShare = int.TryParse(ShareBox.Text, out var share) ? Math.Clamp(share, 0, 100) : old.BoilerShare,
         };
+        foreach (var (service, row) in rows) changed = changed.With(service, row.Look);
         if (changed != old)
         {
             Tell(apply!(changed));
             KeepOne();
             DrawShortcut();
         }
-
-        static string Text(TextBox box, string usual) => box.Text.Trim() is { Length: > 0 } text ? text : usual;
     }
 
     private void Restore(object sender, RoutedEventArgs e)
     {
         var usual = new Settings();
-        Tell(apply!(current!() with { CodexName = usual.CodexName, ClaudeName = usual.ClaudeName, CodexColor = usual.CodexColor, ClaudeColor = usual.ClaudeColor }));
+        var settings = current!();
+        foreach (var service in rows.Keys)
+            settings = settings.With(service, settings.Of(service) with { Name = usual.Of(service).Name, Color = usual.Of(service).Color });
+        Tell(apply!(settings));
         Draw();
     }
 

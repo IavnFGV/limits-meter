@@ -7,7 +7,9 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using LimitsMeter.App.Pasta;
 using LimitsMeter.Core;
+using LimitsMeter.Core.Pasta;
 using Microsoft.Win32;
 
 namespace LimitsMeter.App;
@@ -15,30 +17,33 @@ namespace LimitsMeter.App;
 /// <summary>The widget on the desktop. It is opaque: a transparent window would be copied through memory in every frame.</summary>
 internal sealed class MeterWindow : Window
 {
-    private const double FullWidth = 290, Second = 191, FooterHeight = 17;
+    private const double EngineWidth = 290, EngineHeight = 191, FooterHeight = 17, Gap = 3;
     private const int DisplayChanged = 0x7E, SettingChanged = 0x1A, ScaleChanged = 0x2E0, RightUp = 0x205;
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
     private readonly Func<IReadOnlyList<MenuItem>> menu;
     private readonly Action connect;
+    private readonly Action<Service>? choose;
     private readonly bool peek;
     private readonly Stage stage = new();
     private readonly DispatcherTimer frames, seconds;
     private readonly Stopwatch clock = new();
     private Settings settings;
     private Dictionary<Service, CardView> cards = [];
+    private Dictionary<Service, PastaView> scenes = [];
+    private Sprites? sprites;
     private FooterView? footer;
     private SimpleView? simple;
     private IntPtr handle;
     private bool covered, locked;
     private readonly DispatcherTimer rest = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly ToolTip hint = new() { Placement = PlacementMode.Mouse, MaxWidth = 330 };
-    private (Service Service, bool Weekly)? pointed;
+    private (Service Service, bool? Weekly)? pointed; // Neither: the eater.
 
-    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action connect, bool peek = false)
+    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action connect, Action<Service>? choose = null, bool peek = false)
     {
         (this.meter, this.settings, this.moved, this.menu, this.connect) = (meter, settings, moved, menu, connect);
-        this.peek = peek;
+        (this.choose, this.peek) = (choose, peek);
         Title = "Limits Meter";
         (WindowStyle, ResizeMode, ShowActivated) = (WindowStyle.None, ResizeMode.NoResize, false);
         Background = Palette.Solid(7, 11, 16);
@@ -73,6 +78,7 @@ internal sealed class MeterWindow : Window
             frames.Stop();
             seconds.Stop();
             Point(null);
+            Clear();
         };
         Plan();
     }
@@ -80,9 +86,14 @@ internal sealed class MeterWindow : Window
     private bool Simple => peek || settings.SimpleView;
     private double Zoom => peek ? 1 : settings.Size / 100.0;
     private Service[] Shown => settings.Shown();
-    private double FooterTop => Shown.Length * Second - 1;
-    private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : FullWidth) * Zoom),
-        (int)Math.Round((Simple ? SimpleView.Height(Shown.Length) : FooterTop + FooterHeight) * Zoom));
+    private bool HasPasta => Shown.Any(service => settings.Of(service).Scene == Scene.Pasta);
+    /// <summary>The scene with pasta is wider; engines beside it grow to the same width.</summary>
+    private double Grown => HasPasta ? PastaView.Width / EngineWidth : 1;
+    private double HeightOf(Service service) => settings.Of(service).Scene == Scene.Pasta ? PastaView.Height + Gap : EngineHeight * Grown;
+    private double TopOf(int row) => Shown.Take(row).Sum(HeightOf);
+    private double FooterTop => TopOf(Shown.Length) - Grown;
+    private (int Width, int Height) Pixels => ((int)Math.Round((Simple ? SimpleView.Width : EngineWidth * Grown) * Zoom),
+        (int)Math.Round((Simple ? SimpleView.Height(Shown.Length) : FooterTop + FooterHeight * Grown) * Zoom));
 
     public void ShowPeek()
     {
@@ -96,12 +107,15 @@ internal sealed class MeterWindow : Window
         var old = settings;
         settings = value;
         Topmost = peek || value.Topmost;
-        var other = !old.Shown().SequenceEqual(value.Shown());
+        var other = LimitModel.Services.Any(service => Plain(old.Of(service)) != Plain(value.Of(service)));
         if (!peek && (other || old.Size != value.Size || old.SimpleView != value.SimpleView)) Put();
-        if (other || (old.Size, old.SimpleView, old.CodexColor, old.ClaudeColor) != (value.Size, value.SimpleView, value.CodexColor, value.ClaudeColor)) Build();
+        if (other || old.Size != value.Size || old.SimpleView != value.SimpleView) Build();
         Plan();
         Draw();
     }
+
+    /// <summary>What needs new pictures when it changes.</summary>
+    private static (string, bool, Scene) Plain(Look look) => (look.Color, look.Shown, look.Scene);
 
     /// <summary>The place remembered for these monitors, or the nearest visible one.</summary>
     private void Put()
@@ -119,10 +133,7 @@ internal sealed class MeterWindow : Window
     {
         frames.Stop();
         Point(null);
-        stage.Root.Children.Clear();
-        simple = null;
-        cards = [];
-        footer = null;
+        Clear();
         if (Simple)
         {
             simple = new SimpleView(Zoom);
@@ -130,13 +141,28 @@ internal sealed class MeterWindow : Window
             Draw();
             return;
         }
-        cards = Shown.Select((service, i) => (service, new CardView(new CardArt(
-            Settings.ColorOf(service == Service.Codex ? settings.CodexColor : settings.ClaudeColor)!.Value, Zoom), Logos.Of(service), Zoom)
-            { Offset = new Vector(0, i * Second) })).ToDictionary(item => item.service, item => item.Item2);
-        footer = new FooterView(Zoom) { Offset = new Vector(0, FooterTop) };
-        foreach (var card in cards.Values) stage.Root.Children.Add(card);
+        for (var i = 0; i < Shown.Length; i++)
+        {
+            var (service, look) = (Shown[i], settings.Of(Shown[i]));
+            ContainerVisual card = look.Scene == Scene.Pasta
+                ? scenes[service] = new PastaView(service, Zoom, sprites ??= new Sprites(Math.Ceiling(Zoom * PastaView.Width / Card.Width * 1.5 * 2) / 2))
+                : cards[service] = new CardView(new CardArt(Settings.ColorOf(look.Color)!.Value, Zoom * Grown), Logos.Of(service), Zoom * Grown) { Transform = new ScaleTransform(Grown, Grown) };
+            card.Offset = new Vector(0, Math.Round(TopOf(i) * Zoom) / Zoom); // On a whole pixel, or a ready picture would be blurred.
+            stage.Root.Children.Add(card);
+        }
+        footer = new FooterView(Zoom * Grown) { Offset = new Vector(0, FooterTop), Transform = new ScaleTransform(Grown, Grown) };
         stage.Root.Children.Add(footer);
         Draw();
+    }
+
+    private void Clear()
+    {
+        stage.Root.Children.Clear();
+        (simple, footer, cards) = (null, null, []);
+        foreach (var scene in scenes.Values) scene.Dispose();
+        scenes = [];
+        sprites?.Dispose();
+        sprites = null;
     }
 
     private void Beat()
@@ -186,37 +212,46 @@ internal sealed class MeterWindow : Window
             simple?.Write(meter, settings);
             return;
         }
-        if (cards.Count == 0) return;
-        foreach (var service in cards.Keys)
-            cards[service].Write(meter.TextOf(service, service == Service.Codex ? settings.CodexName : settings.ClaudeName));
-        footer!.Write(meter.Footer);
-        var alive = cards.Keys.Any(meter.Alive);
-        if (frames.IsEnabled && alive) Pace();
-        else
+        if (cards.Count + scenes.Count == 0) return;
+        foreach (var (service, card) in cards) card.Write(meter.TextOf(service, settings.Of(service).Name));
+        var costume = settings.Costume is { } chosen ? Script.Costumes.First(item => item.Id == chosen) : Rules.CostumeOf(DateTime.Today);
+        foreach (var (service, scene) in scenes)
         {
-            frames.Stop();
-            foreach (var service in cards.Keys) Picture(service);
-            if (!alive || covered || locked) return;
-            Pace();
-            clock.Restart();
-            frames.Start();
+            var (look, share) = (settings.Of(service), meter.ShareOf(service));
+            scene.Write(Portion.Of(meter.Model[service], meter.Now, share), meter.TextOf(service, look.Name), look.Name, look.Color, costume, Rules.EaterOf(look.Eater, service));
         }
+        footer!.Write(meter.Footer);
+        if (frames.IsEnabled && Alive) { Pace(); return; }
+        frames.Stop();
+        foreach (var service in cards.Keys) Picture(service);
+        foreach (var scene in scenes.Values)
+            if (meter.Paused) scene.Settle();
+            else scene.Step(0);
+        if (!Alive || covered || locked) return;
+        Pace();
+        clock.Restart();
+        frames.Start();
     }
 
-    /// <summary>Use shorter frames while the engine moves so its spokes remain easy to follow.</summary>
+    private bool Alive => cards.Keys.Any(meter.Alive) || !meter.Paused && scenes.Values.Any(scene => scene.Period != null);
+
+    /// <summary>Use shorter frames while the engine moves so its spokes remain easy to follow. The film needs only 12 a second.</summary>
     private void Pace()
     {
-        var wanted = TimeSpan.FromMilliseconds(meter.Moving ? 30 : 100);
-        if (frames.Interval != wanted) frames.Interval = wanted;
+        var wanted = cards.Keys.Where(meter.Alive).Select(service => meter.MachineOf(service).Moving ? .03 : .1)
+            .Concat(meter.Paused ? [] : scenes.Values.Select(scene => scene.Period ?? 1)).DefaultIfEmpty(1).Min();
+        if (Math.Abs(frames.Interval.TotalSeconds - wanted) > .001) frames.Interval = TimeSpan.FromSeconds(wanted);
     }
 
     private void Frame()
     {
         var alive = cards.Keys.Where(meter.Alive).ToArray();
-        meter.Frame(Math.Min(.2, clock.Elapsed.TotalSeconds));
+        var passed = clock.Elapsed.TotalSeconds;
+        meter.Frame(Math.Min(.2, passed));
         clock.Restart();
         foreach (var service in alive) Picture(service);
-        if (cards.Keys.Any(meter.Alive)) Pace();
+        if (!meter.Paused) foreach (var scene in scenes.Values) scene.Step(passed);
+        if (Alive) Pace();
         else frames.Stop();
     }
 
@@ -227,21 +262,23 @@ internal sealed class MeterWindow : Window
         card.Flow(machine, limits, meter.ShareOf(service), meter.Now);
     }
 
-    private (Service, bool)? VesselAt(Point place)
+    private (Service, bool?)? VesselAt(Point place)
     {
         if (Simple) return null;
         var dot = stage.Root.Transform.Inverse!.Transform(place);
         foreach (var (service, card) in cards)
         {
-            var inside = dot - card.Offset;
+            var inside = card.Transform.Inverse!.Transform(dot - card.Offset);
             if (CardArt.TankGlass.Contains(inside)) return (service, true);
             if (CardArt.BoilerGlass.Contains(inside)) return (service, false);
         }
+        foreach (var (service, scene) in scenes)
+            if (dot - scene.Offset is { X: >= PastaView.Width * Card.Table / Card.Width, Y: >= 0 and < PastaView.Height }) return (service, null);
         return null;
     }
 
     /// <summary>The pointer is over another vessel or over none.</summary>
-    private void Point((Service, bool)? vessel)
+    private void Point((Service, bool?)? vessel)
     {
         if (vessel == pointed) return;
         pointed = vessel;
@@ -253,7 +290,7 @@ internal sealed class MeterWindow : Window
     private void Explain()
     {
         rest.Stop();
-        if (pointed is not var (service, weekly) || meter.HintOf(service, weekly) is not { } text) return;
+        if (pointed is not var (service, weekly) || (weekly is { } week ? meter.HintOf(service, week) : "Нажмите, чтобы выбрать, кто ест.") is not { } text) return;
         hint.Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         hint.IsOpen = true;
     }
@@ -271,6 +308,7 @@ internal sealed class MeterWindow : Window
         {
             if (low) meter.RefreshNow();
             else if (App.Unconnected(meter.Model[ServiceAt(line)].Now.State)) connect();
+            else if (!Simple && scenes.ContainsKey(ServiceAt(line))) choose?.Invoke(ServiceAt(line));
             return;
         }
         var (width, height) = Pixels;
@@ -281,8 +319,12 @@ internal sealed class MeterWindow : Window
 
     private Service ServiceAt(double line)
     {
-        var rows = Simple ? SimpleView.Order(settings) : Shown;
-        return rows[Math.Clamp((int)(line / (Simple ? SimpleView.Row : Second)), 0, rows.Length - 1)];
+        if (Simple)
+        {
+            var rows = SimpleView.Order(settings);
+            return rows[Math.Clamp((int)(line / SimpleView.Row), 0, rows.Length - 1)];
+        }
+        return Shown[Enumerable.Range(0, Shown.Length).Last(row => row == 0 || line >= TopOf(row))];
     }
 
     private IntPtr Receive(IntPtr window, int message, IntPtr word, IntPtr data, ref bool handled)

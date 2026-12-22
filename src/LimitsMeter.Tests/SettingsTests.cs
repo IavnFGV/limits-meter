@@ -55,6 +55,21 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal([Service.Codex], Settings.Load(File).Shown());
     }
 
+    [Fact]
+    public void Every_service_keeps_its_own_view_and_eater()
+    {
+        System.IO.File.WriteAllText(File, """{"CodexName":"mine","SimpleView":false}"""); // Written before there was a choice.
+        var old = Settings.Load(File);
+        Assert.Equal((Scene.Engine, "mine", false), (old.CodexScene, old.CodexName, old.AntigravityShown));
+        var chosen = old.With(Service.Claude, old.Of(Service.Claude) with { Scene = Scene.Pasta, Eater = "cat" })
+            .With(Service.Antigravity, old.Of(Service.Antigravity) with { Shown = true, Name = "Анти" }) with { Costume = Core.Pasta.Costume.Santa };
+        Assert.True(chosen.Save(File));
+        Assert.Contains("\"Pasta\"", System.IO.File.ReadAllText(File));
+        var read = Settings.Load(File);
+        Assert.Equal((Scene.Engine, Scene.Pasta, "cat"), (read.CodexScene, read.ClaudeScene, read.ClaudeEater));
+        Assert.Equal((3, "Анти", Core.Pasta.Costume.Santa), (read.Shown().Length, read.AntigravityName, read.Costume));
+    }
+
     [Theory]
     [InlineData("F12")]
     [InlineData("ю")]

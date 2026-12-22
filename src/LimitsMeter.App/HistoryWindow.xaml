@@ -153,6 +153,7 @@
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="CodexOption" GroupName="HistoryService" IsChecked="True" Content="Codex" Style="{StaticResource HistoryChoice}"/>
                     <RadioButton x:Name="ClaudeOption" GroupName="HistoryService" Content="Claude" Style="{StaticResource HistoryChoice}"/>
+                    <RadioButton x:Name="AntigravityOption" GroupName="HistoryService" Content="Antigravity" Style="{StaticResource HistoryChoice}"/>
                 </StackPanel>
             </Border>
             <ComboBox x:Name="AccountOption" Width="212" Margin="0,0,9,6" Style="{StaticResource HistoryAccountChoice}"

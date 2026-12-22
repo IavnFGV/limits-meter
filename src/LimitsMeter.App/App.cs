@@ -22,18 +22,19 @@ internal sealed partial class App : Application
     private readonly IReadOnlyList<Connection> connections;
     private readonly MeterWindow window;
     private readonly TrayIcon tray;
-    private readonly ReadingState[] states = [ReadingState.Ok, ReadingState.Ok];
+    private readonly ReadingState[] states = [.. LimitModel.Services.Select(_ => ReadingState.Ok)];
     private readonly Queue<DateTime> faults = [];
     private Settings settings;
     private SettingsWindow? settingsWindow;
     private HistoryWindow? historyWindow;
+    private EaterWindow? eaterWindow;
     private MeterWindow? peekWindow;
     private readonly DispatcherTimer peekTimeout = new() { Interval = TimeSpan.FromSeconds(5) };
 
     [STAThread]
     private static int Main(string[] arguments)
     {
-        // For the check of the installer: asks codex and claude once, without a window.
+        // For the check of the installer: asks every service once, without a window.
         if (arguments is ["--check", var file]) return Check(file);
         // --demo 3 starts with the third sample.
         var demo = arguments.Contains("--demo");
@@ -96,7 +97,7 @@ internal sealed partial class App : Application
         peekTimeout.Tick += (_, _) => StopPeek();
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
         meter.Changed += Told;
-        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, () => Open(Section.Connect));
+        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, () => Open(Section.Connect), Choose);
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => { peekTimeout.Stop(); tray.Dispose(); };
         SessionEnding += (_, _) => Shutdown();
@@ -122,6 +123,33 @@ internal sealed partial class App : Application
         if (!window.IsVisible) { ShowWidget(); return; }
         window.Hide();
         Change(settings with { WidgetVisible = false });
+    }
+
+    /// <summary>Who eats for this service.</summary>
+    private void Choose(Service service)
+    {
+        StopPeek();
+        eaterWindow?.Close();
+        eaterWindow = new EaterWindow(service, () => settings, Change);
+        eaterWindow.Closed += (window, _) => { if (window == eaterWindow) eaterWindow = null; };
+        eaterWindow.Show();
+        eaterWindow.Activate();
+    }
+
+    private IReadOnlyList<MenuItem> ItemsOf(Service service)
+    {
+        var look = settings.Of(service);
+        return
+        [
+            new("Показывать", () => Change(settings.With(service, look with { Shown = !look.Shown })), Checked: look.Shown, Off: look.Shown && settings.Shown().Length == 1),
+            new(null),
+            new("Паровая машина", () => Dress(Scene.Engine), Checked: look.Scene == Scene.Engine),
+            new("Макароны", () => Dress(Scene.Pasta), Checked: look.Scene == Scene.Pasta),
+            new("Кто ест…", () => Choose(service)),
+        ];
+
+        // A choice of a view means that it is to be seen.
+        void Dress(Scene scene) => Change(settings.With(service, look with { Scene = scene, Shown = true }) with { SimpleView = false });
     }
 
     private void Pin(bool simple)
@@ -165,16 +193,17 @@ internal sealed partial class App : Application
         new(window.IsVisible ? "Скрыть виджет" : "Показать виджет", ToggleWidget, Main: !window.IsVisible),
         new("Быстрый просмотр", Peek),
         new("Закрепить простой вид", () => Pin(true), Checked: window.IsVisible && settings.SimpleView),
-        new("Закрепить паровую машину", () => Pin(false), Checked: window.IsVisible && !settings.SimpleView),
+        new("Закрепить вид с анимацией", () => Pin(false), Checked: window.IsVisible && !settings.SimpleView),
         new("История замеров…", OpenHistory),
         new(null),
         new(meter.Demo ? "Следующий пример" : "Обновить данные", meter.RefreshNow),
-        new("Показывать Codex", () => Change(settings with { CodexShown = !settings.CodexShown }), Checked: settings.CodexShown, Off: !settings.ClaudeShown),
-        new("Показывать Claude", () => Change(settings with { ClaudeShown = !settings.ClaudeShown }), Checked: settings.ClaudeShown, Off: !settings.CodexShown),
-        new("Анимация паровой машины", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
+        new(null),
+        .. LimitModel.Services.Select(service => new MenuItem(service.ToString(), Inside: ItemsOf(service))),
+        new(null),
+        new("Анимация", () => Change(settings with { Paused = !settings.Paused }), Checked: !settings.Paused),
         new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
         new(null),
-        new("Подключить Codex и Claude…", () => Open(Section.Connect)),
+        new("Подключить сервисы…", () => Open(Section.Connect)),
         new(null),
         new("Настройки…", () => Open(Section.Widget)),
         new("Версия и обновления…", () => Open(Section.Update)),

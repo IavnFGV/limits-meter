@@ -7,7 +7,8 @@
             <TextBlock x:Name="TitleText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             <TextBlock x:Name="IntroText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,14"/>
             <local:ConnectCard x:Name="ClaudeCard" Margin="0,0,0,12"/>
-            <local:ConnectCard x:Name="CodexCard"/>
+            <local:ConnectCard x:Name="CodexCard" Margin="0,0,0,12"/>
+            <local:ConnectCard x:Name="AntigravityCard"/>
             <Button Content="Проверить снова" Click="Again" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,8,0,0"/>
         </StackPanel>
     </ScrollViewer>
