@@ -10,15 +10,16 @@ public sealed class Meter
 {
     private sealed record Sample(double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort,
         ReadingState Codex = ReadingState.Ok, ReadingState Claude = ReadingState.Ok, long After = 60,
-        double? AntigravityWeekly = null, double? AntigravityShort = null);
+        double? AntigravityWeekly = null, double? AntigravityShort = null, double? OtherWeekly = null, double? OtherShort = null);
 
     private static readonly Sample[] Samples =
     [
-        new(94, 86, 55, 12, AntigravityWeekly: 48, AntigravityShort: 77), new(92, 82, 53, 10, AntigravityWeekly: 47, AntigravityShort: 74),
-        new(89, 70, 52, 8, AntigravityWeekly: 45, AntigravityShort: 66), new(89, 100, 52, 100, AntigravityWeekly: 44, AntigravityShort: 60),
-        new(20, 70, 20, 70, AntigravityWeekly: 16, AntigravityShort: 100), new(10, 100, 1, 50, AntigravityWeekly: 9, AntigravityShort: 40),
-        new(0, 42, 0, 42, AntigravityWeekly: 0, AntigravityShort: 30), new(100, 100, 100, 100, AntigravityWeekly: 100, AntigravityShort: 100),
-        new(60, 0, 82, 64, AntigravityWeekly: 70, AntigravityShort: 0),
+        new(94, 86, 55, 12, AntigravityWeekly: 48, AntigravityShort: 77, OtherWeekly: 85, OtherShort: 60), new(92, 82, 53, 10, AntigravityWeekly: 47, AntigravityShort: 74, OtherWeekly: 85, OtherShort: 60),
+        // Now the other group of Antigravity is spent, and its card turns over.
+        new(89, 70, 52, 8, AntigravityWeekly: 47, AntigravityShort: 74, OtherWeekly: 83, OtherShort: 52), new(89, 100, 52, 100, AntigravityWeekly: 47, AntigravityShort: 74, OtherWeekly: 81, OtherShort: 45),
+        new(20, 70, 20, 70, AntigravityWeekly: 16, AntigravityShort: 100, OtherWeekly: 81, OtherShort: 100), new(10, 100, 1, 50, AntigravityWeekly: 9, AntigravityShort: 40, OtherWeekly: 81, OtherShort: 100),
+        new(0, 42, 0, 42, AntigravityWeekly: 0, AntigravityShort: 30, OtherWeekly: 80, OtherShort: 97), new(100, 100, 100, 100, AntigravityWeekly: 100, AntigravityShort: 100, OtherWeekly: 100, OtherShort: 100),
+        new(60, 0, 82, 64, AntigravityWeekly: 70, AntigravityShort: 0, OtherWeekly: 98, OtherShort: 90),
         new(null, null, null, null, ReadingState.Error, ReadingState.Error, After: 720), // The last good numbers stay for a while.
         new(null, null, null, null, ReadingState.Error, ReadingState.SignIn, After: 1500),
     ];
@@ -38,8 +39,27 @@ public sealed class Meter
         (Demo, this.clock, this.ask, this.look) = (demo, clock, ask, look);
         this.history = history ?? new History(null, 0);
         demoClock = clock() - 60;
+        // Until something is spent again, the group that was spent last.
+        if (Last(LimitModel.OtherGroup) > Last(null)) Model.Turn(true);
         if (demo) NextSample();
+
+        long Last(string? group) => this.history.Samples(Service.Antigravity, group) is { Count: > 0 } rows ? rows[^1].At : 0;
     }
+
+    /// <summary>Which group of Antigravity is shown; null is the one that is being spent.</summary>
+    public void Pin(bool? other)
+    {
+        var before = Model.Turned;
+        Model.Pin(other);
+        if (before == Model.Turned) return;
+        MachineOf(Service.Antigravity).Settle();
+        Aim();
+        ReadingsChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
+    /// <summary>The name of the group on the card; null when the service has only one.</summary>
+    public string? GroupOf(Service service) => service != Service.Antigravity || !Model.Grouped ? null : Model.Turned ? LimitModel.OtherGroup : LimitModel.OwnGroup;
 
     /// <summary>The services that are switched on. The others are not asked and give no alerts.</summary>
     public IReadOnlyList<Service> Shown { get; private set; } = LimitModel.Services;
@@ -141,7 +161,8 @@ public sealed class Meter
         {
             [Service.Codex] = new(next.CodexWeekly, demoWeek, next.CodexShort, demoHours, State: next.Codex),
             [Service.Claude] = new(next.ClaudeWeekly, demoWeek, next.ClaudeShort, demoHours, State: next.Claude),
-            [Service.Antigravity] = new(next.AntigravityWeekly, demoWeek, next.AntigravityShort, demoHours, State: next.Codex),
+            [Service.Antigravity] = new(next.AntigravityWeekly, demoWeek, next.AntigravityShort, demoHours, State: next.Codex)
+                { Other = next.OtherWeekly == null ? null : new(next.OtherWeekly, demoWeek + 86400, next.OtherShort, demoHours + 3600, State: next.Codex) },
         }, demoClock);
     }
 
@@ -177,21 +198,22 @@ public sealed class Meter
         nextPoll = Math.Max(now + 1, started + interval);
         if (!Demo)
             foreach (var service in LimitModel.Services)
-                if (!Model[service].Failed && Model[service].Now.State == ReadingState.Ok) history.Add(service, Model[service].Now, now);
+                foreach (var limits in service == Service.Antigravity ? [Model.GroupOf(false), Model.GroupOf(true)] : new[] { Model[service] })
+                    if (!limits.Failed && limits.Now.State == ReadingState.Ok) history.Add(service, limits.Now, now);
         if (!Paused)
         {
             foreach (var service in LimitModel.Services)
                 if (Model[service] is { Blocked: false, RefilledFrom: { } from }) MachineOf(service).StartRefill(from);
             foreach (var service in LimitModel.Services)
                 if (Model[service].Blocked || Model[service].Now.Short is null or 0) MachineOf(service).Settle(); // Nothing to pour any more.
-            foreach (var alert in alerts) MachineOf(alert.Service).Flash(alert.Weekly);
+            foreach (var alert in alerts.Where(alert => alert.Service != Service.Antigravity || alert.Other == Model.Turned)) MachineOf(alert.Service).Flash(alert.Weekly);
         }
         Aim();
         ReadingsChanged?.Invoke();
         Changed?.Invoke();
         if (alerts.Count > 0 && !Demo)
             Alert?.Invoke(string.Join("\n", alerts.Select(alert =>
-                $"{alert.Service}: лимит {(alert.Weekly ? "недели" : "5 часов")} на исходе, осталось {CardText.Percent(alert.Value)}")));
+                $"{alert.Service}{(alert.Service == Service.Antigravity && Model.Grouped ? $" ({(alert.Other ? LimitModel.OtherGroup : LimitModel.OwnGroup)})" : "")}: лимит {(alert.Weekly ? "недели" : "5 часов")} на исходе, осталось {CardText.Percent(alert.Value)}")));
     }
 
     private void Aim()

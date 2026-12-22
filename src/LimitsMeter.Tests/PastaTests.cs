@@ -43,9 +43,10 @@ public sealed class PastaTests
     public void Tells_time_and_balance_in_words()
     {
         Assert.Equal(["3 дн 10 ч", "2 ч 14 мин", "5 мин", "1 дн", "--"], new double?[] { 4920, 134, 4.2, 1440, null }.Select(Rules.Wait));
-        Assert.Equal(("запас 5%", true), (Rules.BalanceOf(55, 50)!.Value.Text, Rules.BalanceOf(55, 50)!.Value.Fits));
+        Assert.Equal(("можно быстрее", true), (Rules.BalanceOf(55, 50)!.Value.Text, Rules.BalanceOf(55, 50)!.Value.Fits));
         Assert.Equal(("ровно", true), (Rules.BalanceOf(48, 50)!.Value.Text, Rules.BalanceOf(48, 50)!.Value.Fits));
-        Assert.Equal(("перебор 3%", false), (Rules.BalanceOf(47, 50)!.Value.Text, Rules.BalanceOf(47, 50)!.Value.Fits));
+        Assert.Equal(("слишком быстро", false), (Rules.BalanceOf(47, 50)!.Value.Text, Rules.BalanceOf(47, 50)!.Value.Fits));
+        Assert.Equal("слишком быстро", (Rules.BalanceOf(80, 50)!.Value with { Ends = true }).Text); // The reserve will not last.
         Assert.Null(Rules.BalanceOf(47, Rules.Even(null, 300)));
     }
 
@@ -69,7 +70,7 @@ public sealed class PastaTests
         Assert.All(Enumerable.Range(0, 30), n => Assert.Equal(2, Rules.GlitchesOf(n, 2).Length));
         Assert.All(Enumerable.Range(0, 30), n => Assert.True(Assert.Single(Rules.GlitchesOf(n, 1)) <= Glitch.Eyes));
         Assert.Empty(Rules.GlitchesOf(5, 0));
-        Assert.Equal(("bat", "cat"), (Rules.EaterOf("nobody", Service.Antigravity), Rules.EaterOf("cat", Service.Codex)));
+        Assert.Equal(("bat", "frog", "cat"), (Rules.EaterOf("nobody", Service.Antigravity), Rules.EaterOf("", Service.Antigravity, other: true), Rules.EaterOf("cat", Service.Codex)));
     }
 
     [Fact]

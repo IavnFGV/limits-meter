@@ -60,6 +60,7 @@ public sealed class UsageTests : IDisposable
         Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok, "codex@example.com"), Fields(rows[Service.Codex]));
         Assert.Equal((80, null, 90, null, ReadingState.Ok, "claude@example.com"), Fields(rows[Service.Claude]));
         Assert.Equal((15.8, new DateTimeOffset(2026, 12, 25, 19, 13, 14, TimeSpan.Zero).ToUnixTimeSeconds(), 100, null, ReadingState.Ok, null), Fields(rows[Service.Antigravity]));
+        Assert.Equal((50, null), (rows[Service.Antigravity].Other!.Weekly, rows[Service.Antigravity].Other!.Short));
         // Every flag that keeps the question free has arrived.
         Assert.Equal(Usage.ClaudeArguments.Replace("\"\"", ""), File.ReadAllLines(calls)[0]);
         var quotaCalls = File.ReadAllLines(calls).Length;

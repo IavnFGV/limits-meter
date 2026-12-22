@@ -75,8 +75,8 @@ internal sealed partial class HistoryWindow : Window
     {
         var choices = new List<AccountChoice> { AllAccounts };
         choices.AddRange(history.Accounts(Selection).Order(StringComparer.OrdinalIgnoreCase)
-            .Select(account => new AccountChoice(account ?? "Без аккаунта", account)));
-        var want = selectedAccounts.GetValueOrDefault(Selection, AllAccounts);
+            .Select(account => new AccountChoice(account ?? (Selection == Service.Antigravity ? LimitModel.OwnGroup : "Без аккаунта"), account)));
+        var want = selectedAccounts.GetValueOrDefault(Selection, Selection == Service.Antigravity ? new(LimitModel.OwnGroup) : AllAccounts); // Its groups of limits have nothing in common.
         AccountOption.ItemsSource = choices;
         AccountOption.SelectedItem = choices.Contains(want) ? want : AllAccounts;
     }

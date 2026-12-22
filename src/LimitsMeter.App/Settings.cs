@@ -10,6 +10,9 @@ namespace LimitsMeter.App;
 /// <summary>How one service looks on the desktop.</summary>
 public enum Scene { Engine, Pasta }
 
+/// <summary>Which limits of Antigravity are on its card: of the models that work now, or always the same ones.</summary>
+public enum Group { Auto, Gemini, Others }
+
 /// <summary>What is chosen for one service.</summary>
 /// <param name="Eater">Who eats in the pasta scene; empty is the usual one of the service.</param>
 public sealed record Look(string Name, string Color, bool Shown, Scene Scene, string Eater);
@@ -40,6 +43,9 @@ public sealed record Settings
     public string CodexEater { get; init; } = "";
     public string ClaudeEater { get; init; } = "";
     public string AntigravityEater { get; init; } = "";
+    /// <summary>Eats when the models of other companies work there.</summary>
+    public string AntigravityOtherEater { get; init; } = "";
+    public Group AntigravityGroup { get; init; }
     /// <summary>What the eaters wear; null is by the calendar.</summary>
     public Costume? Costume { get; init; }
     /// <summary>Percent of the natural size, 290 x 480 pixels.</summary>
@@ -72,6 +78,15 @@ public sealed record Settings
         Service.Claude => new(ClaudeName, ClaudeColor, ClaudeShown, ClaudeScene, ClaudeEater),
         _ => new(AntigravityName, AntigravityColor, AntigravityShown, AntigravityScene, AntigravityEater),
     };
+
+    /// <param name="other">The second group of Antigravity: it has an eater of its own.</param>
+    public string EaterOf(Service service, bool other) =>
+        Core.Pasta.Rules.EaterOf(other ? AntigravityOtherEater : Of(service).Eater, service, other);
+
+    public Settings WithEater(Service service, bool other, string eater) =>
+        other ? this with { AntigravityOtherEater = eater } : With(service, Of(service) with { Eater = eater });
+
+    public bool? Pinned => AntigravityGroup switch { Group.Gemini => false, Group.Others => true, _ => null };
 
     public Settings With(Service service, Look look) => service switch
     {
@@ -112,6 +127,7 @@ public sealed record Settings
         Costume = Costume is { } costume && Enum.IsDefined(costume) ? costume : null,
         Size = Math.Clamp(Size, 50, 400), PanelSize = Math.Clamp(PanelSize, 50, 200), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
         CodexShown = CodexShown || !(ClaudeShown || AntigravityShown),
+        AntigravityOtherEater = AntigravityOtherEater ?? "", AntigravityGroup = Enum.IsDefined(AntigravityGroup) ? AntigravityGroup : Group.Auto,
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };
 

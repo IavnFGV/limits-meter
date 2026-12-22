@@ -34,7 +34,7 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
     public void Write(Meter meter, Settings settings, Rect bounds, double pixelsPerDip)
     {
         var now = meter.Now;
-        var rows = Order(settings).Select(service => (Card: SimpleCard.For(settings.Of(service).Name, meter.Model[service], now),
+        var rows = Order(settings).Select(service => (Card: SimpleCard.For(settings.Of(service).Name + (meter.GroupOf(service) is { } group ? $" · {group}" : ""), meter.Model[service], now),
             Color: Settings.ColorOf(settings.Of(service).Color) ?? Colors.White, Service: service)).ToArray();
         if (drawn is { } old && old.Bounds == bounds && old.Dpi == pixelsPerDip && old.Rows.SequenceEqual(rows)) return;
 
@@ -74,7 +74,9 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
             canvas.PushTransform(new MatrixTransform(sign / Logos.Side, 0, 0, sign / Logos.Side, Padding + 1, y + 12));
             canvas.DrawGeometry(logoBrush, null, Logos.Of(service));
             canvas.Pop();
-            Center(Format(card.Name, 14, Ink, bold: true, width: statusX - nameX - 7), nameX, y + 18);
+            var space = statusX - nameX - 7;
+            var size = Math.Clamp(14 * space / (Format(card.Name, 14, Ink, bold: true).Width + 1), 10.5, 14);
+            Center(Format(card.Name, size, Ink, bold: true, width: space), nameX, y + 18);
 
             var column = (right - Padding - ColumnGap) / 2;
             Gauge(card.Week, "Неделя", Padding);
@@ -91,10 +93,10 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
                 if (data.Reset.Length > 0)
                 {
                     var resetX = Math.Max(77, percentX + percent.Width + 4);
-                    var space = column - resetX;
+                    var rest = column - resetX;
                     var reset = Format(data.Reset, 11, Muted);
-                    if (reset.Width > space)
-                        reset = Format(data.Reset, Math.Max(9, 11 * space / (reset.Width + 1)), Muted, width: space);
+                    if (reset.Width > rest)
+                        reset = Format(data.Reset, Math.Max(9, 11 * rest / (reset.Width + 1)), Muted, width: rest);
                     Center(reset, x + resetX, lineY);
                 }
 

@@ -29,15 +29,15 @@ public sealed class MeterWindowTests
                     Check(settings with { ClaudeShown = false, SimpleView = true }, cards: 0, 62);
                     Check(settings with { SimpleView = true }, cards: 0, 123);
                     Check(settings, cards: 2, 480);
-                    Check(settings with { AntigravityShown = true }, cards: 3, 712);
+                    Check(settings with { AntigravityShown = true }, cards: 3, 732);
                     Check(settings with { PanelSize = 200 }, cards: 2, 678);
                     Check(settings with { PanelSize = 200, SimpleView = true }, cards: 0, 123);
                     // The pasta is 360 wide, and an engine beside it grows to the same width.
                     Check(settings with { ClaudeScene = Scene.Pasta }, cards: 1, 608, scenes: 1);
                     Check(settings with { ClaudeScene = Scene.Pasta, ClaudeEater = "cat", Costume = Core.Pasta.Costume.Santa }, cards: 1, 608, scenes: 1);
-                    Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 920, scenes: 3);
+                    Check(settings with { CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 943, scenes: 3);
                     // Higher than any screen: it becomes smaller and is not cut off.
-                    Check(settings with { Size = 400, CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 3680, scenes: 3);
+                    Check(settings with { Size = 400, CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta, AntigravityShown = true }, cards: 0, 3772, scenes: 3);
                     Check(settings with { ClaudeScene = Scene.Pasta, SimpleView = true }, cards: 0, 123);
                     Check(settings, cards: 2, 480);
                 }
@@ -56,7 +56,7 @@ public sealed class MeterWindowTests
                     var room = Math.Round(scale * System.Windows.SystemParameters.WorkArea.Height); // The build server has a small screen.
                     Assert.Equal(Math.Min(height, room), Math.Round(scale * window.Height));
                     var width = Math.Round(scale * window.Width);
-                    if (height == 3680) Assert.Equal(Math.Round(1440 * room / height), width, 2.0); // Of the same shape.
+                    if (height == 3772) Assert.Equal(Math.Round(1440 * room / height), width, 2.0); // Of the same shape.
                 }
             }
             catch (Exception caught) { error = caught; }

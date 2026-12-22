@@ -8,9 +8,13 @@ public enum ReadingState { Ok, Missing, SignIn, Old, Error }
 /// <summary>What one service has answered: percent left and time of the reset, in seconds since 1970.</summary>
 /// <param name="Account">Identity of the logged-in account the limits belong to, or null when unknown.</param>
 public sealed record Reading(double? Weekly = null, long? WeeklyReset = null, double? Short = null, long? ShortReset = null,
-    long? Observed = null, ReadingState State = ReadingState.Error, string? Account = null);
+    long? Observed = null, ReadingState State = ReadingState.Error, string? Account = null)
+{
+    /// <summary>Antigravity counts the models of other companies apart from its own: with a week and 5 hours of their own.</summary>
+    public Reading? Other { get; init; }
+}
 
-public sealed record LimitAlert(Service Service, bool Weekly, double Value);
+public sealed record LimitAlert(Service Service, bool Weekly, double Value, bool Other = false);
 
 /// <summary>What is known about one service.</summary>
 public sealed class ServiceLimits
@@ -38,6 +42,8 @@ public sealed class ServiceLimits
     /// <summary>At least one of the two vessels is not empty.</summary>
     public bool HasWater => !Blocked && (Now.Short > 0 || Now.Weekly > 0);
     internal double Measured;
+    /// <summary>How many percent the last poll has shown as spent, in both windows together.</summary>
+    internal double Dropped;
     internal long? ActiveUntil, DroppedAt;
 
     public bool Working(long now) => ActiveUntil is { } until && now <= until;
@@ -91,8 +97,27 @@ public sealed class LimitModel
     private int tier, quiet;
 
     public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude, Service.Antigravity];
-    private readonly ServiceLimits[] limits = [new(), new(), new()];
-    public ServiceLimits this[Service service] => limits[(int)service];
+    /// <summary>The names of the two groups of Antigravity. The second one also marks its records in the history.</summary>
+    public const string OwnGroup = "Gemini", OtherGroup = "Claude + GPT";
+    private const int Others = 3;
+    private readonly ServiceLimits[] limits = [new(), new(), new(), new()];
+    /// <summary>For Antigravity: of the group that is being spent.</summary>
+    public ServiceLimits this[Service service] => limits[service == Service.Antigravity && Turned ? Others : (int)service];
+    public ServiceLimits GroupOf(bool other) => limits[other ? Others : (int)Service.Antigravity];
+    /// <summary>The other companies' models of Antigravity are spent now, not its own.</summary>
+    public bool Turned { get; private set; }
+    /// <summary>The program has told about both groups.</summary>
+    public bool Grouped { get; private set; }
+    private bool? pinned;
+
+    /// <param name="other">Null: the group is found by what is being spent.</param>
+    public void Pin(bool? other)
+    {
+        pinned = other;
+        Turned = other ?? Turned;
+    }
+
+    internal void Turn(bool other) => Turned = pinned ?? other;
 
     /// <param name="ages">Seconds since each program last wrote to its session files; absent when unknown.</param>
     /// <returns>Some program has just started working.</returns>
@@ -105,6 +130,7 @@ public sealed class LimitModel
             var working = ages.TryGetValue(service, out var age) && age <= Fresh;
             if (working && !item.Working(now)) started = true;
             item.ActiveUntil = working ? now + Fresh - age : null;
+            if (service == Service.Antigravity) GroupOf(!Turned).ActiveUntil = item.ActiveUntil; // Its files do not tell which model works.
         }
         if (started) (quiet, tier) = (0, 0);
         return started;
@@ -115,10 +141,17 @@ public sealed class LimitModel
     {
         var alerts = new List<LimitAlert>();
         var activity = false;
-        foreach (var service in Services)
+        for (var i = 0; i < limits.Length; i++)
         {
-            var item = this[service];
+            var (item, other) = (limits[i], i == Others);
+            var service = other ? Service.Antigravity : (Service)i;
             var row = answers != null && answers.TryGetValue(service, out var answer) ? Clean(answer) : new Reading();
+            if (other && row.State == ReadingState.Ok)
+            {
+                (Grouped, Turned) = (row.Other != null, row.Other != null && (pinned ?? Turned));
+                row = Clean(row.Other ?? new Reading()) with { State = ReadingState.Ok, Observed = row.Observed, Account = OtherGroup };
+            }
+            item.Dropped = 0;
             var before = item.Previous;
             if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
             item.RefilledFrom = null;
@@ -146,13 +179,14 @@ public sealed class LimitModel
                 (item.HasAccountReading, item.LastAccount) = (true, row.Account);
             }
             item.Now = row;
-            var weekly = Take(item, service, before, row, weekly: true, now, alerts, ref activity);
-            var shorter = Take(item, service, before, row, weekly: false, now, alerts, ref activity);
+            var weekly = Take(item, service, other, before, row, weekly: true, now, alerts, ref activity);
+            var shorter = Take(item, service, other, before, row, weekly: false, now, alerts, ref activity);
             item.Previous = row;
             item.Blocked = row.Weekly == 0;
             item.Measured = shorter ?? weekly ?? 0;
             if (item.Working(now)) activity = true;
         }
+        if (Grouped && GroupOf(!Turned).Dropped > GroupOf(Turned).Dropped) Turn(!Turned);
         if (activity) (quiet, tier) = (0, 0);
         else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
         return (Schedule[tier], alerts);
@@ -166,7 +200,7 @@ public sealed class LimitModel
         item.Blocked = item.Now.Weekly == 0;
     }
 
-    private static double? Take(ServiceLimits item, Service service, Reading? before, Reading row, bool weekly, long now,
+    private static double? Take(ServiceLimits item, Service service, bool other, Reading? before, Reading row, bool weekly, long now,
         List<LimitAlert> alerts, ref bool activity)
     {
         var window = weekly ? item.WeeklyWindow : item.ShortWindow;
@@ -181,11 +215,11 @@ public sealed class LimitModel
         var pace = Math.Max(0, first.Value - left) * 60 / Math.Max(Shortest, now - first.At);
         if (old is { } previous)
         {
-            if (!renewed && left < previous) (activity, item.DroppedAt) = (true, now);
+            if (!renewed && left < previous) (activity, item.DroppedAt, item.Dropped) = (true, now, item.Dropped + previous - left);
             else if (renewed && !weekly && left > previous) item.RefilledFrom = previous;
         }
         // One alert for one low period, even when an answer is missing in between.
-        if (left <= LowLevel && (!window.Low || reset > window.LowReset + Jitter)) alerts.Add(new LimitAlert(service, weekly, left));
+        if (left <= LowLevel && (!window.Low || reset > window.LowReset + Jitter)) alerts.Add(new LimitAlert(service, weekly, left, other));
         window.Low = left <= LowLevel;
         window.LowReset = reset ?? window.LowReset;
         return pace;

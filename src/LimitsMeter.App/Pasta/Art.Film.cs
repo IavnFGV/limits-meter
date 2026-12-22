@@ -39,6 +39,16 @@ internal sealed partial class Art
             });
             Grade(f, surface, scale);
         }
+        if (f.Group is { } group) // A plate over the clothes: there is never a face.
+        {
+            const double size = 21, tall = 30;
+            var (wide, y) = (c.Measure(group, size, 700) + 22, f.UpsideDown ? 9 : Card.Height - Card.Header - Card.Footer - tall - 7);
+            Box(View / 2 - wide / 2 + 1.5, y + 2, wide, tall, 6);
+            Fill("rgba(5,8,10,.55)");
+            Box(View / 2 - wide / 2, y, wide, tall, 6);
+            Fill("#f3e6c8");
+            c.Text(group, View / 2, y + 22.5, size, "#2a1c12", .5, 700);
+        }
         c.FillStyle = "#080a0c"; // The joint between the two pictures.
         c.FillRect(0, 0, 2, FilmHeight);
         c.Restore();

@@ -31,6 +31,37 @@ public class ModelTests
     }
 
     [Fact]
+    public void Antigravity_shows_the_group_that_is_spent()
+    {
+        ServiceLimits Shown() => model[Service.Antigravity];
+        List<LimitAlert> Both(double own, double? other)
+        {
+            now += 60;
+            return model.Accept(new Dictionary<Service, Reading> { [Service.Antigravity] = Row(own, 100) with { Other = other is { } left ? Row(left, 100) : null } }, now).Alerts;
+        }
+
+        Both(50, 60);
+        Assert.Equal((true, false, 50), (model.Grouped, model.Turned, Shown().Now.Weekly));
+        Both(50, 59);
+        Assert.Equal((true, 59, LimitModel.OtherGroup), (model.Turned, Shown().Now.Weekly, Shown().Now.Account));
+        Assert.NotNull(Shown().Pace(now));
+        Both(50, 59);
+        Assert.True(model.Turned); // Rest is no reason to turn back.
+        Both(47, 58);
+        Assert.False(model.Turned); // Both are spent: the one that goes faster.
+        Assert.Equal(new LimitAlert(Service.Antigravity, true, 9, Other: false), Assert.Single(Both(9, 58)));
+        model.Pin(false);
+        Assert.Equal(new LimitAlert(Service.Antigravity, true, 8, Other: true), Assert.Single(Both(9, 8))); // Told although it is not on the card.
+        Assert.False(model.Turned);
+        model.Pin(true);
+        Assert.Equal(8, Shown().Now.Weekly);
+        model.Accept(null, now += 60);
+        Assert.Equal((true, 8), (model.Turned, Shown().Now.Weekly)); // One failed poll changes nothing.
+        Both(9, null); // An older program tells only about its own models.
+        Assert.Equal((false, false, 9), (model.Grouped, model.Turned, Shown().Now.Weekly));
+    }
+
+    [Fact]
     public void One_alert_for_one_low_period()
     {
         Assert.Empty(Accept(Row(11, 11)).Alerts);
@@ -178,9 +209,9 @@ public class ModelTests
     public void The_hint_explains_the_line_and_the_water()
     {
         Accept(Row(10, 100, now + 60 + LimitModel.Week / 2, now + 60 + LimitModel.FiveHours / 4));
-        Assert.Equal("Лимит недели: осталось 10%.\nПунктир: при ровном расходе оставалось бы 50%.\nПерерасход 40%.\n" +
+        Assert.Equal("Лимит недели: осталось 10%.\nПунктир: при ровном расходе оставалось бы 50%.\nПерерасход 40%: слишком быстро.\n" +
             "Одно деление справа: один полный котёл на 5 часов.", CardText.Hint(Codex, now, true, .2));
-        Assert.Equal("Лимит 5 часов: осталось 100%.\nПунктир: при ровном расходе оставалось бы 25%.\nЗапас 75%.\n" +
+        Assert.Equal("Лимит 5 часов: осталось 100%.\nПунктир: при ровном расходе оставалось бы 25%.\nЗапас 75%: можно быстрее.\n" +
             "Воды меньше, чем 100%: недельного лимита хватит только на 50%.", CardText.Hint(Codex, now, false, .2));
         var pasta = CardText.Hint(Codex, now, true, .2, tanks: false, TimeZoneInfo.Utc)!;
         Assert.Matches(@"Черта со стрелками: .*\n.*\nСброс: (вс|пн|вт|ср|чт|пт|сб) \d\d:\d\d\.$", pasta);

@@ -92,6 +92,7 @@ internal sealed partial class App : Application
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
             history) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
+        meter.Pin(settings.Pinned);
         meter.Show(settings.Shown());
         meter.Pause(settings.Paused);
         connections = [.. LimitModel.Services.Select(service => Connect(service, usage))];
@@ -138,7 +139,7 @@ internal sealed partial class App : Application
     {
         StopPeek();
         eaterWindow?.Close();
-        eaterWindow = new EaterWindow(service, () => settings, Change);
+        eaterWindow = new EaterWindow(service, service == Service.Antigravity && meter.Model.Turned, () => settings, Change);
         eaterWindow.Closed += (window, _) => { if (window == eaterWindow) eaterWindow = null; };
         eaterWindow.Show();
         eaterWindow.Activate();
@@ -154,7 +155,17 @@ internal sealed partial class App : Application
             new("Паровая машина", () => Dress(Scene.Engine), Checked: look.Scene == Scene.Engine),
             new("Макароны", () => Dress(Scene.Pasta), Checked: look.Scene == Scene.Pasta),
             new("Кто ест…", () => Choose(service)),
+            .. service == Service.Antigravity
+                ? new MenuItem[]
+                {
+                    new(null),
+                    new("Лимиты тех моделей, что работают", () => Pin(Group.Auto), Checked: settings.AntigravityGroup == Group.Auto),
+                    new($"Всегда {LimitModel.OwnGroup}", () => Pin(Group.Gemini), Checked: settings.AntigravityGroup == Group.Gemini),
+                    new($"Всегда {LimitModel.OtherGroup}", () => Pin(Group.Others), Checked: settings.AntigravityGroup == Group.Others),
+                } : [],
         ];
+
+        void Pin(Group group) => Change(settings with { AntigravityGroup = group });
 
         // A choice of a view means that it is to be seen.
         void Dress(Scene scene) => Change(settings.With(service, look with { Scene = scene, Shown = true }) with { SimpleView = false });
@@ -259,6 +270,7 @@ internal sealed partial class App : Application
         if (value.Paused != settings.Paused) meter.Pause(value.Paused);
         settings = value;
         meter.UsualShare = value.BoilerShare / 100.0;
+        meter.Pin(value.Pinned);
         window.Use(value);
         meter.Show(value.Shown());
         peekWindow?.Use(value);
@@ -274,7 +286,7 @@ internal sealed partial class App : Application
         foreach (var service in meter.Shown)
         {
             var row = meter.Model[service].Now;
-            lines.Add($"{service}: неделя {CardText.Percent(row.Weekly)}, 5 ч {CardText.Percent(row.Short)}");
+            lines.Add($"{service}{(meter.GroupOf(service) is { } group ? $" ({group})" : "")}: неделя {CardText.Percent(row.Weekly)}, 5 ч {CardText.Percent(row.Short)}");
             if (meter.Demo || meter.Busy || row.State == states[(int)service]) continue;
             // Only which program and what kind of answer. Never the numbers or the text of it.
             states[(int)service] = row.State;

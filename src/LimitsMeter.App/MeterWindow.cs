@@ -34,6 +34,7 @@ internal sealed class MeterWindow : Window
     private Sprites? sprites;
     private Dictionary<Service, PaceView> paces = [];
     private FooterView? footer;
+    private GroupView? group;
     private SimpleView? simple;
     private IntPtr handle;
     private bool covered, locked;
@@ -93,7 +94,7 @@ internal sealed class MeterWindow : Window
     /// <summary>The scene with pasta is wider; engines beside it grow to the same width.</summary>
     private double Grown => HasPasta ? PastaView.Width / EngineWidth : 1;
     private double HeightOf(Service service) => (settings.Of(service).Scene == Scene.Pasta ? PastaView.Height + Gap : EngineHeight * Grown) + PaceHeight(service) * Grown;
-    private double PaceHeight(Service service) => PaceView.HeightFor(settings.PanelSize, settings.Of(service).Scene == Scene.Pasta);
+    private double PaceHeight(Service service) => PaceView.HeightFor(settings.PanelSize, settings.Of(service).Scene == Scene.Pasta, service == Service.Antigravity);
     private double TopOf(int row) => Shown.Take(row).Sum(HeightOf);
     private double FooterTop => TopOf(Shown.Length) - Grown;
     private (double Width, double Height) Natural => Simple ? (SimpleView.Width, SimpleView.Height(Shown.Length)) : (EngineWidth * Grown, FooterTop + FooterHeight * Grown);
@@ -166,11 +167,14 @@ internal sealed class MeterWindow : Window
                 : cards[service] = new CardView(new CardArt(Settings.ColorOf(look.Color)!.Value, Zoom * Grown), Logos.Of(service), Zoom * Grown) { Transform = new ScaleTransform(Grown, Grown) };
             card.Offset = new Vector(0, Math.Round(TopOf(i) * Zoom) / Zoom); // On a whole pixel, or a ready picture would be blurred.
             stage.Root.Children.Add(card);
-            var pace = paces[service] = new PaceView(Settings.ColorOf(look.Color)!.Value, settings.PanelSize, look.Scene == Scene.Pasta, Zoom * Grown)
+            var pace = paces[service] = new PaceView(Settings.ColorOf(look.Color)!.Value, settings.PanelSize, look.Scene == Scene.Pasta, service == Service.Antigravity, Zoom * Grown)
             {
                 Offset = new Vector(0, TopOf(i + 1) - (PaceHeight(service) + 1) * Grown), Transform = new ScaleTransform(Grown, Grown),
             };
             stage.Root.Children.Add(pace);
+            if (service != Service.Antigravity || look.Scene != Scene.Engine) continue;
+            group = new GroupView(Zoom * Grown) { Offset = card.Offset, Transform = new ScaleTransform(Grown, Grown) };
+            stage.Root.Children.Add(group);
         }
         footer = new FooterView(Zoom * Grown) { Offset = new Vector(0, FooterTop), Transform = new ScaleTransform(Grown, Grown) };
         stage.Root.Children.Add(footer);
@@ -180,7 +184,7 @@ internal sealed class MeterWindow : Window
     private void Clear()
     {
         stage.Root.Children.Clear();
-        (simple, footer, cards, paces) = (null, null, [], []);
+        (simple, footer, group, cards, paces) = (null, null, null, [], []);
         foreach (var scene in scenes.Values) scene.Dispose();
         scenes = [];
         sprites?.Dispose();
@@ -240,9 +244,11 @@ internal sealed class MeterWindow : Window
         foreach (var (service, scene) in scenes)
         {
             var (look, share) = (settings.Of(service), meter.ShareOf(service));
-            scene.Write(Portion.Of(meter.Model[service], meter.Now, share), meter.TextOf(service, look.Name), look.Name, look.Color, costume, Rules.EaterOf(look.Eater, service));
+            scene.Write(Portion.Of(meter.Model[service], meter.Now, share), meter.TextOf(service, look.Name), look.Name, look.Color, costume,
+                settings.EaterOf(service, TurnedOver(service)), service == Service.Antigravity && !meter.Model.Turned, meter.GroupOf(service), moves: !meter.Paused && !covered && !locked);
         }
-        foreach (var (service, pace) in paces) pace.Write(Portion.Of(meter.Model[service], meter.Now, meter.ShareOf(service)));
+        foreach (var (service, pace) in paces) pace.Write(Portion.Of(meter.Model[service], meter.Now, meter.ShareOf(service)), Beside(service));
+        group?.Write(meter.GroupOf(Service.Antigravity));
         footer!.Write(meter.Footer);
         if (frames.IsEnabled && Alive) { Pace(); return; }
         frames.Stop();
@@ -254,6 +260,17 @@ internal sealed class MeterWindow : Window
         Pace();
         clock.Restart();
         frames.Start();
+    }
+
+    private bool TurnedOver(Service service) => service == Service.Antigravity && meter.Model.Turned;
+
+    /// <summary>The group of limits that is not on the card.</summary>
+    private (string Name, double? Week, double? Short)? Beside(Service service)
+    {
+        if (service != Service.Antigravity) return null;
+        var other = !meter.Model.Turned;
+        var row = meter.Model.GroupOf(other).Now;
+        return (other ? LimitModel.OtherGroup : LimitModel.OwnGroup, row.Weekly, row.Short);
     }
 
     private bool Alive => cards.Keys.Any(meter.Alive) || !meter.Paused && scenes.Values.Any(scene => scene.Period != null);
@@ -298,7 +315,9 @@ internal sealed class MeterWindow : Window
         foreach (var (service, scene) in scenes)
             if (dot - scene.Offset is { X: >= 0, Y: >= 0 and < PastaView.Height } inside)
                 return inside.X >= PastaView.Width * Card.Table / Card.Width ? (service, null)
-                    : (service, inside.Y < PastaView.Height * (Card.Height - Card.Footer) / Card.Height / 2 == (service == Service.Antigravity));
+                    : (service, inside.Y < PastaView.Height * (Card.Height - Card.Footer) / Card.Height / 2 == scene.UpsideDown);
+        foreach (var (service, pace) in paces)
+            if (pace.WeeklyAt(pace.Transform.Inverse!.Transform(dot - pace.Offset)) is { } weekly) return (service, weekly);
         return null;
     }
 
@@ -382,15 +401,18 @@ internal sealed class MeterWindow : Window
     }
 
     /// <summary>Under every card: how fast the service spends its limits and whether they will last. It has a line of its own, so that the card has more room for the rest.</summary>
-    private sealed class PaceView(Color color, int size, bool timed, double dpi) : DrawingVisual
+    private sealed class PaceView(Color color, int size, bool timed, bool grouped, double dpi) : DrawingVisual
     {
         private const double Edges = 9;
 
         /// <summary>The size of the letters is chosen apart from that of the widget. Large ones do not fit side by side: then there are two rows for each limit.</summary>
         /// <param name="timed">Also the time until the reset: the steam engine has it on its clocks, the pasta has not.</param>
-        public static double HeightFor(int size, bool timed) => Math.Round(RowsFor(size, timed) * FontFor(size) * 1.1 + Edges - 1);
+        /// <param name="grouped">The last line tells about the other group of limits.</param>
+        public static double HeightFor(int size, bool timed, bool grouped) => Math.Round((RowsFor(size, timed) + (grouped ? MoreFor(size) : 0)) * FontFor(size) * 1.1 + Edges - 1);
         private static double FontFor(int size) => 15 * size / 100.0;
-        private static int RowsFor(int size, bool timed) => size > (timed ? 110 : 130) ? 4 : timed ? 3 : 2;
+        private static int RowsFor(int size, bool timed) => Large(size) ? 4 : timed ? 3 : 2;
+        private static double MoreFor(int size) => Large(size) ? 2.2 : 1.2;
+        private static bool Large(int size) => size > 110;
 
         private static readonly FontFamily Family = new("Segoe UI");
         private static readonly Typeface Plain = new(Family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
@@ -400,23 +422,33 @@ internal sealed class MeterWindow : Window
         private static readonly Brush Dim = Palette.Solid(190, 202, 206), Good = Palette.Solid(185, 220, 166), Amber = Palette.Solid(255, 196, 92);
         private readonly Brush ink = Palette.Solid(Palette.Mix(color, Colors.White, .55)), plate = Palette.Solid(Palette.Mix(color, Palette.Rgb(9, 12, 15), .84));
         private readonly Pen edge = new(Palette.Solid(color), 1.2);
-        private (Balance? Short, Balance? Week, string ShortPace, string WeekPace, string ShortWait, string WeekWait)? drawn;
+        private (Balance? Short, Balance? Week, string ShortPace, string WeekPace, string ShortWait, string WeekWait, (string, double?, double?)? Other)? drawn;
+        private double Own => (HeightFor(size, timed, false) - Edges + 1) / RowsFor(size, timed); // One line.
 
-        public void Write(Portion data)
+        /// <summary>Which limit is under the pointer.</summary>
+        public bool? WeeklyAt(Point place)
+        {
+            var end = HeightFor(size, timed, false) - 4;
+            if (place.X is < 1 or > 289 || place.Y < 0 || place.Y > end) return null;
+            return timed && !Large(size) ? place.X > 145 : place.Y > end / 2;
+        }
+
+        public void Write(Portion data, (string Name, double? Week, double? Short)? other)
         {
             var pace = data.Pace is >= .005 ? data.Pace : null;
-            var next = (Left(data.Short, data.ShortLeft, Rules.ShortMinutes), Left(data.Week, data.WeekLeft, Rules.WeekMinutes), Speed(data.Short, pace), Speed(data.Week, pace * data.Share), Rules.Wait(data.ShortLeft), Rules.Wait(data.WeekLeft));
+            var next = (Left(data.Short, data.ShortLeft, Rules.ShortMinutes, data.ShortEnds), Left(data.Week, data.WeekLeft, Rules.WeekMinutes, data.WeekEnds), Speed(data.Short, pace), Speed(data.Week, pace * data.Share), Rules.Wait(data.ShortLeft), Rules.Wait(data.WeekLeft), other);
             if (next == drawn) return;
             drawn = next;
             using var canvas = RenderOpen();
-            canvas.DrawRoundedRectangle(plate, edge, new Rect(1, .6, 288, HeightFor(size, timed) - 3.2), 7, 7);
+            canvas.DrawRoundedRectangle(plate, edge, new Rect(1, .6, 288, HeightFor(size, timed, grouped) - 3.2), 7, 7);
             const double from = 10, to = 280, gap = 9;
             var font = FontFor(size);
             (string Name, Balance? Balance, string Speed, string Wait)[] rows = [("5 ч", next.Item1, next.Item3, next.Item5), ("неделя", next.Item2, next.Item4, next.Item6)];
-            var step = (HeightFor(size, timed) - Edges) / RowsFor(size, timed);
+            var step = Own;
             var line = .6 + (Edges - 3.2) / 2 + step / 2;
+            if (other is { } beside) { Beside(beside); font = FontFor(size); line = .6 + (Edges - 3.2) / 2 + step / 2; }
             if (timed) { Timed(); return; }
-            if (size is > 100 and <= 130 or > 165) rows[1].Name = "нед."; // By the size and not by the words, so that all the cards look the same.
+            if (size > 165) rows[1].Name = "нед."; // By the size and not by the words, so that all the cards look the same.
             font *= Math.Min(1, (to - from) / Whole()); // Rare long words become smaller.
             var second = from + rows.Max(row => Words(row.Name, false, Dim).Width) + gap;
             foreach (var row in rows)
@@ -429,15 +461,31 @@ internal sealed class MeterWindow : Window
                 line += step;
             }
 
+            // Dim and in the end: these limits are not being spent now.
+            void Beside((string Name, double? Week, double? Short) item)
+            {
+                var top = HeightFor(size, timed, false) - 3;
+                canvas.DrawLine(edge, new Point(from, top), new Point(to, top));
+                var low = item.Week <= 10 || item.Short <= 10;
+                var numbers = $"5 ч {CardText.Percent(item.Short)} · нед. {CardText.Percent(item.Week)}";
+                var widest = Large(size) ? Math.Max(Words(item.Name, false, Dim).Width, Words(numbers, true, Dim).Width) : Words(item.Name, false, Dim).Width + gap + Words(numbers, true, Dim).Width;
+                font *= Math.Min(1, (to - from) / widest);
+                line = top + step * .6;
+                Put(Words(item.Name, false, Dim), from);
+                if (Large(size)) line += step;
+                var words = Words(numbers, true, low ? Amber : Brushes.White);
+                Put(words, Large(size) ? from : to - words.Width);
+            }
+
             // Small: the limits side by side. Large: one under the other.
             void Timed()
             {
-                var beside = RowsFor(size, timed) == 3;
+                var beside = !Large(size);
                 var room = beside ? 132.0 : to - from;
                 var need = rows.Max(row => Math.Max(Head(row).Sum(part => part.Width) + font * 1.5,
                     beside ? 0 : Words(row.Balance?.Text ?? "", true, Dim).Width + gap + Words(row.Speed, true, Dim).Width));
                 font *= Math.Min(1, room / need);
-                if (beside) canvas.DrawLine(edge, new Point(145, 6), new Point(145, HeightFor(size, timed) - 8));
+                if (beside) canvas.DrawLine(edge, new Point(145, 6), new Point(145, HeightFor(size, timed, false) - 8));
                 var first = line;
                 for (var i = 0; i < 2; i++)
                 {
@@ -487,9 +535,31 @@ internal sealed class MeterWindow : Window
                 return rows.Max(row => Words(row.Name, false, Dim).Width) + gap + (RowsFor(size, timed) > 2 ? Math.Max(balance, speed) : balance + gap + speed);
             }
 
-            static Balance? Left(double? told, double? left, double whole) => told > 0 ? Rules.BalanceOf(told, Rules.Even(left, whole)) : null;
+            static Balance? Left(double? told, double? left, double whole, bool ends) =>
+                told > 0 && Rules.BalanceOf(told, Rules.Even(left, whole)) is { } balance ? balance with { Ends = ends } : null;
             static string Speed(double? told, double? value) => told == null ? "--"
                 : value is { } spent ? "-" + spent.ToString(spent < .1 ? "0.00" : "0.0", CultureInfo.InvariantCulture) + "%/мин" : "расхода нет";
+        }
+    }
+
+    /// <summary>On the steam engine: whose limits of the two groups are in the tanks.</summary>
+    private sealed class GroupView(double dpi) : DrawingVisual
+    {
+        private static readonly Typeface Strong = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        private static readonly Brush Plate = Palette.Solid(243, 230, 200), Ink = Palette.Solid(42, 28, 18), Shade = Palette.Solid(5, 8, 10, 140);
+        private string? drawn;
+
+        public void Write(string? name)
+        {
+            if (name == drawn) return;
+            drawn = name;
+            using var canvas = RenderOpen();
+            if (name == null) return;
+            var words = new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Strong, 13, Ink, dpi);
+            var place = new Rect(213 - words.Width / 2 - 8, 68, words.Width + 16, 19);
+            canvas.DrawRoundedRectangle(Shade, null, Rect.Offset(place, 1, 1.4), 4, 4);
+            canvas.DrawRoundedRectangle(Plate, null, place, 4, 4);
+            canvas.DrawText(words, new Point(place.X + 8, place.Y + (place.Height - words.Height) / 2));
         }
     }
 

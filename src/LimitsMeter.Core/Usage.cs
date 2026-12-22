@@ -210,10 +210,10 @@ public sealed class Usage(string dataFolder)
         return new Reading(State: Regex.IsMatch(errors, "unknown (command|flag)|flag provided but not defined", RegexOptions.IgnoreCase) ? ReadingState.Old : ReadingState.Error);
     }
 
-    /// <summary>The limits of its own models, Gemini. Models of other companies are counted there separately and are not shown.</summary>
+    /// <summary>The limits of its own models, Gemini, and in Other those of the models of other companies, which are counted separately.</summary>
     public static Reading FromAntigravity(JsonElement answer)
     {
-        var row = new Reading();
+        var (row, others) = (new Reading(), new Reading(State: ReadingState.Ok));
         if (Property(answer, "command") is not { } command || Property(command, "data") is not { } data
             || Property(data, "groups") is not { ValueKind: JsonValueKind.Array } groups) return row;
         foreach (var group in groups.EnumerateArray())
@@ -221,18 +221,22 @@ public sealed class Usage(string dataFolder)
             if (Property(group, "buckets") is not { ValueKind: JsonValueKind.Array } buckets) continue;
             foreach (var bucket in buckets.EnumerateArray())
             {
-                if (Identity(bucket, "id")?.StartsWith("gemini", StringComparison.OrdinalIgnoreCase) != true || Number(bucket, "remaining_fraction") is not { } part) continue;
+                if (Identity(bucket, "id") is not { } id || Number(bucket, "remaining_fraction") is not { } part) continue;
                 var left = Math.Round(Math.Clamp(part, 0, 1) * 100, 1);
                 long? reset = DateTimeOffset.TryParse(Identity(bucket, "reset_time"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time.ToUnixTimeSeconds() : null;
-                row = Identity(bucket, "window") switch
+                var window = Identity(bucket, "window");
+                if (id.StartsWith("gemini", StringComparison.OrdinalIgnoreCase)) row = Put(row);
+                else others = Put(others);
+
+                Reading Put(Reading into) => window switch
                 {
-                    "weekly" => row with { Weekly = left, WeeklyReset = reset },
-                    "5h" => row with { Short = left, ShortReset = reset },
-                    _ => row,
+                    "weekly" => into with { Weekly = left, WeeklyReset = reset },
+                    "5h" => into with { Short = left, ShortReset = reset },
+                    _ => into,
                 };
             }
         }
-        return Done(row);
+        return Done(others is { Weekly: null, Short: null } ? row : row with { Other = others });
     }
 
     // ------------------------------------------------------------------ tools

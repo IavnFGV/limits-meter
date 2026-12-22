@@ -44,7 +44,7 @@ public sealed class PagesTests
                 Find<ComboBox>(page, "CostumeBox").SelectedIndex = 0;
                 Assert.Null(settings.Costume);
 
-                var window = new EaterWindow(Service.Claude, () => settings, value => { settings = value; return true; });
+                var window = new EaterWindow(Service.Claude, false, () => settings, value => { settings = value; return true; });
                 var choices = Find<Panel>(window, "Eaters").Children.OfType<RadioButton>().ToArray();
                 Assert.True(choices[0].IsChecked);
                 choices[3].IsChecked = true;

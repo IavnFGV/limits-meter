@@ -62,9 +62,10 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
         var even = weekly ? LimitModel.Even(row.WeeklyReset, now, LimitModel.Week) : LimitModel.Even(row.ShortReset, now, LimitModel.FiveHours);
         if (even is { } line)
         {
+            var ends = (weekly ? limits.WeekEnds(now) : limits.ShortEnds(now)) != null;
             var (plan, reserve) = (Math.Round(line), Math.Round(left) - Math.Round(line));
             lines.Add($"{(tanks ? "Пунктир" : "Черта со стрелками")}: при ровном расходе оставалось бы {plan:0}%.");
-            lines.Add(reserve > 0 ? $"Запас {reserve:0}%." : reserve < 0 ? $"Перерасход {-reserve:0}%." : "Расход точно по графику.");
+            lines.Add(reserve > 0 ? $"Запас {reserve:0}%{(ends ? ", но при таком темпе лимит кончится раньше сброса" : reserve >= 3 ? ": можно быстрее" : "")}." : reserve < 0 ? $"Перерасход {-reserve:0}%{(reserve <= -3 ? ": слишком быстро" : "")}." : "Расход точно по графику.");
         }
         if (!tanks)
         {

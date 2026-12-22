@@ -6,11 +6,14 @@ namespace LimitsMeter.Core.Pasta;
 public sealed record Portion(double? Week, double? Short, double? WeekLeft, double? ShortLeft, double? Pace, long? Age, double Share)
 {
     public bool Known => Week != null || Short != null;
+    /// <summary>At this speed the limit ends before its reset, even if there is a reserve now.</summary>
+    public bool WeekEnds { get; init; }
+    public bool ShortEnds { get; init; }
 
     public static Portion Of(ServiceLimits limits, long now, double share)
     {
         var row = limits.Now;
-        return new(row.Weekly, row.Short, Left(row.WeeklyReset), Left(row.ShortReset), limits.Pace(now), limits.Age(now), share);
+        return new(row.Weekly, row.Short, Left(row.WeeklyReset), Left(row.ShortReset), limits.Pace(now), limits.Age(now), share) { WeekEnds = limits.WeekEnds(now) != null, ShortEnds = limits.ShortEnds(now) != null };
 
         double? Left(long? reset) => reset > now ? (reset - now) / 60.0 : null;
     }
@@ -19,8 +22,11 @@ public sealed record Portion(double? Week, double? Short, double? WeekLeft, doub
 /// <summary>Is there enough until the reset? A lack up to 2% is no reason to worry: the services round to whole percents.</summary>
 public readonly record struct Balance(int Difference)
 {
-    public bool Fits => Difference > -3;
-    public string Text => Difference >= 1 ? $"запас {Difference}%" : Fits ? "ровно" : $"перебор {-Difference}%";
+    public bool Fits => Difference > -3 && !Ends;
+    /// <summary>The forecast says that the limit will not last. A reserve does not help then.</summary>
+    public bool Ends { get; init; }
+    /// <summary>What to do about it; the percents are in the hint.</summary>
+    public string Text => !Fits ? "слишком быстро" : Difference >= 3 ? "можно быстрее" : "ровно";
 }
 
 /// <summary>A counter as at a filling station: the tenths roll, Roll goes from 0 to 1 while Next replaces Tenth.</summary>
@@ -128,6 +134,6 @@ public static class Rules
     }
 
     /// <summary>An unknown name, from a newer version or edited by hand, becomes the usual eater of the service.</summary>
-    public static string EaterOf(string? chosen, Service service) => Script.Eaters.Any(eater => eater.Id == chosen) ? chosen!
-        : service switch { Service.Claude => "shaggy", Service.Codex => "monitor", _ => "bat" };
+    public static string EaterOf(string? chosen, Service service, bool other = false) => Script.Eaters.Any(eater => eater.Id == chosen) ? chosen!
+        : service switch { Service.Claude => "shaggy", Service.Codex => "monitor", _ => other ? "frog" : "bat" };
 }

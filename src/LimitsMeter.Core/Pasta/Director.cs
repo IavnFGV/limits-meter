@@ -6,6 +6,9 @@ namespace LimitsMeter.Core.Pasta;
 public sealed record Frame(State State, Pose Pose, Happening? Event, double Part, double Time, Tool Tool, Camera Camera, Glitch[] Glitches,
     double Pasta, double Sauce, Costume Costume, string Eater, bool UpsideDown)
 {
+    /// <summary>Written on the film when the service has two groups of limits.</summary>
+    public string? Group { get; init; }
+
     public bool Has(Glitch glitch) => Array.IndexOf(Glitches, glitch) >= 0;
 }
 
