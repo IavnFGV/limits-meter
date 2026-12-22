@@ -142,9 +142,12 @@ internal sealed partial class Art
             var pour = eats && hours > .001 && tool != Tool.Bottle && u is > .3 and < .41 ? Math.Sin((u - .3) / .11 * Math.PI) : 0;
             var shake = eats && tool == Tool.Bottle ? Math.Sin(f.Time * 26) * .04 : 0;
             var dig = eats && tool != Tool.Bottle && u is > .15 and < .3 ? Math.Sin((u - .15) / .15 * Math.PI) : 0;
+            // What is being taken now lights up: the pasta under the tool, then the sauce.
+            var pull = eats && tool is not (Tool.Bottle or Tool.Ladle) && week > .004 && u is > .13 and < .37 ? Math.Sin((u - .13) / .24 * Math.PI) : 0;
             double top = BowlY - (4 + 58 * week) * BowlSize, rim = BowlY - 62 * BowlSize;
-            Bowl(Math.Max(0, week - dig * .012), Rules.Even(card.Data.WeekLeft, Rules.WeekMinutes), card.Data.Week, () =>
+            Bowl(Math.Max(0, week - dig * .012), Rules.Even(card.Data.WeekLeft, Rules.WeekMinutes), card.Data.Week, Veil * (1 - pull), () =>
             {
+                Shine(BowlX, top, 62, "#ffd257", pull);
                 if (f.Event == Happening.RefillWeek) Push(() =>
                 {
                     c.BeginPath();
@@ -158,6 +161,15 @@ internal sealed partial class Art
             if (pour > .05)
             {
                 c.LineCap = SKStrokeCap.Round;
+                Push(() =>
+                {
+                    c.Blur = 7;
+                    c.BeginPath();
+                    c.MoveTo(SpoutX, SpoutY - 4);
+                    c.LineTo(SpoutX, rim - 12);
+                    Stroke(Clear("#ff5a2a", pour), 20);
+                });
+                Shine(SpoutX, rim - 10, 34, "#ff5a2a", pour); // Where it falls.
                 foreach (var (ink, width, dx) in new (string, double, double)[] { ("#7d1208", 7, 0), ("#d8341b", 5, 0), ("rgba(255,185,165,.7)", 1.2, -1.2) })
                 {
                     c.BeginPath();
@@ -170,10 +182,11 @@ internal sealed partial class Art
             c.FillRect(SpoutX, Holder, Card.Table - SpoutX, 6);
             c.FillStyle = "#6c7980";
             c.FillRect(SpoutX, Holder, Card.Table - SpoutX, 2);
+            Shine(SpoutX, SpoutY - 48 * SpoutTall, 74, "#ff4a20", pour);
             At(SpoutX, SpoutY, Math.PI + shake, () =>
             {
                 c.Scale(SpoutWide * (1 - pour * .06), SpoutTall);
-                KetchupBottle(0, 0, Math.Max(0, hours - pour * .008), true, Veil);
+                KetchupBottle(0, 0, Math.Max(0, hours - pour * .008), true, Veil * (1 - pour));
                 if (card.Data.Short != null && Rules.Even(card.Data.ShortLeft, Rules.ShortMinutes) is { } plan)
                     Even(v => 9 + 8 * Math.Min(1, v / .2), v => 19 + 58 * v, hours, plan / 100, Rules.BalanceOf(card.Data.Short, plan)!.Value.Fits, SpoutTall / SpoutWide);
             });
@@ -190,6 +203,18 @@ internal sealed partial class Art
         {
             if (f.UpsideDown) { c.Translate(0, Bottom + 44); c.Scale(1, -1); }
             draw();
+        });
+    }
+
+    /// <summary>A round light added to what is under it.</summary>
+    private void Shine(double x, double y, double radius, string color, double strength)
+    {
+        if (strength < .02) return;
+        Push(() =>
+        {
+            c.Blend = SKBlendMode.Screen;
+            c.FillStyle = Rad(x, y, radius, Clear(color, .85 * strength), Clear(color, .4 * strength), Clear(color, 0));
+            c.FillRect(x - radius, y - radius, 2 * radius, 2 * radius);
         });
     }
 
@@ -215,8 +240,9 @@ internal sealed partial class Art
         c.FillRect(0, 214, Card.Table, 1);
     }
 
+    /// <param name="veil">How much the pasta is darkened, 0 to 1.</param>
     /// <param name="between">Drawn inside: behind the front glass and the front strands.</param>
-    private void Bowl(double level, double? plan, double? week, Action between)
+    private void Bowl(double level, double? plan, double? week, double veil, Action between)
     {
         double top = -4 - 58 * level, half = Wide(level);
         Scaled(() =>
@@ -247,7 +273,7 @@ internal sealed partial class Art
                 Strands();
             });
             Inside();
-            Fill(Rgba(8, 12, 15, Veil));
+            Fill(Rgba(8, 12, 15, veil));
             Inside();
             Stroke("rgba(225,242,250,.75)", 1.2);
             Oval(0, -62, 42, 9);

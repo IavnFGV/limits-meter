@@ -245,6 +245,8 @@ internal sealed partial class Art
         if (tool != Tool.Ladle && f.Pasta > .1 && m.Load > .5 && u is > .26 and < .36)
             for (double i = 0; i < 4; i++) // Drawn up after the tool.
                 Strand(() => { c.MoveTo(x - 16 + i * 9, top + 3); c.QuadraticCurveTo(Lerp(x, m.X, .5), top + 6, m.X - 4 + i * 2, m.Y + 5); }, "plain", 2.2);
+        var light = m.Load * Clamp((u - .15) * 12) * Clamp((.46 - u) * 12);
+        Shine(m.X, m.Y + 10, 52, wet && f.Sauce > .02 ? "#ff7a35" : "#ffd257", light);
         Hold(m, new(m.X + 124, m.Y + 16), new(m.X + 150, m.Y + 60), f, wet ? f.Sauce : 0, f.Sauce > .02 && !wet ? "plain" : null, -1);
     }
 
