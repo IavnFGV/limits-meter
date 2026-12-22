@@ -52,21 +52,6 @@ function sauceBlob(x, y, rx, ry, seed = 0) {
   push(() => { c.globalAlpha *= .55; oval(x - rx * .35, y - ry * .42, rx * .3, ry * .13, -.2); fill('#ffb9a2'); });
 }
 function drop(x, y, r) { c.beginPath(); c.moveTo(x, y - r * 2); c.bezierCurveTo(x + r * .4, y - r, x + r, y - r * .5, x + r, y); c.arc(x, y, r, 0, Math.PI); c.bezierCurveTo(x - r, y - r * .5, x - r * .4, y - r, x, y - r * 2); fill('#c22a16'); oval(x - r * .3, y - r * .1, r * .22, r * .3); fill('#ff9d86'); }
-/** Тарелка в лёгкой перспективе. pasta и sauce: 0..1. */
-function plate(x, y, rx, ry, pasta, sauce, seed = 3) {
-  push(() => { c.filter = 'blur(2px)'; oval(x + 3, y + ry * .35, rx * 1.02, ry); fill('rgba(0,0,0,.5)'); });
-  oval(x, y + 2.4, rx, ry); fill('#8f897e');
-  oval(x, y, rx, ry); fill(lin(x - rx, y - ry, x + rx, y + ry, '#fffdf6', '#e6e0d3', '#b9b1a2'));
-  oval(x, y, rx * .93, ry * .93); stroke('#7d9aa3', .9);
-  oval(x, y + 1, rx * .72, ry * .72); fill(lin(x, y - ry * .7, x, y + ry * .7, '#c4bdae', '#efeadf', '#fbf8f0'));
-  const kind = sauce > .3 ? 'wet' : sauce > .02 ? 'plain' : 'dry', k = Math.sqrt(clamp(pasta)), s = Math.sqrt(clamp(sauce));
-  if (sauce > .005) sauceBlob(x, y + 1, rx * .7 * s, ry * .68 * s, seed);
-  if (pasta > .12) {
-    nest(x, y - ry * .3 * k, rx * .56 * k, ry * .66 * k, kind, Math.round(8 + 22 * k), seed);
-    if (sauce > .02) sauceBlob(x - rx * .03, y - ry * (.34 + .3 * k), rx * .3 * k * (.35 + .65 * s), ry * .3 * k * (.35 + .65 * s), seed + 1);
-  } else if (pasta > .002) for (let i = 0; i < Math.ceil(pasta * 30); i++)
-    strand(() => { const px = x + (H(i + 2) - .5) * rx * .8, py = y + (H(i + 8) - .5) * ry * .6; c.moveTo(px - 8, py); c.bezierCurveTo(px - 2, py - 5, px + 2, py + 5, px + 9, py - 1); }, kind, 2);
-}
 
 // ---------------------------------------------------------------- маска
 const FACE = { // лицо на маске: где глаза и рот, цвет войлока вокруг рта
@@ -295,10 +280,10 @@ function room(wear) {
 }
 function garland(t) { c.beginPath(); c.moveTo(-10, 18); c.quadraticCurveTo(80, 50, 160, 20); c.quadraticCurveTo(240, 50, 322, 18); stroke('#17301f', 1.6); for (let i = 0; i < 16; i++) { const k = (i % 8 + .5) / 8, x = (i < 8 ? -10 : 160) + k * 166, y = 19 + 64 * k * (1 - k), on = (i + Math.floor(t * 1.5)) % 3 !== 0, q = ['#ff5a45', '#ffd45a', '#5fd58a', '#63b8ff'][i % 4]; if (on) push(() => { c.globalCompositeOperation = 'screen'; oval(x, y + 3, 11); fill(rad(x, y + 3, 11, q, 'rgba(0,0,0,0)')); }); oval(x, y + 3, 2.4, 3.4); fill(on ? q : '#3a3a34'); } }
 function snowOn(t) { push(() => { c.beginPath(); c.rect(12, 34, 70, 88); c.clip(); for (let i = 0; i < 34; i++) { const y = 34 + (H(i) * 88 + t * (9 + H(i + 3) * 9)) % 88; oval(12 + (H(i + 8) * 70 + Math.sin(t + i) * 3 + 70) % 70, y, .8 + H(i + 2) * .8); fill('rgba(255,255,255,.85)'); } c.fillStyle = 'rgba(201,183,154,.9)'; c.fillRect(45, 34, 4, 88); c.fillRect(12, 74, 70, 4); }); }
-/** Одна праздничная мелочь в углу кадра с тарелкой. */
+/** Одна праздничная мелочь на столе между бутылкой и салатником. */
 function decor(wear, w, h) {
   if (!['halloween', 'birthday', 'santa'].includes(wear)) return;
-  push(() => { c.translate(20, 20); c.scale(.62, .62); sprite('decor-' + wear, -40, -45, 80, 80, () => {
+  push(() => { c.translate(w, h); c.scale(.62, .62); sprite('decor-' + wear, -40, -45, 80, 80, () => {
     if (wear === 'halloween') at(0, 0, 0, () => { for (const [x, r] of [[-15, 14], [15, 14], [-7, 16], [7, 16], [0, 15]]) { oval(x, 0, r, 19); fill(lin(x - r, -10, x + r, 12, '#ffab3d', '#dc6a12', '#7d2f06')); } box(-3, -26, 6, 10, 2); fill('#4f7a33'); push(() => { c.shadowColor = '#ffcf4a'; c.shadowBlur = 8 * Q; poly([[-15, -4], [-9, -11], [-4, -4]]); fill('#ffe27a'); poly([[4, -4], [9, -11], [15, -4]]); fill('#ffe27a'); poly([[-16, 3], [-9, 6], [-6, 3], [0, 7], [6, 3], [9, 6], [16, 3], [9, 13], [-9, 13]]); fill('#ffe27a'); }); });
     if (wear === 'birthday') at(0, 12, 0, () => { box(-24, -18, 48, 22, 4); fill(lin(-24, 0, 24, 0, '#fff3e2', '#e2b7a0')); c.beginPath(); c.moveTo(-24, -14); for (let i = 0; i < 6; i++) c.quadraticCurveTo(-20 + i * 8, -2 - (i % 2) * 5, -16 + i * 8, -14); c.lineTo(24, -19); c.lineTo(-24, -19); c.closePath(); fill('#e26a8a'); for (const x of [-13, 0, 13]) { box(x - 1.3, -32, 2.6, 14, 1); fill('#7ac7e8'); oval(x, -36, 2, 4); fill(rad(x, -35, 4, '#fffbd0', '#ff9a2e')); } });
     if (wear === 'santa') at(4, 12, 0, () => { box(-22, -26, 34, 28, 2); fill(lin(-22, 0, 12, 0, '#3f9a5d', '#1b5a35')); c.fillStyle = '#e23b32'; c.fillRect(-8, -26, 6, 28); c.fillRect(-22, -15, 34, 5); for (const s of [-1, 1]) { oval(-5 + s * 7, -29, 7, 3.6, s * -.4); stroke('#e23b32', 2.6); } });
@@ -307,18 +292,26 @@ function decor(wear, w, h) {
 
 // ---------------------------------------------------------------- актёр в действии
 /* Один цикл на две камеры. Рука всегда видна не больше чем в одной из них:
-   0 вошла к тарелке, .12-.30 черпает, .42 ушла | .38 появилась у едока, .60 укус, .74-.92 ушла вниз, дальше жуёт. */
-const HOLD = { foot: [-.45, -.12, -1.45], ladle: [-.7, -1.05, -2.3], bottle: [-1.3, -2.5, -2.7], hands: [-.6, -1.1, -2.1], racket: [-.4, -.75, -2.1] }; // углы: внизу, у рта, у тарелки
+   0 вошла к салатнику, .15-.27 черпает, .33 соус, .45 ушла | .38 появилась у едока, .60 укус, .74-.92 ушла вниз, дальше жуёт. */
+const HOLD = { foot: [-.45, -.12], ladle: [-.7, -1.05], bottle: [-1.3, -2.5], hands: [-.6, -1.1], racket: [-.4, -.75] }; // углы: внизу и у рта
 const chewing = u => u > .7 ? Math.abs(Math.sin((u - .7) * 26)) * (1 - span(u, .9, 1)) : 0;
-/** Правая камера. Рисуется в зеркале, поэтому рука приходит слева, со стороны тарелки. */
+/** Правая камера. Рисуется в зеркале, поэтому рука приходит слева, со стороны салатника. */
 function toMouth(u, tool, m) {
-  const k = span(u, .36, .57) * (1 - span(u, .73, .93)), hit = u > .57 && u < .72 ? Math.sin((u - .57) / .15 * Math.PI) * 5 : 0, [a0, a1] = HOLD[tool] ?? [-.45, -.98];
-  return { x: lerp(222, m[0] + 9 - hit, k) + Math.sin(k * Math.PI) * 14, y: lerp(312, m[1] + 1, k), a: lerp(a0, a1, k), load: u < .63 ? 1 : 0, open: span(u, .42, .56) * (1 - span(u, .64, .7)), chew: chewing(u), slurp: u > .62 && u < .92 ? 1 - (u - .62) / .3 : 0, seen: u > .36 && u < .93 };
+  const k = span(u, .4, .58) * (1 - span(u, .73, .93)), hit = u > .57 && u < .72 ? Math.sin((u - .57) / .15 * Math.PI) * 5 : 0, [a0, a1] = HOLD[tool] ?? [-.45, -.98];
+  return { x: lerp(222, m[0] + 9 - hit, k) + Math.sin(k * Math.PI) * 14, y: lerp(312, m[1] + 1, k), a: lerp(a0, a1, k), load: u < .63 ? 1 : 0, open: span(u, .42, .56) * (1 - span(u, .64, .7)), chew: chewing(u), slurp: u > .62 && u < .92 ? 1 - (u - .62) / .3 : 0, seen: u > .4 && u < .93 };
 }
-/** Левая камера: координаты кадра с тарелкой. */
-function toPlate(u, tool, p) {
-  const k = span(u, 0, .12) * (1 - span(u, .3, .43)), dig = u > .1 && u < .3 ? Math.sin((u - .1) / .2 * Math.PI * 4) * 6 : 0, a = (HOLD[tool] ?? [0, 0, -2.15])[2], over = tool === 'bottle' ? -20 : 0;
-  return { x: lerp(p[0] + 170, p[0] + 6 + dig, k), y: lerp(p[1] - 34, p[1] - 5 + Math.abs(dig) * .4 + over, k), a: a + dig * .025, load: u < .14 ? 0 : clamp((u - .14) / .14), lift: span(u, .28, .4), seen: u < .43 };
+/** Рука у салатника. b: x середины, rim высота края, top высота макарон. Над краем рукоять лежит почти плоско, чтобы не лезть на числа. */
+function toBowl(u, tool, b) {
+  const k = span(u, 0, .1) * (1 - span(u, .35, .45)), dip = span(u, .08, .16) * (1 - span(u, .25, .33)), dig = u > .15 && u < .27 ? Math.sin((u - .15) / .12 * Math.PI * 3) * 6 : 0;
+  const deep = tool === 'ladle' ? b.rim + 6 : Math.max(b.top + 9, b.rim), flat = tool === 'foot' ? -1.5 : -1.72, down = tool === 'foot' ? -1.15 : tool === 'ladle' ? -2 : -2.55;
+  return { x: lerp(b.x + 170, b.x - 6 + dig, k), y: lerp(b.rim - 14, deep, dip), a: lerp(flat, down, dip) + dig * .02, load: u < .17 ? 0 : clamp((u - .17) / .08), dip, seen: u < .45 && tool !== 'bottle' };
+}
+/** Рука с инструментом у салатника; соус на порции появляется после струи из бутылки. */
+function scoop(o, b) {
+  const { u = 0, sauce, pasta } = o, tool = o.tool ?? 'fork', m = portion(toBowl(u, tool, b), { ...o, tool }); if (!m.seen) return;
+  const wet = u > .33; if (tool === 'ladle') m.load = wet ? m.load * clamp(.4 + sauce) : 0;
+  if (tool !== 'ladle' && pasta > .1 && m.load > .5 && u > .26 && u < .36) for (let i = 0; i < 4; i++) strand(() => { c.moveTo(b.x - 16 + i * 9, b.top + 3); c.quadraticCurveTo(lerp(b.x, m.x, .5), b.top + 6, m.x - 4 + i * 2, m.y + 5); }, 'plain', 2.2); // тянутся следом
+  reach(m, [m.x + 124, m.y + 16], { ...o, tool, sauce: wet ? sauce : 0, kind: sauce > .02 && !wet ? 'plain' : undefined, hip: [m.x + 150, m.y + 60] }, -1);
 }
 function hanging(x, y, n, len, kind, t, seed = 0) { for (let i = 0; i < n; i++) { const xx = x + (i - (n - 1) / 2) * 3.1, l = len * (.55 + H(i + seed) * .6), w = Math.sin(t * 5 + i) * 2.5; strand(() => { c.moveTo(xx, y); c.bezierCurveTo(xx - 5, y + l * .35, xx + 6 + w, y + l * .6, xx - 2 + w, y + l); }, kind, 2.4); } }
 function food(m, kind, sauce, t, big) {
@@ -335,7 +328,7 @@ function leg(m, hip, bend) {
 /** layer: 'back' = тело и маска, 'front' = руки, инструмент и еда. Между ними стоит стол. */
 /** Рука (или нога) с инструментом и едой. Общая для обеих камер, поэтому они не могут разойтись. */
 function reach(m, S, o, bend = 1) {
-  const { tool, wear, t = 0, sauce, pasta, bad = [] } = o, glove = LOOK[wear].glove, extra = bad.includes('finger'), kind = sauce > .3 ? 'wet' : sauce > .02 ? 'plain' : 'dry';
+  const { tool, wear, t = 0, sauce, pasta, bad = [] } = o, glove = LOOK[wear].glove, extra = bad.includes('finger'), kind = o.kind ?? (sauce > .3 ? 'wet' : sauce > .02 ? 'plain' : 'dry');
   if (tool === 'foot') { leg(m, o.hip, bend); push(() => { c.translate(m.x - 4, m.y + 4); c.scale(.72, .72); food({ ...m, x: 0, y: 0 }, kind, sauce, t); }); return; }
   const T = TOOLS[tool], cs = Math.cos(m.a), sn = Math.sin(m.a), shake = tool === 'bottle' ? Math.sin(t * 26) * 3 : 0, h = [m.x - sn * T.grip, m.y + cs * T.grip + shake];
   const { u: dir } = arm(S, h, bend, wear, 50, 50), side = dir[0] * cs + dir[1] * sn < 0 ? 1 : -1;
@@ -355,7 +348,7 @@ function actor(o) {
   const SL = [103, 194], SR = [205, 194], hang = (S, q) => { const h = [S[0] + q * 20, 330]; arm(S, h, q > 0 ? -1 : 1, wear, 74, 70); };
   torso(wear);
   if (pose !== 'cheer') { if (pose !== 'unmask') hang(SR, 1); if (pose || !m.seen) hang(SL, -1); }
-  // Пока рука у тарелки, едок смотрит туда же: вниз и влево.
+  // Пока рука у салатника, едок смотрит туда же: вниз и влево.
   const gaze = m.seen ? [clamp((2 * HEAD.x - m.x - hx) / 40, -1, 1), clamp((m.y - hy) / 60, -1, 1)] : u < .5 ? [-1, .8] : [0, .2];
   const face = { open: m.open, chew: m.chew, look: gaze, lid: Math.max(blink, .08), mess: sauce > .02 ? .9 : 0, swap: has('eyes'), jump, poked: u > .57 && u < .74 ? 1 : undefined };
   if (pose === 'idle') Object.assign(face, { open: 0, chew: 0, look: [Math.sin(t * .35) * .5, .25], lid: blink || .42, mess: .4 });
@@ -364,11 +357,11 @@ function actor(o) {
   const head = (x, y, a, e = face) => at(x, y, a, () => { mask(svc, e); hatFront(wear, svc, t); });
   if (pose === 'unmask') {
     const k = ease((u - .15) / .5); head(hx, hy, 0, { ...face, open: .1, chew: 0, look: [1, -.3], lid: .1, mess: 0, jump: false });
-    const x = lerp(hx, 236, k), y = lerp(hy, 72, k) - Math.sin(k * Math.PI) * 26, h = [x + 12, y + 50];
+    const x = lerp(hx, 200, k), y = lerp(hy, 62, k) - Math.sin(k * Math.PI) * 26, h = [x + 12, y + 50];
     if (k > .02) { at(x, y, k * .5, () => { c.scale(.86, .86); mask(svc, { open: 0, look: [0, 0], lid: .2, mess: .3 }); hatFront(wear, svc, t); }); arm(SR, h, 1, wear, 54, 54); at(h[0], h[1], 0, () => fist(1, true, glove)); } else hang(SR, 1);
     return;
   }
-  if (pose === 'cheer') { head(hx, hy, Math.sin(t * 6) * .05); for (const [q, S] of [[-1, SL], [1, SR]]) { const h = [154 + q * (92 + Math.sin(t * 7 + q) * 4), 96 + Math.cos(t * 7) * 4]; arm(S, h, q < 0 ? -1 : 1, wear, 52, 58); at(h[0], h[1], q * .15, () => openHand(q, glove, false)); } return; }
+  if (pose === 'cheer') { head(hx, hy, Math.sin(t * 6) * .05); for (const [q, S] of [[-1, SL], [1, SR]]) { const h = [154 + q * (72 + Math.sin(t * 7 + q) * 4), 96 + Math.cos(t * 7) * 4]; arm(S, h, q < 0 ? -1 : 1, wear, 52, 58); at(h[0], h[1], q * .15, () => openHand(q, glove, false)); } return; }
   head(hx, hy, pose === 'idle' ? .05 : pose === 'wait' ? Math.sin(t * .8) * .03 - .04 : Math.sin(u * TAU) * .035);
   if (pose) return;
   if (has('through') && pasta > .01) hanging(hx - 26, hy - 40, 4, 34, kind, t, 9);
@@ -376,27 +369,6 @@ function actor(o) {
   if (m.slurp > 0 && pasta > .01 && !['ladle', 'bottle'].includes(tool)) hanging(hx + at0[0], hy + at0[1] + 3, 4, 34 * m.slurp, kind, t, 2);
   if (m.seen) push(() => { c.translate(2 * HEAD.x, 0); c.scale(-1, 1); reach(m, SR, { ...o, tool, sauce, pasta, hip: [236, 304] }); });
   if (tool === 'ladle' && u > .5 && u < .74) for (let i = 0; i < 4; i++) drop(2 * HEAD.x - m.x - 8 + i * 5, m.y + 14 + ((t * 40 + i * 9) % 30), 1.8);
-}
-/** Левая камера: тарелка сверху и сбоку. w x h: размер кадра, начало в его левом верхнем углу. */
-function plateCam(o, w, h) {
-  const { wear, u = 0, t = 0, pose, event, known } = o, P = [w * .45, h * .47];
-  sprite('cam-' + wear, 0, 0, w, h, () => { const pal = wear === 'space' ? ['#93a0aa', '#66737d', '#414b53'] : wear === 'halloween' ? ['#5a3546', '#3c2130', '#1f101a'] : ['#8d5a33', '#6b4124', '#3f2412'];
-    c.fillStyle = lin(0, 0, w * .3, h, ...pal); c.fillRect(0, 0, w, h);
-    if (wear !== 'space') for (let i = 0; i < 46; i++) { const y = H(i) * h; c.beginPath(); c.moveTo(-5, y); c.bezierCurveTo(w * .3, y + 5 * H(i + 1), w * .7, y - 5 * H(i + 2), w + 5, y); stroke(`rgba(${i % 2 ? '25,10,3' : '240,180,120'},${.06 + H(i + 9) * .12})`, .9); }
-    c.fillStyle = rad(w * .45, h * .4, w * .75, 'rgba(255,220,160,.16)', 'rgba(0,0,0,0)', 'rgba(0,0,0,.42)'); c.fillRect(0, 0, w, h); });
-  decor(wear, w, h);
-  const lying = () => at(w - 22, h * .3, .35, () => { push(() => { c.filter = 'blur(1.5px)'; c.translate(3, 3); box(-3, -4, 6, 76, 3); fill('rgba(0,0,0,.4)'); }); c.scale(.85, .85); TOOLS.fork.draw({}); });
-  if (!known) { plate(...P, 60, 32, 0, 0); return 'cloche'; }
-  if (pose && pose !== 'wait') lying();
-  plate(...P, 60, 32, o.pasta, o.sauce);
-  if (event === 'refillShort' && u < .8) { const a = ease(u / .15), b = ease((u - .6) / .2); c.lineCap = 'round'; c.beginPath(); for (let k = b; k <= a + .001; k += .05) c.lineTo(P[0] + Math.sin(k * 5 + t * 14) * 2, -12 + (P[1] + 8) * k); stroke('#7d1208', 11); stroke('#c92c15', 8.6); push(() => { c.translate(-2, 0); stroke('rgba(255,180,160,.6)', 1.6); }); if (u > .15) for (let i = 0; i < 8; i++) drop(P[0] + Math.cos(i * 2.4) * (12 + (t * 60 + i * 11) % 40), P[1] - Math.abs(Math.sin(t * 7 + i)) * 18, 2); }
-  if (event === 'refillWeek') rainOf(u, w, h, 26);
-  if (pose === 'wait') { const d = i => Math.max(0, Math.sin(t * 9 - i)) * 2; limb([w + 20, h * .5], [w - 24, h * .5], 11, 8, LOOK[wear].cloth); limb([w - 26, h * .5], [w - 33, h * .5], 6, 5.5, LOOK[wear].glove ? LOOK[wear].cloth : SKIN); restHand(w - 40, h * .5 + d(0), -1, LOOK[wear].glove); }
-  if (pose || o.still) return;
-  const tool = o.tool ?? 'fork', m = portion(toPlate(u, tool, P), { ...o, tool });
-  if (!m.seen) return;
-  if (m.load > .3 && o.pasta > .1 && m.lift > 0 && m.lift < .75 && !['ladle', 'bottle'].includes(tool)) for (let i = 0; i < 4; i++) strand(() => { c.moveTo(P[0] - 8 + i * 6, P[1] - 4); c.quadraticCurveTo(lerp(P[0], m.x, .5), P[1] + 8 - m.lift * 14, m.x - 3 + i * 2, m.y + 4); }, o.sauce > .3 ? 'wet' : o.sauce > .02 ? 'plain' : 'dry', 2.2); // тянутся за вилкой
-  reach(m, [m.x + 128, m.y - 10], { ...o, tool, hip: [m.x + 150, m.y + 34] }, -1);
 }
 function rainOf(u, w, h, n) { for (let i = 0; i < n; i++) { const y = -40 + (u * 1.9 - H(i) * .8) * (h + 110), x = 10 + H(i + 3) * (w - 20); if (y < -30 || y > h + 20) continue; at(x, y, H(i + 5) * 6 + u * 5, () => { if (i % 5 === 0) nest(0, 0, 11, 9, 'plain', 8, i); else strand(() => { c.moveTo(-13, 0); c.bezierCurveTo(-5, -9, 5, 9, 13, 0); }, 'plain', 2.6); }); } }
 
@@ -415,5 +387,5 @@ function setPiece(o) {
   if (o.event === 'refillWeek') rainOf(o.u, FW, FH, 46);
 }
 root.ART = { FW, FH, HEAD, TOOLS, LOOK, FACE, clamp, ease, H,
-  use(ctx) { c = ctx; }, push, at, plate, plateCam, ketchupBottle, text, room, actor, setPiece, grain, hanging, strand, nest, sauceBlob, drop, oval, box, fill, stroke, lin, rad, poly, garland, snowOn, mask, sprite, Q };
+  use(ctx) { c = ctx; }, push, at, scoop, decor, rainOf, ketchupBottle, text, room, actor, setPiece, grain, hanging, strand, nest, sauceBlob, drop, oval, box, fill, stroke, lin, rad, poly, garland, snowOn, mask, sprite, Q };
 })(globalThis);

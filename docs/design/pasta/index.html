@@ -25,7 +25,7 @@ input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button
 </head>
 <body><main>
 <h1>Макароны</h1>
-<p>Слева числа и камера на тарелку, справа камера на едока. Рука одна и та же. Данные выдуманы. Порядок планов и причины берутся из <code>scene.js</code>, описание решений в <code>SPEC.md</code>.</p>
+<p>Слева лимиты: числа и сами запасы. Справа едок. Он берёт прямо из запасов, и рука одна и та же. Данные выдуманы. Порядок планов и причины берутся из <code>scene.js</code>, описание решений в <code>SPEC.md</code>.</p>
 <div class="live"><div><canvas id="main" width="1440" height="900" aria-label="Живая сцена"></canvas><div id="now" aria-live="off"></div></div>
 <div class="panel" id="panel"></div></div>
 <h2>В размере виджета</h2><p>Две карточки по 360 × 225, как они встанут на рабочий стол при размере 100 %.</p>
@@ -33,7 +33,7 @@ input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button
 <h2>Что за чем идёт</h2><p>Подсвечен план, который играет сейчас. Планы идут слева направо, фразы сверху вниз и снова по кругу.</p><div class="strip" id="strip"></div>
 <h2>Состояния</h2><p>Проверяются в этом порядке, срабатывает первое подходящее.</p><div class="grid" id="states"></div>
 <h2>Костюмы</h2><p>Меняются по календарю сами. Числа, бутылка и салатник от костюма не зависят.</p><div class="grid" id="wear"></div>
-<h2>Инструменты</h2><p>Для наглядности на одном кадре два момента: слева зачерпывает, справа ест.</p><div class="grid" id="tools"></div>
+<h2>Инструменты</h2><p>Для наглядности на одном кадре два момента: слева берёт порцию, справа ест.</p><div class="grid" id="tools"></div>
 <h2>События и глюки</h2><p>Событие прерывает план один раз. Глюки появляются только при большом расходе и только справа.</p><div class="grid" id="extra"></div>
 </main>
 <script src="emblems/emblems.js"></script><script src="scene.js"></script><script src="art.js"></script><script src="player.js"></script>
