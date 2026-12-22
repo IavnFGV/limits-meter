@@ -12,7 +12,7 @@ h1{font-size:30px;line-height:1.15;margin:0 0 4px}h2{font-size:21px;margin:44px 
 canvas{display:block;width:100%;height:auto;aspect-ratio:16/10;background:#000;border-radius:6px}
 .live{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;margin-top:18px;align-items:start}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:11px}
-label{display:grid;grid-template-columns:104px 1fr 84px;gap:8px;align-items:center;font-size:14px}label.two{grid-template-columns:104px 1fr}output{text-align:right;font-variant-numeric:tabular-nums}
+label{display:grid;grid-template-columns:104px 1fr 84px;gap:8px;align-items:center;font-size:14px}label.two{grid-template-columns:104px 1fr}.who{display:grid;grid-template-columns:104px 1fr;gap:8px;align-items:center;font-size:14px}.who button{text-align:left;border-color:var(--pasta)}output{text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button{font:inherit;font-size:14px;color:var(--ink);background:#2a3235;border:1px solid var(--line);border-radius:5px;padding:5px 9px}button{cursor:pointer}button:hover{border-color:var(--pasta)}:focus-visible{outline:2px solid var(--pasta);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:7px}.checks label{display:flex;gap:6px}
 #now{margin-top:12px;min-height:74px}#now b{color:var(--pasta)}
@@ -61,6 +61,7 @@ const wearOf = () => costume === 'auto' ? RULES.costume(new Date()) : SCENE.cost
 const opt = (list, v) => list.map(([a, b]) => `<option value="${a}"${a === v ? ' selected' : ''}>${b}</option>`).join('');
 $('panel').innerHTML = `
 <label class="two">Сервис<select id="svc">${opt(Object.entries(SCENE.services).map(([a, b]) => [a, b.name + (b.inWidget ? '' : ' (запас)')]), d.svc)}</select></label>
+<div class="two who"><span>Кто ест</span><button id="eater" aria-haspopup="dialog"></button></div>
 <label class="two">Костюм<select id="cos">${opt([['auto', 'по календарю'], ...SCENE.costumes.map(k => [k.id, k.name])], costume)}</select></label>
 <label>Неделя<input type="range" id="week" min="0" max="100"><output></output></label><label>5 часов<input type="range" id="short" min="0" max="100"><output></output></label>
 <label>До сброса 5 ч<input type="range" id="shortLeft" min="1" max="300"><output></output></label><label>До сброса нед.<input type="range" id="weekLeft" min="1" max="10080"><output></output></label>
@@ -90,7 +91,7 @@ Object.entries(SCENE.glitches).forEach(([id, g], i) => still('extra', 'Глюк:
 Object.entries(SCENE.heroes).filter(([, h]) => h.draft).forEach(([id, h], i) => still('eaters', h.name, h.why, { svc: i % 2 ? 'codex' : 'claude', hero: id }, none, { tool: 'fork', cam: 'wide' }));
 // Выбор едока: у каждого сервиса свой, хранится в браузере.
 const KEY = 'pasta-heroes'; let chosen = {}; try { chosen = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { }
-const dress = () => { for (const x of [d, other]) x.hero = chosen[x.svc]; }; dress();
+const dress = () => { for (const x of [d, other]) x.hero = chosen[x.svc]; $('eater').textContent = SCENE.heroes[RULES.hero(d)].name + ' · выбрать…'; }; dress();
 function choose(x) {
   const box = $('heroes'), all = box.querySelector('.all'); $('who').textContent = `Кто ест за ${SCENE.services[x.svc].name}`; all.replaceChildren();
   for (const [id, h] of Object.entries(SCENE.heroes)) {
@@ -101,6 +102,7 @@ function choose(x) {
   box.showModal();
 }
 for (const [id, x] of [['main', d], ['w0', other], ['w1', d]]) { const e = $(id); e.className = 'pick'; e.title = 'Выбрать, кто ест'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.onclick = () => choose(x); e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); choose(x); } }; }
+$('eater').onclick = () => choose(d);
 if (q.has('pick')) choose(d);
 let last = 0, lit;
 function tick(now) {
