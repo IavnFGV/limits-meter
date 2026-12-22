@@ -307,21 +307,26 @@ internal sealed partial class Art
     {
         const double headX = 154, headY = 104;
         var (eater, wear, pose, u, t, sauce, pasta, tool) = (f.Eater, f.Costume, f.Pose, f.Part, f.Time, f.Sauce, f.Pasta, f.Tool);
-        var (glove, face, eats) = (LookOf(wear).Glove, FaceOf(eater), pose is Pose.Eats or Pose.Frozen);
+        var guise = f.Guise;
+        var (masked, right2) = (guise is { On: >= 1 }, guise is { Right: true });
+        var (glove, face, eats) = (LookOf(wear).Glove, FaceOf(masked ? guise!.Mask : eater), pose is Pose.Eats or Pose.Frozen);
         var y = headY + Math.Sin(t * 1.7) * .8 + (eats ? Math.Sin(u * Tau) * 1.6 : pose == Pose.Idle ? 3 : pose == Pose.Waits ? 6 : 0);
         double blink = (t + .4) % 3.7 < .14 ? 1 : 0;
         var kind = KindOf(sauce);
-        var m = Some(ToMouth(u, tool, new(headX - face.Mouth.X, y + face.Mouth.Y)), tool, pasta);
+        var m = Some(ToMouth(u, tool, new(right2 ? headX + face.Mouth.X : headX - face.Mouth.X, y + face.Mouth.Y)), tool, pasta);
         var jump = f.Has(Glitch.Mouth) && u > .5; // It runs away right before the bite.
         Dot left = [103, 194], right = [205, 194];
         Torso(wear);
         if (pose != Pose.Cheers)
         {
-            if (pose != Pose.Unmasks) Hang(right, 1);
-            if (!eats || !m.Seen) Hang(left, -1);
+            var busy = eats && m.Seen;
+            if (pose != Pose.Unmasks && guise is not { On: > 0 and < 1 } && !(busy && right2)) Hang(right, 1);
+            if (!busy || right2) Hang(left, -1);
         }
-        // While the hand is at the bowl he looks there: down and to the left.
+        if (guise != null) Pegs(guise);
+        // While the hand is at the bowl he looks there: down and to its side.
         Dot gaze = m.Seen ? new(Clamp((headX - m.X) / 40, -1, 1), Clamp((m.Y - y) / 60, -1, 1)) : u < .5 ? new(-1, .8) : new(0, .2);
+        if (right2) gaze = gaze with { X = -gaze.X };
         var open = Span(u, .42, .56) * (1 - Span(u, .64, .7));
         var chew = u > .7 ? Math.Abs(Math.Sin((u - .7) * 26)) * (1 - Span(u, .9, 1)) : 0;
         var mood = pose switch
@@ -355,18 +360,52 @@ internal sealed partial class Art
             return;
         }
         Head(headX, y, pose switch { Pose.Idle => .05, Pose.Waits => Math.Sin(t * .8) * .03 - .04, _ => Math.Sin(u * Tau) * .035 }, mood);
+        if (guise is { On: > 0 and < 1 }) // The hand brings the mask from its peg, or takes it back.
+        {
+            var (k, peg) = (Ease(guise.On), PegOf(guise.Worn));
+            var (atX, atY) = (Lerp(peg.X, headX, k), Lerp(peg.Y, y, k) + Math.Sin(k * Math.PI) * 22);
+            Arm(right, new(atX + 34, atY + 30), 1, wear, 66, 62);
+            At(atX, atY, Math.Sin(k * Math.PI) * .35, () => { var size = Lerp(PegSize, 1, k); c.Scale(size, size); Mask(guise.Mask, new(.1, 0, new(0, .2), .1, .3)); });
+            At(atX + 34, atY + 30, .3, () => Fist(1, true, glove, false));
+        }
         if (!eats) return;
         if (f.Has(Glitch.Through) && pasta > .01) Hanging(headX - 26, y - 40, 4, 34, kind, t, 9);
         var lips = jump ? new Dot(face.Eyes[1].X - 1, face.Eyes[1].Y + 1) : face.Mouth;
         if (u is > .62 and < .92 && pasta > .01 && tool is not (Tool.Ladle or Tool.Bottle))
             Hanging(headX + lips.X, y + lips.Y + 3, 4, 34 * (1 - (u - .62) / .3), kind, t, 2);
-        if (m.Seen) Push(() => { c.Translate(2 * headX, 0); c.Scale(-1, 1); Hold(m, right, new(236, 304), f, sauce, null); });
+        if (m.Seen) Push(() =>
+        {
+            if (!right2) { c.Translate(2 * headX, 0); c.Scale(-1, 1); }
+            Hold(m, right, new(236, 304), f, sauce, null);
+        });
         if (tool == Tool.Ladle && u is > .5 and < .74)
-            for (double i = 0; i < 4; i++) Drop(2 * headX - m.X - 8 + i * 5, m.Y + 14 + (t * 40 + i * 9) % 30, 1.8);
+            for (double i = 0; i < 4; i++) Drop((right2 ? m.X : 2 * headX - m.X) - 8 + i * 5, m.Y + 14 + (t * 40 + i * 9) % 30, 1.8);
 
         void Hang(Dot shoulder, double q) => Arm(shoulder, new(shoulder.X + q * 20, 330), -q, wear, 74, 70);
-        void Head(double x, double top, double angle, Mood now) => At(x, top, angle, () => { Mask(eater, now); HatFront(wear, eater, t); });
+        void Head(double x, double top, double angle, Mood now) => At(x, top, angle, () =>
+        {
+            if (!masked) { Mask(eater, now); HatFront(wear, eater, t); return; }
+            Push(() => { c.Scale(1.08, 1.08); Mask(eater, new(0, 0, new(0, 0), 1, 0)); }); // His own ears stick out from behind.
+            Mask(guise!.Mask, now);
+            HatFront(wear, guise.Mask, t);
+        });
+
+        void Pegs(Guise all)
+        {
+            foreach (var second in new[] { false, true })
+            {
+                if (all.On > 0 && all.Worn == second) continue;
+                var peg = PegOf(second);
+                Box(peg.X - 2.5, peg.Y - 34, 5, 12, 2);
+                Fill("#8a6a45");
+                At(peg.X, peg.Y, 0, () => { c.Scale(PegSize, PegSize); Mask(second ? all.Second : all.First, new(0, 0, new(0, .4), .62, 0)); });
+            }
+        }
     }
+
+    /// <summary>Where the masks hang while he does not need them: on the side of the second bowl.</summary>
+    private static Dot PegOf(bool second) => new(231, second ? 104 : 44);
+    private const double PegSize = .44;
 
     private void SetPiece(Frame f)
     {

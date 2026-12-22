@@ -43,8 +43,6 @@ public sealed record Settings
     public string CodexEater { get; init; } = "";
     public string ClaudeEater { get; init; } = "";
     public string AntigravityEater { get; init; } = "";
-    /// <summary>Eats when the models of other companies work there.</summary>
-    public string AntigravityOtherEater { get; init; } = "";
     public Group AntigravityGroup { get; init; }
     /// <summary>What the eaters wear; null is by the calendar.</summary>
     public Costume? Costume { get; init; }
@@ -79,12 +77,7 @@ public sealed record Settings
         _ => new(AntigravityName, AntigravityColor, AntigravityShown, AntigravityScene, AntigravityEater),
     };
 
-    /// <param name="other">The second group of Antigravity: it has an eater of its own.</param>
-    public string EaterOf(Service service, bool other) =>
-        Core.Pasta.Rules.EaterOf(other ? AntigravityOtherEater : Of(service).Eater, service, other);
-
-    public Settings WithEater(Service service, bool other, string eater) =>
-        other ? this with { AntigravityOtherEater = eater } : With(service, Of(service) with { Eater = eater });
+    public string EaterOf(Service service) => Core.Pasta.Rules.EaterOf(Of(service).Eater, service);
 
     public bool? Pinned => AntigravityGroup switch { Group.Gemini => false, Group.Others => true, _ => null };
 
@@ -127,7 +120,7 @@ public sealed record Settings
         Costume = Costume is { } costume && Enum.IsDefined(costume) ? costume : null,
         Size = Math.Clamp(Size, 50, 400), PanelSize = Math.Clamp(PanelSize, 50, 200), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
         CodexShown = CodexShown || !(ClaudeShown || AntigravityShown),
-        AntigravityOtherEater = AntigravityOtherEater ?? "", AntigravityGroup = Enum.IsDefined(AntigravityGroup) ? AntigravityGroup : Group.Auto,
+        AntigravityGroup = Enum.IsDefined(AntigravityGroup) ? AntigravityGroup : Group.Auto,
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };
 

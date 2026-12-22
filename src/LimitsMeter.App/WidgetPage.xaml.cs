@@ -28,7 +28,7 @@ public partial class WidgetPage : UserControl
         {
             var row = new ServiceRow(service.ToString());
             row.Changed += () => Edited(row, new RoutedEventArgs());
-            row.Choose += () => new EaterWindow(service, false, current!, value => apply!(value)) { Owner = Window.GetWindow(this) }.ShowDialog();
+            row.Choose += () => new EaterWindow(service, current!, value => apply!(value)) { Owner = Window.GetWindow(this) }.ShowDialog();
             rows[service] = row;
             ServiceList.Children.Add(row);
         }

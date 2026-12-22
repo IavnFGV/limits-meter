@@ -7,6 +7,8 @@ namespace LimitsMeter.App.Pasta;
 internal sealed record Card(Service Service, string Name, string Color, Portion Data, double? Week, double? Short, string Note, NoteKind Kind)
 {
     public const double Width = 480, Height = 300, Header = 50, Table = 292, Footer = 32;
+    /// <summary>The card with a bowl on each side of the eater. Lift: a line more above the numbers, for the names of the groups.</summary>
+    public const double Wide = Width + Table, Lift = 32, Tall = Height + Lift;
 
     public static Card For(Service service, string name, string color, Portion data, Director director, CardText text)
     {

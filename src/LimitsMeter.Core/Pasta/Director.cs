@@ -6,10 +6,19 @@ namespace LimitsMeter.Core.Pasta;
 public sealed record Frame(State State, Pose Pose, Happening? Event, double Part, double Time, Tool Tool, Camera Camera, Glitch[] Glitches,
     double Pasta, double Sauce, Costume Costume, string Eater, bool UpsideDown)
 {
-    /// <summary>Written on the film when the service has two groups of limits.</summary>
-    public string? Group { get; init; }
+    /// <summary>Two bowls, a hand for each of them, and masks for the second one.</summary>
+    public Guise? Guise { get; init; }
 
     public bool Has(Glitch glitch) => Array.IndexOf(Glitches, glitch) >= 0;
+}
+
+/// <summary>The masks of the eater who has two bowls.</summary>
+/// <param name="Worn">Which of the two is on the face or on the way to it.</param>
+/// <param name="On">0 hangs aside, 1 is on the face.</param>
+/// <param name="Right">Eats with the other hand, from the right bowl.</param>
+public sealed record Guise(string First, string Second, bool Worn, double On, bool Right)
+{
+    public string Mask => Worn ? Second : First;
 }
 
 /// <summary>Leads one card: which shot is on, what has just happened and which numbers to show between the polls.</summary>
@@ -24,6 +33,10 @@ public sealed class Director
     /// <summary>The numbers on the screen; they run down smoothly.</summary>
     public double? Week { get; private set; }
     public double? Short { get; private set; }
+    /// <summary>How many bites have been finished.</summary>
+    public int Bites { get; private set; }
+    public Happening? Event => happening;
+    public bool Plays(Portion data) => Rules.Phrases(Rules.StateOf(data)) != null && !played;
 
     /// <summary>Seconds between two pictures; null when the picture stands still.</summary>
     public double? Period(Portion data) => Rules.StateOf(data) switch
@@ -40,7 +53,8 @@ public sealed class Director
         Enter(Rules.StateOf(data), quiet: true);
     }
 
-    public void Step(double seconds, Portion data)
+    /// <param name="acts">False: only the numbers go on, he is busy with the other bowl.</param>
+    public void Step(double seconds, Portion data, bool acts = true)
     {
         var now = Rules.StateOf(data);
         if (state == null) Settle(data);
@@ -65,10 +79,10 @@ public sealed class Director
             if (eventPart >= 1) happening = null;
             return;
         }
-        if (Rules.Phrases(now) is not { } phrases || played) return;
+        if (!acts || Rules.Phrases(now) is not { } phrases || played) return;
         part += seconds / (now == State.ShortOver ? Script.Tempos[0] : Rules.TempoOf(data.Pace)).Seconds;
         if (part < 1) return;
-        (part, shot) = (0, shot + 1);
+        (part, shot, Bites) = (0, shot + 1, Bites + 1);
         played = now == State.ShortOver && shot >= phrases.Sum(phrase => phrase.Length);
     }
 

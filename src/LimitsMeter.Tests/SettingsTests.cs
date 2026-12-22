@@ -67,10 +67,8 @@ public sealed class SettingsTests : IDisposable
         Assert.Contains("\"Pasta\"", System.IO.File.ReadAllText(File));
         var read = Settings.Load(File);
         Assert.Equal((Scene.Engine, Scene.Pasta, "cat"), (read.CodexScene, read.ClaudeScene, read.ClaudeEater));
-        var groups = chosen.WithEater(Service.Antigravity, true, "pig") with { AntigravityGroup = Group.Others };
-        Assert.True(groups.Save(File));
-        groups = Settings.Load(File);
-        Assert.Equal(("pig", "bat", true), (groups.EaterOf(Service.Antigravity, true), groups.EaterOf(Service.Antigravity, false), groups.Pinned));
+        Assert.True((chosen with { AntigravityGroup = Group.Others }).Save(File));
+        Assert.Equal(true, Settings.Load(File).Pinned);
         Assert.Equal((3, "Анти", Core.Pasta.Costume.Santa), (read.Shown().Length, read.AntigravityName, read.Costume));
     }
 

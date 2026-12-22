@@ -11,11 +11,12 @@ internal sealed partial class Art
     /// <param name="surface">Where it is drawn: two of the glitches move ready pixels.</param>
     public void Film(Frame f, SKSurface surface, double scale)
     {
+        var seen = (f.Guise == null ? Card.Height : Card.Tall) - Card.Header - Card.Footer;
         c.Save();
         c.Scale(scale, scale);
         c.Translate(Card.Table, Card.Header);
         c.BeginPath();
-        c.Rect(0, 0, View, Card.Height - Card.Header - Card.Footer);
+        c.Rect(0, 0, View, seen);
         c.Clip();
         if (f.Pose == Pose.Bars) Bars(f.Time);
         else
@@ -27,7 +28,7 @@ internal sealed partial class Art
             };
             Push(() =>
             {
-                if (f.UpsideDown) c.Translate(0, Card.Height - Card.Header - Card.Footer - FilmHeight); // His head is at the bottom: the line with the forecast must not hide it.
+                if (f.UpsideDown) c.Translate(0, seen - FilmHeight); // His head is at the bottom: the line with the forecast must not hide it.
                 zoom = 1 + (zoom - 1) * .5; // The column is narrow, so the camera comes half as close.
                 var (w, h) = (View / 2 / zoom, FilmHeight / 2 / zoom);
                 c.Translate(View / 2, FilmHeight / 2);
@@ -39,18 +40,9 @@ internal sealed partial class Art
             });
             Grade(f, surface, scale);
         }
-        if (f.Group is { } group) // A plate over the clothes: there is never a face.
-        {
-            const double size = 21, tall = 30;
-            var (wide, y) = (c.Measure(group, size, 700) + 22, f.UpsideDown ? 9 : Card.Height - Card.Header - Card.Footer - tall - 7);
-            Box(View / 2 - wide / 2 + 1.5, y + 2, wide, tall, 6);
-            Fill("rgba(5,8,10,.55)");
-            Box(View / 2 - wide / 2, y, wide, tall, 6);
-            Fill("#f3e6c8");
-            c.Text(group, View / 2, y + 22.5, size, "#2a1c12", .5, 700);
-        }
         c.FillStyle = "#080a0c"; // The joint between the two pictures.
         c.FillRect(0, 0, 2, FilmHeight);
+        if (f.Guise != null) c.FillRect(View - 2, 0, 2, FilmHeight);
         c.Restore();
     }
 

@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using LimitsMeter.Core;
 using LimitsMeter.Core.Pasta;
@@ -11,74 +10,54 @@ namespace LimitsMeter.App.Pasta;
 /// <summary>One card of the pasta scene. It is drawn into a bitmap, and only the part that has changed.</summary>
 internal sealed class PastaView : DrawingVisual, IDisposable
 {
-    /// <summary>At the size of 100%.</summary>
-    public const double Width = 360, Height = 225;
+    /// <summary>At the size of 100%. The wide one shows two groups of limits.</summary>
+    public const double Width = 360, Height = 225, Wide = Width * Card.Wide / Card.Width, Tall = Height * Card.Tall / Card.Height;
 
-    private readonly record struct Scenery(Portion Data, CardText Text, string Name, string Color, CostumeInfo Costume, string Eater, bool UpsideDown, string? Group);
+    /// <summary>One group of limits.</summary>
+    public readonly record struct Part(Portion Data, CardText Text);
+
     private readonly Service service;
     private readonly WriteableBitmap picture;
     private readonly Canvas canvas = new();
     private readonly Art art;
-    private readonly Director director = new();
+    private readonly Juggler juggler = new();
     private readonly double scale;
-    private Portion data = new(null, null, null, null, null, null, .2);
-    private CardText? text;
-    private (string Name, string Color, CostumeInfo Costume, string Eater, string? Group) look = ("", "#fff", Script.Costumes[^1], "shaggy", null);
-    private Scenery? next; // Waits for the middle of the turn.
-    private bool disposed;
+    private Part own, other;
+    private bool ready;
+    private (string Name, string Color, CostumeInfo Costume, string Eater, string First, string Second) look;
     private object? drawnTable, drawnFilm;
     private double waited;
 
-    public PastaView(Service service, double zoom, Sprites sprites)
+    /// <summary>Two bowls and an eater with masks between them.</summary>
+    public bool Double { get; }
+
+    public PastaView(Service service, bool both, double zoom, Sprites sprites)
     {
-        this.service = service;
-        picture = new WriteableBitmap((int)Math.Round(Width * zoom), (int)Math.Round(Height * zoom), 96, 96, PixelFormats.Pbgra32, null);
-        scale = picture.PixelWidth / Card.Width;
+        (this.service, Double) = (service, both);
+        var (width, height) = both ? (Wide, Tall) : (Width, Height);
+        picture = new WriteableBitmap((int)Math.Round(width * zoom), (int)Math.Round(height * zoom), 96, 96, PixelFormats.Pbgra32, null);
+        scale = picture.PixelWidth / (both ? Card.Wide : Card.Width);
         art = new Art(canvas, sprites);
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         using var visual = RenderOpen();
-        visual.DrawImage(picture, new Rect(0, 0, Width, Height));
+        visual.DrawImage(picture, new Rect(0, 0, width, height));
     }
 
     /// <summary>Seconds between two pictures; null when nothing moves.</summary>
-    public double? Period => director.Period(data);
+    public double? Period => !ready ? 1 : Double ? juggler.Period(own.Data, other.Data) : juggler.Own.Period(own.Data);
 
-    /// <summary>His head is down. The two groups of Antigravity differ by this.</summary>
-    public bool UpsideDown { get; private set; }
-
-    /// <param name="moves">The card may turn over before the eyes; else it is changed at once.</param>
-    public void Write(Portion portion, CardText words, string name, string color, CostumeInfo costume, string eater, bool upsideDown, string? group, bool moves)
+    /// <param name="second">The other group of limits, only for the wide card.</param>
+    /// <param name="masks">What he puts on for the second bowl.</param>
+    public void Write(Part first, Part? second, string name, string color, CostumeInfo costume, string eater, (string First, string Second) masks)
     {
-        var wanted = new Scenery(portion, words, name, color, costume, eater, upsideDown, group);
-        if (next != null) { next = wanted; return; }
-        if (text == null || upsideDown == UpsideDown) { Take(wanted); return; }
-        if (!moves) { Take(wanted); director.Settle(data); return; }
-        // The card becomes flat, and its other side opens.
-        next = wanted;
-        var turn = new ScaleTransform(1, 1, 0, Height / 2);
-        Transform = turn;
-        var close = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(.32)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
-        close.Completed += (_, _) =>
-        {
-            if (disposed || next is not { } other) return;
-            next = null;
-            Take(other);
-            director.Settle(data); // Other limits, not a refill.
-            Draw();
-            turn.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(.55)) { EasingFunction = new BackEase { Amplitude = .25, EasingMode = EasingMode.EaseOut } });
-        };
-        turn.BeginAnimation(ScaleTransform.ScaleYProperty, close);
-    }
-
-    private void Take(Scenery other)
-    {
-        (data, text, look, UpsideDown) = (other.Data, other.Text, (other.Name, other.Color, other.Costume, other.Eater, other.Group), other.UpsideDown);
+        (own, other, ready, look) = (first, second ?? first, true, (name, color, costume, eater, masks.First, masks.Second));
     }
 
     /// <summary>The numbers as they are, without motion.</summary>
     public void Settle()
     {
-        director.Settle(data);
+        if (Double) juggler.Settle(own.Data, other.Data);
+        else juggler.Own.Settle(own.Data);
         Draw();
     }
 
@@ -86,23 +65,24 @@ internal sealed class PastaView : DrawingVisual, IDisposable
     {
         waited += seconds;
         if (Period is { } period && waited < period - .012) return; // The timer is not exact.
-        director.Step(Math.Min(waited, 1), data);
+        if (Double) juggler.Step(Math.Min(waited, 1), own.Data, other.Data);
+        else juggler.Own.Step(Math.Min(waited, 1), own.Data);
         waited = 0;
         Draw();
     }
 
     public void Draw()
     {
-        if (text == null) return;
-        var frame = director.Frame(data, look.Costume, look.Eater, UpsideDown) with { Group = look.Group };
-        var card = Card.For(service, look.Name, look.Color, data, director, text);
-        // While he does not eat, the left part changes only together with its numbers.
-        var still = frame.Pose is Pose.Eats or Pose.Cheers or Pose.Unmasks ? null : (object)(card with { Data = card.Data with { WeekLeft = null, ShortLeft = null } },
-            Rules.Wait(data.WeekLeft), Rules.Wait(data.ShortLeft), look, UpsideDown);
+        if (!ready) return;
+        var one = juggler.Own.Frame(own.Data, look.Costume, look.Eater, service == Service.Antigravity);
+        var (shot, left, right) = Double ? juggler.Frames(own.Data, other.Data, look.Costume, look.Eater, look.First, look.Second) : (one, one, one);
+        var (card, beside) = (Card.For(service, look.Name, look.Color, own.Data, juggler.Own, own.Text), Double ? Card.For(service, look.Name, look.Color, other.Data, juggler.Other, other.Text) : null);
+        // While he does not eat, the tables change only together with their numbers.
+        var still = Busy(left) || Busy(right) || shot.Pose is Pose.Cheers or Pose.Unmasks ? null : (object)(Still(card), beside == null ? null : Still(beside), look);
         var table = still == null || !still.Equals(drawnTable);
-        var film = frame with { Glitches = [], Pasta = 0, Sauce = 0 } is var key && (Period != null || !key.Equals(drawnFilm));
-        if (!table && !film) return;
-        (drawnTable, drawnFilm) = (still, frame with { Glitches = [], Pasta = 0, Sauce = 0 });
+        var calm = shot with { Glitches = [], Pasta = 0, Sauce = 0 };
+        if (!table && Period == null && calm.Equals(drawnFilm)) return;
+        (drawnTable, drawnFilm) = (still, calm);
 
         picture.Lock();
         try
@@ -110,24 +90,24 @@ internal sealed class PastaView : DrawingVisual, IDisposable
             using (var surface = SKSurface.Create(new SKImageInfo(picture.PixelWidth, picture.PixelHeight, SKColorType.Bgra8888, SKAlphaType.Premul), picture.BackBuffer, picture.BackBufferStride))
             {
                 canvas.Target = surface.Canvas;
-                if (table) art.Table(card, frame, scale);
-                if (film) art.Film(frame, surface, scale);
+                if (table && beside != null) art.Wide(card, beside, left, right, scale);
+                else if (table) art.Table(card, shot, scale);
+                art.Film(shot, surface, scale);
                 art.Border(card.Color, picture.PixelWidth, picture.PixelHeight, scale); // Last: the film is drawn up to the edge.
                 surface.Canvas.Flush();
                 canvas.Finish();
             }
-            var (edge, head) = ((int)(Card.Table * scale), (int)(Card.Header * scale));
+            var (edge, end, head) = ((int)(Card.Table * scale), Double ? Math.Min(picture.PixelWidth, (int)Math.Ceiling(Card.Width * scale)) : picture.PixelWidth, (int)(Card.Header * scale));
             if (table) picture.AddDirtyRect(new Int32Rect(0, 0, picture.PixelWidth, picture.PixelHeight));
-            else picture.AddDirtyRect(new Int32Rect(edge, head, picture.PixelWidth - edge, picture.PixelHeight - head));
+            else picture.AddDirtyRect(new Int32Rect(edge, head, end - edge, picture.PixelHeight - head));
         }
         finally { picture.Unlock(); }
+
+        static bool Busy(Frame frame) => frame.Pose is Pose.Eats or Pose.Cheers or Pose.Unmasks;
+        static object Still(Card card) => (card with { Data = card.Data with { WeekLeft = null, ShortLeft = null } }, Rules.Wait(card.Data.WeekLeft), Rules.Wait(card.Data.ShortLeft));
     }
 
-    public void Dispose()
-    {
-        disposed = true;
-        canvas.Dispose();
-    }
+    public void Dispose() => canvas.Dispose();
 
     /// <summary>The mask alone, for the choice of the eater.</summary>
     public static BitmapSource Portrait(string eater, int side)

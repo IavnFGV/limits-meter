@@ -136,6 +136,6 @@ public static class Rules
     }
 
     /// <summary>An unknown name, from a newer version or edited by hand, becomes the usual eater of the service.</summary>
-    public static string EaterOf(string? chosen, Service service, bool other = false) => Script.Eaters.Any(eater => eater.Id == chosen) ? chosen!
-        : service switch { Service.Claude => "shaggy", Service.Codex => "monitor", _ => other ? "frog" : "bat" };
+    public static string EaterOf(string? chosen, Service service) => Script.Eaters.Any(eater => eater.Id == chosen) ? chosen!
+        : service switch { Service.Claude => "shaggy", Service.Codex => "monitor", _ => "bat" };
 }

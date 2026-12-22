@@ -11,11 +11,11 @@ namespace LimitsMeter.App;
 /// <summary>Who eats for one service. A choice is seen in the widget at once.</summary>
 public partial class EaterWindow : Window
 {
-    internal EaterWindow(Service service, bool other, Func<Settings> current, Func<Settings, bool> apply)
+    internal EaterWindow(Service service, Func<Settings> current, Func<Settings, bool> apply)
     {
         InitializeComponent();
-        Title = TitleText.Text = $"Кто ест: {service}{(service != Service.Antigravity ? "" : other ? $", {LimitModel.OtherGroup}" : $", {LimitModel.OwnGroup}")}";
-        var now = current().EaterOf(service, other);
+        Title = TitleText.Text = $"Кто ест: {service}";
+        var now = current().EaterOf(service);
         foreach (var eater in Script.Eaters)
         {
             var face = new StackPanel();
@@ -23,7 +23,7 @@ public partial class EaterWindow : Window
             face.Children.Add(new TextBlock { Text = eater.Name, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
             var choice = new RadioButton { Content = face, Style = (Style)Resources["EaterChoice"], GroupName = "Eater", IsChecked = eater.Id == now };
             AutomationProperties.SetName(choice, eater.Name);
-            choice.Checked += (_, _) => apply(current().WithEater(service, other, eater.Id));
+            choice.Checked += (_, _) => apply(current().With(service, current().Of(service) with { Eater = eater.Id }));
             Eaters.Children.Add(choice);
         }
         PreviewKeyDown += (_, e) => { if (e.Key is Key.Escape or Key.Enter) Close(); };

@@ -71,7 +71,7 @@ public sealed class PastaTests
         Assert.All(Enumerable.Range(0, 30), n => Assert.Equal(2, Rules.GlitchesOf(n, 2).Length));
         Assert.All(Enumerable.Range(0, 30), n => Assert.True(Assert.Single(Rules.GlitchesOf(n, 1)) <= Glitch.Eyes));
         Assert.Empty(Rules.GlitchesOf(5, 0));
-        Assert.Equal(("bat", "frog", "cat"), (Rules.EaterOf("nobody", Service.Antigravity), Rules.EaterOf("", Service.Antigravity, other: true), Rules.EaterOf("cat", Service.Codex)));
+        Assert.Equal(("bat", "cat"), (Rules.EaterOf("nobody", Service.Antigravity), Rules.EaterOf("cat", Service.Codex)));
     }
 
     [Fact]
@@ -122,6 +122,50 @@ public sealed class PastaTests
         Assert.Equal((Pose.Frozen, null, 50), (Look(director, old).Pose, director.Period(old), director.Short));
     }
 
+    [Fact]
+    public void One_eater_has_two_bowls_and_masks_for_the_second()
+    {
+        var (juggler, rests) = (new Juggler(), Usual with { Pace = null });
+        Go(3, Usual, rests);
+        var (film, left, right) = Show(Usual, rests);
+        Assert.Equal((Pose.Eats, 0, false), (film.Pose, film.Guise!.On, film.Guise.Right)); // From his own bowl as he is.
+        Assert.Equal((Pose.Eats, Pose.Idle), (left.Pose, right.Pose));
+
+        Go(6, rests, Usual);
+        (film, left, right) = Show(rests, Usual);
+        Assert.Equal((Pose.Eats, 1, true), (film.Pose, film.Guise!.On, film.Guise.Right));
+        Assert.Equal((Pose.Idle, Pose.Eats), (left.Pose, right.Pose));
+
+        var seen = new HashSet<(string Mask, bool Right)>();
+        for (var i = 0; i < 400; i++)
+        {
+            Go(.1, Usual, Usual);
+            (film, left, right) = Show(Usual, Usual);
+            Assert.False(left.Pose == Pose.Eats && right.Pose == Pose.Eats); // He has one mouth.
+            if (film.Pose != Pose.Eats) continue;
+            Assert.Equal(film.Guise!.Right ? 1 : 0, film.Guise.On);
+            seen.Add((film.Guise.Right ? film.Guise.Mask : "", film.Guise.Right));
+        }
+        Assert.Equal(3, seen.Count); // His own face and both masks.
+
+        Go(12, rests, rests);
+        film = Show(rests, rests).Film;
+        Assert.Equal((Pose.Idle, 0), (film.Pose, film.Guise!.On));
+        var over = rests with { Week = 0 };
+        Go(6, over, rests);
+        Assert.Equal(Pose.Idle, Show(over, rests).Film.Pose); // The other bowl is not empty yet.
+        Go(1, over, over);
+        Assert.Equal(Pose.Unmasks, Show(over, over).Film.Pose);
+        Go(6, over, over);
+        Assert.Equal(Pose.Gone, Show(over, over).Film.Pose);
+
+        void Go(double seconds, Portion own, Portion other)
+        {
+            for (var passed = 0.0; passed < seconds; passed += 1 / 12.0) juggler.Step(1 / 12.0, own, other);
+        }
+        (Frame Film, Frame Left, Frame Right) Show(Portion own, Portion other) => juggler.Frames(own, other, Plain, "bat", "shaggy", "monitor");
+    }
+
     /// <summary>
     /// Every eater, costume, tool, glitch and pose can be drawn. With PASTA_SHEET the pictures are left in that file to look at.
     /// </summary>
@@ -163,6 +207,23 @@ public sealed class PastaTests
             using var pixels = SKBitmap.FromImage(film);
             seen.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.GetPixelSpan())));
         }
+        // The wide card: every costume, with the mask aside, on its way and on the face.
+        using var wide = SKSurface.Create(new SKImageInfo(579, 249, SKColorType.Bgra8888, SKAlphaType.Premul));
+        canvas.Target = wide.Canvas;
+        var pictures = new HashSet<string>();
+        foreach (var costume in Enum.GetValues<Costume>())
+            foreach (var on in new[] { 0, .5, 1 })
+            {
+                var card = new Card(Service.Antigravity, "Antigravity", "#7F9BE8", Usual, 60, 50, "Расход в пределах графика", NoteKind.None);
+                var frame = usual with { Costume = costume, Eater = "bat", UpsideDown = true, Pose = on == .5 ? Pose.Idle : Pose.Eats, Guise = new("shaggy", "monitor", false, on, on == 1) };
+                art.Wide(card, card, frame, frame, .75);
+                art.Film(frame, wide, .75);
+                canvas.Finish();
+                using var picture = wide.Snapshot();
+                using var pixels = SKBitmap.FromImage(picture);
+                pictures.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.GetPixelSpan())));
+            }
+        Assert.Equal(18, pictures.Count);
         Assert.True(seen.Count > frames.Count * 2 / 3, $"Only {seen.Count} different pictures of {frames.Count}");
         if (Environment.GetEnvironmentVariable("PASTA_SHEET") is not { Length: > 0 } file) return;
         using var all = sheet.Snapshot();

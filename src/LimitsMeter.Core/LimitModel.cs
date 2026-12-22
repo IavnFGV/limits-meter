@@ -104,20 +104,24 @@ public sealed class LimitModel
     /// <summary>For Antigravity: of the group that is being spent.</summary>
     public ServiceLimits this[Service service] => limits[service == Service.Antigravity && Turned ? Others : (int)service];
     public ServiceLimits GroupOf(bool other) => limits[other ? Others : (int)Service.Antigravity];
-    /// <summary>The other companies' models of Antigravity are spent now, not its own.</summary>
-    public bool Turned { get; private set; }
     /// <summary>The program has told about both groups.</summary>
     public bool Grouped { get; private set; }
+    /// <summary>The models of other companies were spent last, not its own.</summary>
+    public bool OthersWork { get; private set; }
+    /// <summary>Where there is room for one group only, it is the second one.</summary>
+    public bool Turned => Grouped && (pinned ?? OthersWork);
     private bool? pinned;
 
     /// <param name="other">Null: the group is found by what is being spent.</param>
-    public void Pin(bool? other)
-    {
-        pinned = other;
-        Turned = other ?? Turned;
-    }
+    public void Pin(bool? other) => pinned = other;
 
-    internal void Turn(bool other) => Turned = pinned ?? other;
+    /// <summary>The files of the program do not tell which model works, so its work belongs to the group that was spent last.</summary>
+    internal void Turn(bool other)
+    {
+        if (OthersWork == other) return;
+        var (was, now) = (GroupOf(OthersWork), GroupOf(other));
+        (now.ActiveUntil, was.ActiveUntil, OthersWork) = (was.ActiveUntil, null, other);
+    }
 
     /// <param name="ages">Seconds since each program last wrote to its session files; absent when unknown.</param>
     /// <returns>Some program has just started working.</returns>
@@ -126,11 +130,10 @@ public sealed class LimitModel
         var started = false;
         foreach (var service in Services)
         {
-            var item = this[service];
+            var item = service == Service.Antigravity ? GroupOf(OthersWork) : this[service];
             var working = ages.TryGetValue(service, out var age) && age <= Fresh;
             if (working && !item.Working(now)) started = true;
             item.ActiveUntil = working ? now + Fresh - age : null;
-            if (service == Service.Antigravity) GroupOf(!Turned).ActiveUntil = item.ActiveUntil; // Its files do not tell which model works.
         }
         if (started) (quiet, tier) = (0, 0);
         return started;
@@ -148,7 +151,7 @@ public sealed class LimitModel
             var row = answers != null && answers.TryGetValue(service, out var answer) ? Clean(answer) : new Reading();
             if (other && row.State == ReadingState.Ok)
             {
-                (Grouped, Turned) = (row.Other != null, row.Other != null && (pinned ?? Turned));
+                Grouped = row.Other != null;
                 row = Clean(row.Other ?? new Reading()) with { State = ReadingState.Ok, Observed = row.Observed, Account = OtherGroup };
             }
             item.Dropped = 0;
@@ -186,7 +189,7 @@ public sealed class LimitModel
             item.Measured = shorter ?? weekly ?? 0;
             if (item.Working(now)) activity = true;
         }
-        if (Grouped && GroupOf(!Turned).Dropped > GroupOf(Turned).Dropped) Turn(!Turned);
+        if (GroupOf(!OthersWork).Dropped > GroupOf(OthersWork).Dropped) Turn(!OthersWork);
         if (activity) (quiet, tier) = (0, 0);
         else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
         return (Schedule[tier], alerts);

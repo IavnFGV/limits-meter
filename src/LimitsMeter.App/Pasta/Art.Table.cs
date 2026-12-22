@@ -10,6 +10,7 @@ internal sealed partial class Art
     private const string Low = "#ff9184", Light = "#f7efdf", Dim = "#c3b59f", Amber = "#ffc45c", Good = "#b9dca6", Shade = "#05080a";
     private const double SpoutX = 237, SpoutY = 142, SpoutWide = 2.2, SpoutTall = 1.22, BowlX = 233, BowlY = 262, BowlSize = 1.38;
     private const double Bottom = Card.Height - Card.Footer, DeskY = 235, Lift = 44, Holder = SpoutY - 20 * SpoutTall; // Where the line with the forecast begins; the table; what holds the bottle.
+    private const double Whole = 206; // Room for the numbers with their tenths, when there is an edge and not a vessel after them.
     private const double Edge = 156, Words = 187; // The hand is never drawn to the left of the first; the numbers stand before the vessels and end at the second.
     private static readonly Dictionary<Service, SKPath> Signs = LimitModel.Services.ToDictionary(service => service, service => SKPath.ParseSvgPathData(Logos.Outline(service)));
 
@@ -23,6 +24,56 @@ internal sealed partial class Art
         c.BeginPath();
         c.Rect(0, 0, Card.Table, Card.Height);
         c.Clip();
+        Side(card, f);
+        Numbers(card, f);
+        c.Restore();
+        Note(card, f, 0, Card.Width, Bottom);
+        Header(card, f, 200, Card.Table, Card.Width);
+        c.Restore();
+    }
+
+    /// <summary>Two groups of limits: the left table, the film and the same table in a mirror. The numbers are not mirrored.</summary>
+    public void Wide(Card own, Card other, Frame left, Frame right, double scale)
+    {
+        const double second = Card.Width; // Where the right table begins.
+        c.Save();
+        c.Scale(scale, scale);
+        c.FillStyle = Mix("#07090b", own.Color, .16);
+        c.FillRect(0, 0, Card.Wide, Card.Header);
+        Half(0, own, left, () => Side(own, left));
+        Half(second, other, right, () => { c.Translate(Card.Table, 0); c.Scale(-1, 1); Side(other, right); });
+        Push(() => { c.Translate(0, Card.Lift); Numbers(own, left); });
+        Push(() => { c.Translate(second + Card.Table - Whole, Card.Lift); Numbers(other, right); });
+        Name(LimitModel.OwnGroup, 12, left);
+        Name(LimitModel.OtherGroup, second + Card.Table - Whole + 14, right);
+        Note(own, left, 0, Card.Wide / 2, Bottom + Card.Lift);
+        Note(other, right, Card.Wide / 2, Card.Wide / 2, Bottom + Card.Lift);
+        c.FillStyle = Clear(own.Color, .7);
+        c.FillRect(Card.Wide / 2 - 1, Bottom + Card.Lift, 2, Card.Footer);
+        Header(own, Works(left) ? left : right, (Card.Wide - 270) / 2, Card.Wide, Card.Wide);
+        c.Restore();
+
+        void Half(double x, Card card, Frame f, Action draw) => Push(() =>
+        {
+            c.BeginPath();
+            c.Rect(x, 0, Card.Table, Card.Tall);
+            c.Clip();
+            c.FillStyle = Mix("#0e1417", card.Color, .24);
+            c.FillRect(x, 0, Card.Table, Card.Lift + 1);
+            c.Translate(x, Card.Lift);
+            draw();
+        });
+
+        void Name(string text, double x, Frame f)
+        {
+            var size = Math.Min(27, 27 * 172 / c.Measure(text, 27, 800));
+            Glow(text, x, 31, size, own.Color, Works(f) ? .9 : .45, 800);
+            c.Text(text, x, 31, size, Mix(own.Color, "#ffffff", Works(f) ? .9 : .65), 0, 800);
+        }
+    }
+
+    private void Side(Card card, Frame f)
+    {
         Vessels(card, f);
         // The food keeps its own colors; only under the percents it is quiet.
         var shade = Mix("#0e1417", card.Color, .24); // The same as the ground there, or its edge would be seen.
@@ -30,22 +81,18 @@ internal sealed partial class Art
         c.FillRect(160, 0, 56, Bottom);
         c.FillStyle = Clear(shade, .8);
         c.FillRect(Edge, 0, 160 - Edge, Bottom);
-        Numbers(card, f);
-        c.Restore();
-        Note(card, f);
-        Header(card, f);
-        c.Restore();
     }
 
     /// <summary>Whose limits these are is seen at once: the name shines as a neon sign, and it breathes while the service works.</summary>
-    private void Header(Card card, Frame f)
+    /// <param name="x">Of the sign. The other two: how far its light falls below the header and in it.</param>
+    private void Header(Card card, Frame f, double x, double below, double across)
     {
-        const double x = 200, y = 9, wide = 270, tall = 39, middle = y + tall / 2; // It begins over the vessels, which stand lower.
+        const double y = 9, wide = 270, tall = 39, middle = y + tall / 2; // It begins over the vessels, which stand lower.
         var works = Works(f);
         var beat = works ? Beat(f, 2) : 0;
         c.BeginPath(); // The light falls on the vessels but not on the film: that is drawn by itself.
-        c.Rect(0, 0, Card.Width, Card.Header);
-        c.Rect(0, Card.Header, Card.Table, 14);
+        c.Rect(0, 0, across, Card.Header);
+        if (below < across) c.Rect(0, Card.Header, below, 14);
         c.Clip();
         Box(x, y, wide, tall, 10);
         Fill(Mix("#07090b", card.Color, .16));
@@ -53,7 +100,7 @@ internal sealed partial class Art
         Push(() =>
         {
             c.Alpha = strength;
-            Sprite("frame " + card.Color, x - 14, 0, wide + 24, 64, () =>
+            Sprite($"frame {card.Color} {x}", x - 14, 0, wide + 24, 64, () =>
             {
                 Box(x, y, wide, tall, 10);
                 Fill(Clear(card.Color, .22));
@@ -350,12 +397,12 @@ internal sealed partial class Art
     }
 
     /// <summary>When the limit ends: the most important words, so they have the whole width.</summary>
-    private void Note(Card card, Frame f)
+    private void Note(Card card, Frame f, double x, double width, double top)
     {
         c.FillStyle = "#0b0a09";
-        c.FillRect(0, Bottom, Card.Width, Card.Footer);
-        var size = Math.Min(23, 23 * (Card.Width - 28) / Math.Max(1, c.Measure(card.Note, 23, 700)));
-        c.Text(card.Note, Card.Width / 2, Bottom + 21.5, size, card.Kind switch
+        c.FillRect(x, top, width, Card.Footer);
+        var size = Math.Min(23, 23 * (width - 28) / Math.Max(1, c.Measure(card.Note, 23, 700)));
+        c.Text(card.Note, x + width / 2, top + 21.5, size, card.Kind switch
         {
             NoteKind.Alarm => Low, NoteKind.Caution => Amber, _ => f.State == State.NoData ? Dim : Good,
         }, .5, 700);

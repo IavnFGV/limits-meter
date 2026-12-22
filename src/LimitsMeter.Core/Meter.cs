@@ -109,7 +109,20 @@ public sealed class Meter
     public CardText TextOf(Service service, string title) => CardText.For(title, service, Model[service], Now, ShareOf(service));
 
     /// <summary>What the level and the line in a vessel mean; null when there are no numbers.</summary>
-    public string? HintOf(Service service, bool weekly, bool tanks) => CardText.Hint(Model[service], Now, weekly, ShareOf(service), tanks);
+    /// <param name="other">Which group of Antigravity; null is the one on the card.</param>
+    public string? HintOf(Service service, bool weekly, bool tanks, bool? other = null)
+    {
+        var limits = other is { } group ? Model.GroupOf(group) : Model[service];
+        return CardText.Hint(limits, Now, weekly, history.Share(service, limits.Now.Account) ?? UsualShare, tanks);
+    }
+
+    /// <summary>One group of Antigravity, for a card that shows both.</summary>
+    public (Pasta.Portion Data, CardText Text) PartOf(bool other, string title)
+    {
+        var limits = Model.GroupOf(other);
+        var share = history.Share(Service.Antigravity, limits.Now.Account) ?? UsualShare;
+        return (Pasta.Portion.Of(limits, Now, share), CardText.For(title, Service.Antigravity, limits, Now, share));
+    }
 
     /// <summary>When the next background check is due; a static widget needs no display heartbeat.</summary>
     public TimeSpan? UntilNextTick

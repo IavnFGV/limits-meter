@@ -75,6 +75,27 @@ internal static class Native
         return string.Join(" | ", all.Order(StringComparer.Ordinal));
     }
 
+    /// <summary>Is this point in the right half of its screen?</summary>
+    public static bool OnRight(int x, int y)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfo(MonitorFromPoint(new Dot { X = x, Y = y }, 2), ref info) && x > (info.Work.Left + info.Work.Right) / 2;
+    }
+
+    /// <summary>Only these parts of the window exist, for the eyes and for the mouse. Empty: all of it.</summary>
+    public static void Shape(IntPtr window, IReadOnlyList<(int Left, int Top, int Right, int Bottom)> parts)
+    {
+        var all = IntPtr.Zero;
+        foreach (var (left, top, right, bottom) in parts)
+        {
+            var part = CreateRectRgn(left, top, right, bottom);
+            if (all == IntPtr.Zero) { all = part; continue; }
+            _ = CombineRgn(all, all, part, 2); // Together.
+            DeleteObject(part);
+        }
+        if (SetWindowRgn(window, all, true) == 0 && all != IntPtr.Zero) DeleteObject(all); // Else it belongs to Windows now.
+    }
+
     /// <summary>How much of the screen under this place is free of the taskbar.</summary>
     public static (double Width, double Height)? Room(Place? place, int width, int height)
     {
@@ -136,6 +157,10 @@ internal static class Native
     public static Dot Cursor() => GetCursorPos(out var dot) ? dot : default;
 
     private delegate bool MonitorFound(IntPtr monitor, IntPtr canvas, ref Box box, IntPtr data);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr to, IntPtr one, IntPtr two, int mode);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr item);
+    [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
     [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
