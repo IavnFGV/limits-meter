@@ -301,7 +301,7 @@ internal sealed class MeterWindow : Window
     private void Explain()
     {
         rest.Stop();
-        if (pointed is not var (service, weekly) || (weekly is { } week ? meter.HintOf(service, week) : "Нажмите, чтобы выбрать, кто ест.") is not { } text) return;
+        if (pointed is not var (service, weekly) || (weekly is { } week ? meter.HintOf(service, week, settings.Of(service).Scene == Scene.Engine) : "Нажмите, чтобы выбрать, кто ест.") is not { } text) return;
         hint.Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         hint.IsOpen = true;
     }

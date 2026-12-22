@@ -53,7 +53,8 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
             ? ("Неделя кончится раньше 5 часов", NoteKind.Caution) : ("", NoteKind.None);
     }
 
-    public static string? Hint(ServiceLimits limits, long now, bool weekly, double ratio)
+    /// <param name="tanks">The words of the steam engine. The pasta has other vessels, and the day of the reset is told only here.</param>
+    public static string? Hint(ServiceLimits limits, long now, bool weekly, double ratio, bool tanks = true, TimeZoneInfo? zone = null)
     {
         var row = limits.Now;
         if ((weekly ? row.Weekly : row.Short) is not { } left) return null;
@@ -62,8 +63,13 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
         if (even is { } line)
         {
             var (plan, reserve) = (Math.Round(line), Math.Round(left) - Math.Round(line));
-            lines.Add($"Пунктир: при ровном расходе оставалось бы {plan:0}%.");
+            lines.Add($"{(tanks ? "Пунктир" : "Черта со стрелками")}: при ровном расходе оставалось бы {plan:0}%.");
             lines.Add(reserve > 0 ? $"Запас {reserve:0}%." : reserve < 0 ? $"Перерасход {-reserve:0}%." : "Расход точно по графику.");
+        }
+        if (!tanks)
+        {
+            if (weekly && row.WeeklyReset > now) lines.Add($"Сброс: {WeeklyLabel(row.WeeklyReset, now, zone)}.");
+            return string.Join("\n", lines);
         }
         if (weekly && ratio is >= .04 and < 1) lines.Add("Одно деление справа: один полный котёл на 5 часов.");
         if (!weekly && LimitModel.Boiler(row.Weekly, left, ratio) is { } water && left - water >= LimitModel.Visible)

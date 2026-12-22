@@ -89,7 +89,7 @@ public sealed class Meter
     public CardText TextOf(Service service, string title) => CardText.For(title, service, Model[service], Now, ShareOf(service));
 
     /// <summary>What the level and the line in a vessel mean; null when there are no numbers.</summary>
-    public string? HintOf(Service service, bool weekly) => CardText.Hint(Model[service], Now, weekly, ShareOf(service));
+    public string? HintOf(Service service, bool weekly, bool tanks) => CardText.Hint(Model[service], Now, weekly, ShareOf(service), tanks);
 
     /// <summary>When the next background check is due; a static widget needs no display heartbeat.</summary>
     public TimeSpan? UntilNextTick

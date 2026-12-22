@@ -48,6 +48,8 @@ public sealed record Settings
     public int PanelSize { get; init; } = 100;
     /// <summary>The way to connect the services has been shown by itself once.</summary>
     public bool Introduced { get; init; }
+    /// <summary>The pasta has been put on every card by itself once. After that the choice of the user stays.</summary>
+    public bool PastaOffered { get; init; }
     public bool Topmost { get; init; }
     public bool Paused { get; init; }
     public bool SimpleView { get; init; }
@@ -77,6 +79,10 @@ public sealed record Settings
         Service.Claude => this with { ClaudeName = look.Name, ClaudeColor = look.Color, ClaudeShown = look.Shown, ClaudeScene = look.Scene, ClaudeEater = look.Eater },
         _ => this with { AntigravityName = look.Name, AntigravityColor = look.Color, AntigravityShown = look.Shown, AntigravityScene = look.Scene, AntigravityEater = look.Eater },
     };
+
+    /// <summary>The new view, one time. Null when it has been so already or when the simple view is pinned: there it would not be seen.</summary>
+    public Settings? OfferPasta() => PastaOffered || SimpleView || !WidgetVisible ? null
+        : this with { PastaOffered = true, CodexScene = Scene.Pasta, ClaudeScene = Scene.Pasta, AntigravityScene = Scene.Pasta };
 
     public Settings With(string monitors, Place place)
     {

@@ -75,6 +75,8 @@ internal sealed partial class App : Application
         folder = DataFolder(demo);
         settingsFile = Path.Combine(folder, "settings.json");
         settings = Settings.Load(settingsFile);
+        var offer = settings.OfferPasta();
+        if (offer != null) (settings = offer).Save(settingsFile);
         foreach (var theme in new[] { "Dark", "Styles" })
             Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/LimitsMeter;component/Themes/{theme}.xaml") });
 
@@ -106,10 +108,16 @@ internal sealed partial class App : Application
         {
             if (settings.WidgetVisible) window.Show();
             if (!tray.SetPeekKey(settings.PeekKey) && !demo) KeyBusy(settings.PeekKey);
-            if (updates.Installer.TakeResult(updated) is var (version, problem))
-                tray.Tell("Limits Meter", problem ?? $"Установлена версия {UpdatePage.Title(version)}");
+            // One notification: the second one would take the place of the first.
+            var news = new List<string>();
+            if (updates.Installer.TakeResult(updated) is var (version, problem)) news.Add(problem ?? $"Установлена версия {UpdatePage.Title(version)}.");
+            if (offer != null) news.Add(PastaNews(settings.Shown()[0]));
+            if (news.Count > 0) tray.Tell("Limits Meter", string.Join("\n", news));
         };
     }
+
+    internal static string PastaNews(Service service) =>
+        $"Новый вид: лимиты показывает едок макарон. Хотите вернуть паровую машину? Правая кнопка на виджете → {service} → «Паровая машина», так для каждого сервиса.";
 
     private void ShowWidget()
     {

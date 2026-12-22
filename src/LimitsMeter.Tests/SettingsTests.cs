@@ -70,6 +70,21 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal((3, "Анти", Core.Pasta.Costume.Santa), (read.Shown().Length, read.AntigravityName, read.Costume));
     }
 
+    [Fact]
+    public void The_pasta_is_put_on_by_itself_only_once()
+    {
+        System.IO.File.WriteAllText(File, """{"CodexName":"mine","ClaudeEater":"cat"}"""); // Of the build before.
+        var offer = Settings.Load(File).OfferPasta()!;
+        Assert.Equal((Scene.Pasta, Scene.Pasta, Scene.Pasta, "mine", "cat", false),
+            (offer.CodexScene, offer.ClaudeScene, offer.AntigravityScene, offer.CodexName, offer.ClaudeEater, offer.AntigravityShown));
+        Assert.True((offer with { CodexScene = Scene.Engine }).Save(File)); // The user goes back.
+        Assert.Null(Settings.Load(File).OfferPasta());
+        Assert.Equal(Scene.Engine, Settings.Load(File).CodexScene);
+        Assert.Null(new Settings { SimpleView = true }.OfferPasta());
+        Assert.Null(new Settings { WidgetVisible = false }.OfferPasta());
+        Assert.True(LimitModel.Services.All(service => App.App.PastaNews(service).Length < 200)); // Windows cuts a notification at 255, the version stands before it.
+    }
+
     [Theory]
     [InlineData("F12")]
     [InlineData("ю")]

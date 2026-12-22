@@ -150,7 +150,7 @@ public sealed class PastaTests
         for (var i = 0; i < frames.Count; i++)
         {
             var service = (Service)(i % 3);
-            var card = new Card(service, $"{service}", new App.Settings().Of(service).Color, Usual, 60, 50, "вс 14:00", "Расход в пределах графика", NoteKind.None);
+            var card = new Card(service, $"{service}", new App.Settings().Of(service).Color, Usual, 60, 50, "Расход в пределах графика", NoteKind.None);
             art.Table(card, frames[i], .75);
             art.Film(frames[i], one, .75);
             art.Border(card.Color, width, height, .75);

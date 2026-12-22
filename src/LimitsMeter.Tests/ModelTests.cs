@@ -182,6 +182,9 @@ public class ModelTests
             "Одно деление справа: один полный котёл на 5 часов.", CardText.Hint(Codex, now, true, .2));
         Assert.Equal("Лимит 5 часов: осталось 100%.\nПунктир: при ровном расходе оставалось бы 25%.\nЗапас 75%.\n" +
             "Воды меньше, чем 100%: недельного лимита хватит только на 50%.", CardText.Hint(Codex, now, false, .2));
+        var pasta = CardText.Hint(Codex, now, true, .2, tanks: false, TimeZoneInfo.Utc)!;
+        Assert.Matches(@"Черта со стрелками: .*\n.*\nСброс: (вс|пн|вт|ср|чт|пт|сб) \d\d:\d\d\.$", pasta);
+        Assert.DoesNotContain("котёл", pasta);
         Assert.Null(CardText.Hint(model[Service.Claude], now, true, .2));
     }
 

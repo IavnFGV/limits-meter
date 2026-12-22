@@ -4,7 +4,7 @@ using LimitsMeter.Core.Pasta;
 namespace LimitsMeter.App.Pasta;
 
 /// <summary>Everything written on a card and the levels in its vessels.</summary>
-internal sealed record Card(Service Service, string Name, string Color, Portion Data, double? Week, double? Short, string WeekReset, string Note, NoteKind Kind)
+internal sealed record Card(Service Service, string Name, string Color, Portion Data, double? Week, double? Short, string Note, NoteKind Kind)
 {
     public const double Width = 480, Height = 300, Header = 50, Table = 292, Footer = 32;
 
@@ -19,7 +19,7 @@ internal sealed record Card(Service Service, string Name, string Color, Portion 
             _ when text.Note.Length > 0 => (text.Note, text.Kind), // The forecast is the same as in the other views.
             _ => Excess(),
         };
-        return new(service, name, color, data, director.Week, director.Short, text.WeeklyReset, note, kind);
+        return new(service, name, color, data, director.Week, director.Short, note, kind);
 
         (string, NoteKind) Excess()
         {
