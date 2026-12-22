@@ -5,7 +5,7 @@ using LimitsMeter.Core;
 
 namespace LimitsMeter.App;
 
-/// <summary>Static rows, one for each service and two for Antigravity with its two groups of limits, in the B+ layout, used by either the desktop widget or the peek window.</summary>
+/// <summary>Static rows, one for each chosen account and two for Antigravity with its two groups of limits, in the B+ layout, used by either the desktop widget or the peek window.</summary>
 internal sealed class SimpleView(double dpi = 1) : DrawingVisual
 {
     public const int Width = 312;
@@ -28,8 +28,13 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
     public static int Height(Settings settings) => Height(Order(settings).Length);
 
     /// <summary>Top to bottom: here Claude is the first. Other: the second group of Antigravity.</summary>
-    public static (Service Service, bool Other)[] Order(Settings settings) => [.. settings.Shown().OrderBy(service => service switch { Service.Claude => 0, Service.Codex => 1, _ => 2 })
-        .SelectMany(service => service == Service.Antigravity ? new[] { (service, false), (service, true) } : [(service, false)])];
+    public static (Account Account, bool Other)[] Order(Settings settings)
+    {
+        var services = settings.Shown().OrderBy(service => service switch { Service.Claude => 0, Service.Codex => 1, _ => 2 }).ToArray();
+        var accounts = services.SelectMany(settings.AccountsOf).Where(account => account.Quick).ToArray();
+        if (accounts.Length == 0) accounts = [.. services.Select(settings.CardOf)]; // An empty window would look broken.
+        return [.. accounts.SelectMany(account => account.Service == Service.Antigravity ? new[] { (account, false), (account, true) } : [(account, false)])];
+    }
 
     public void Write(Meter meter, Settings settings) => Write(meter, settings, new Rect(0, 0, Width, Height(settings)), dpi);
 
@@ -37,10 +42,10 @@ internal sealed class SimpleView(double dpi = 1) : DrawingVisual
     public void Write(Meter meter, Settings settings, Rect bounds, double pixelsPerDip)
     {
         var now = meter.Now;
-        var rows = Order(settings).Select(row => (Card: row.Service == Service.Antigravity
-                ? SimpleCard.For($"{settings.Of(row.Service).Name} · {(row.Other ? LimitModel.OtherGroup : LimitModel.OwnGroup)}", meter.Model.GroupOf(row.Other), now)
-                : SimpleCard.For(settings.Of(row.Service).Name, meter.Model[row.Service], now),
-            Color: Settings.ColorOf(settings.Of(row.Service).Color) ?? Colors.White, row.Service)).ToArray();
+        var rows = Order(settings).Select(row => (Card: SimpleCard.For(
+                settings.RowOf(row.Account) + (row.Account.Service == Service.Antigravity ? $" · {(row.Other ? LimitModel.OtherGroup : LimitModel.OwnGroup)}" : ""),
+                (meter.LimitsOf(row.Account) ?? meter.Model.Of(row.Account.Service)).GroupOf(row.Other), now),
+            Color: Settings.ColorOf(settings.Of(row.Account.Service).Color) ?? Colors.White, row.Account.Service)).ToArray();
         if (drawn is { } old && old.Bounds == bounds && old.Dpi == pixelsPerDip && old.Rows.SequenceEqual(rows)) return;
 
         using var canvas = RenderOpen();

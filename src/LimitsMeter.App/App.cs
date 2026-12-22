@@ -20,6 +20,7 @@ internal sealed partial class App : Application
     private readonly Usage usage;
     private readonly History? history;
     private readonly IReadOnlyList<Connection> connections;
+    private readonly Dictionary<(Service, string), Connection> otherConnections = [];
     private readonly MeterWindow window;
     private readonly TrayIcon tray;
     private readonly ReadingState[] states = [.. LimitModel.Services.Select(_ => ReadingState.Ok)];
@@ -90,8 +91,9 @@ internal sealed partial class App : Application
         usage = new Usage(folder);
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
-            history) { UsualShare = settings.BoilerShare / 100.0 };
+            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder)))) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
+        meter.Use(settings.AllAccounts());
         meter.Show(settings.Shown());
         meter.Pause(settings.Paused);
         connections = [.. LimitModel.Services.Select(service => Connect(service, usage))];
@@ -99,7 +101,7 @@ internal sealed partial class App : Application
         peekTimeout.Tick += (_, _) => StopPeek();
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
         meter.Changed += Told;
-        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, () => Open(Section.Connect), Choose);
+        window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => { peekTimeout.Stop(); tray.Dispose(); };
         SessionEnding += (_, _) => Shutdown();
@@ -144,9 +146,12 @@ internal sealed partial class App : Application
         eaterWindow.Activate();
     }
 
+    private void Repair(Account account) => Open(account.Main ? Section.Connect : Section.Accounts);
+
     private IReadOnlyList<MenuItem> ItemsOf(Service service)
     {
         var look = settings.Of(service);
+        var accounts = settings.AccountsOf(service);
         return
         [
             new("Показывать", () => Change(settings.With(service, look with { Shown = !look.Shown })), Checked: look.Shown, Off: look.Shown && settings.Shown().Length == 1),
@@ -154,6 +159,13 @@ internal sealed partial class App : Application
             new("Паровая машина", () => Dress(Scene.Engine), Checked: look.Scene == Scene.Engine),
             new("Макароны", () => Dress(Scene.Pasta), Checked: look.Scene == Scene.Pasta),
             new("Кто ест…", () => Choose(service)),
+            new(null),
+            .. accounts.Length == 1 ? Array.Empty<MenuItem>() : [
+                .. accounts.Select(account => new MenuItem($"На карточке: {account.Label}", () => Change(settings.With(account with { OnCard = true })), Checked: account.OnCard)),
+                new(null),
+                .. accounts.Select(account => new MenuItem($"В быстром просмотре: {account.Label}", () => Change(settings.With(account with { Quick = !account.Quick })), Checked: account.Quick)),
+                new(null)],
+            new("Аккаунты…", () => Open(Section.Accounts)),
         ];
 
         // A choice of a view means that it is to be seen.
@@ -170,7 +182,8 @@ internal sealed partial class App : Application
 
     private void Peek()
     {
-        peekWindow ??= new MeterWindow(meter, settings, (_, _) => { }, Items, () => Open(Section.Connect), peek: true);
+        peekWindow ??= new MeterWindow(meter, settings, (_, _) => { }, Items, Repair, peek: true);
+        meter.RefreshOthers(older: 120); // Numbers from ten minutes ago are not what somebody looks for.
         peekWindow.ShowPeek();
         peekTimeout.Stop();
         peekTimeout.Start();
@@ -204,7 +217,7 @@ internal sealed partial class App : Application
         new("Закрепить вид с анимацией", () => Pin(false), Checked: window.IsVisible && !settings.SimpleView),
         new("История замеров…", OpenHistory),
         new(null),
-        new(meter.Demo ? "Следующий пример" : "Обновить данные", meter.RefreshNow),
+        new(meter.Demo ? "Следующий пример" : "Обновить данные", () => { meter.RefreshNow(); meter.RefreshOthers(); }),
         new(null),
         .. LimitModel.Services.Select(service => new MenuItem(service.ToString(), Inside: ItemsOf(service))),
         new(null),
@@ -212,6 +225,7 @@ internal sealed partial class App : Application
         new("Поверх других окон", () => Change(settings with { Topmost = !settings.Topmost }), Checked: settings.Topmost),
         new(null),
         new("Подключить сервисы…", () => Open(Section.Connect)),
+        new("Аккаунты…", () => Open(Section.Accounts)),
         new(null),
         new("Настройки…", () => Open(Section.Widget)),
         new("Версия и обновления…", () => Open(Section.Update)),
@@ -223,7 +237,7 @@ internal sealed partial class App : Application
     private Connection Connect(Service service, Usage usage)
     {
         var connection = meter.Demo ? Rehearsal(service)
-            : new Connection(service, () => Task.Run(() => usage.Read(service)), stop => Cli.Install(service, stop), stop => Cli.SignIn(service, stop));
+            : new Connection(service, () => Task.Run(() => usage.Read(service)), stop => Cli.Install(service, stop), stop => Cli.SignIn(service, stop: stop));
         connection.Changed += () =>
         {
             // The widget learns at once what has been connected here.
@@ -232,10 +246,38 @@ internal sealed partial class App : Application
         return connection;
     }
 
-    /// <summary>In the demo the same way is shown, but nothing is installed.</summary>
-    private static Connection Rehearsal(Service service)
+    /// <summary>Its sign-in goes on also when the window with the settings is closed.</summary>
+    private Connection Connect(Account account)
     {
-        var state = ReadingState.Missing;
+        var key = (account.Service, account.Id);
+        if (otherConnections.TryGetValue(key, out var known)) return known;
+        var home = account.HomeIn(folder)!;
+        var connection = meter.Demo ? Rehearsal(account.Service, ReadingState.SignIn)
+            : new Connection(account.Service, () => Task.Run(() => usage.Read(account.Service, home: home)), stop => Cli.Install(account.Service, stop), async stop =>
+            {
+                usage.Forget(home);
+                await Cli.SignIn(account.Service, home, stop);
+            });
+        connection.Changed += () =>
+        {
+            if (connection.Step == ConnectStep.Ready && meter.LimitsOf(account)?.Shown.Now is not { State: ReadingState.Ok, Observed: not null }) meter.Refresh(account);
+        };
+        return otherConnections[key] = connection;
+    }
+
+    /// <summary>Removes it from the widget together with its sign-in on this computer. False when a file of it is still in use.</summary>
+    private bool Remove(Account account)
+    {
+        if (otherConnections.Remove((account.Service, account.Id), out var connection)) connection.Cancel();
+        Change(settings.Without(account));
+        var home = account.HomeIn(folder)!;
+        usage.Forget(home);
+        return meter.Demo || home.Delete();
+    }
+
+    /// <summary>In the demo the same way is shown, but nothing is installed.</summary>
+    private static Connection Rehearsal(Service service, ReadingState state = ReadingState.Missing)
+    {
         return new Connection(service, async () => { await Task.Delay(700); return new Reading(84, null, 62, null, State: state); },
             async stop => { await Task.Delay(4000, stop); state = ReadingState.SignIn; return true; },
             async stop => { await Task.Delay(3000, stop); state = ReadingState.Ok; });
@@ -246,7 +288,7 @@ internal sealed partial class App : Application
         if (settingsWindow == null)
         {
             settingsWindow = new SettingsWindow(() => settings, Change, () => tray.ActivePeekKey == settings.PeekKey,
-                meter.MeasuredShare, connections, updates, feedback, Shutdown);
+                meter.MeasuredShare, connections, Connect, Remove, updates, feedback, Shutdown);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Open(section);
@@ -259,6 +301,7 @@ internal sealed partial class App : Application
         if (value.Paused != settings.Paused) meter.Pause(value.Paused);
         settings = value;
         meter.UsualShare = value.BoilerShare / 100.0;
+        meter.Use(value.AllAccounts());
         window.Use(value);
         meter.Show(value.Shown());
         peekWindow?.Use(value);

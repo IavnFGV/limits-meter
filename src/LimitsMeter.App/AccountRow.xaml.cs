@@ -1,0 +1,102 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using LimitsMeter.Core;
+
+namespace LimitsMeter.App;
+
+/// <summary>One account: its name, its sign-in and where it is seen.</summary>
+public partial class AccountRow : UserControl
+{
+    private readonly Connection? connection;
+    private Account account;
+    private bool drawing = true;
+
+    /// <param name="connection">Null for the main account: that one is connected on its own page.</param>
+    internal AccountRow(Account account, Connection? connection)
+    {
+        InitializeComponent();
+        (this.account, this.connection) = (account, connection);
+        foreach (var (element, name) in new (FrameworkElement, string)[] { (NameBox, "Название"), (CardBox, "На карточке"), (QuickBox, "В быстром просмотре"), (RechargeBox, "Уведомление о перезарядке"), (RemoveButton, "Убрать") })
+            AutomationProperties.SetName(element, $"{name}: {account.Service}, {account.Label}");
+        RemoveButton.Visibility = account.Main ? Visibility.Collapsed : Visibility.Visible;
+        if (connection != null) connection.Changed += DrawState;
+        Account = account;
+        DrawState();
+    }
+
+    internal event Action<Account>? Changed;
+    internal event Action<Account>? Removed;
+
+    internal Account Account
+    {
+        get => account;
+        set
+        {
+            account = value;
+            drawing = true;
+            if (!NameBox.IsKeyboardFocused) NameBox.Text = value.Label;
+            (CardBox.IsChecked, CardBox.IsEnabled) = (value.OnCard, !value.OnCard); // It goes away when another one is chosen.
+            (QuickBox.IsChecked, RechargeBox.SelectedIndex) = (value.Quick, (int)value.Recharge);
+            drawing = false;
+        }
+    }
+
+    internal void Check() => _ = connection?.Check();
+
+    /// <summary>The name is what a new account needs first.</summary>
+    internal void Begin()
+    {
+        BringIntoView();
+        NameBox.Focus();
+        NameBox.SelectAll();
+    }
+
+    internal void Stop()
+    {
+        if (connection != null) connection.Changed -= DrawState;
+    }
+
+    private void DrawState()
+    {
+        var row = connection?.Reading;
+        var (text, button) = connection?.Step switch
+        {
+            null => ("Вход самой программы.", null),
+            ConnectStep.SignIn => ("Нажмите «Войти». Откроются чёрное окно и браузер. Если браузер сразу предложит старый аккаунт, смените его там или скопируйте ссылку из чёрного окна в окно инкогнито.", "Войти"),
+            ConnectStep.SigningIn => ("Войдите в браузере в нужный аккаунт. Чёрное окно закроется само.", null),
+            ConnectStep.Ready => ($"{(row!.Account is { } name ? name + ". " : "")}Осталось: неделя {CardText.Percent(row.Weekly)}, 5 часов {CardText.Percent(row.Short)}.", null),
+            ConnectStep.Missing or ConnectStep.InstallFailed or ConnectStep.Installing => ("Сначала установите программу в разделе «Подключение».", "Проверить снова"),
+            ConnectStep.Old => ("Эта версия программы не показывает лимиты. Обновите её.", "Проверить снова"),
+            ConnectStep.Error => ("Программа не ответила. Проверьте интернет и нажмите ещё раз.", "Проверить снова"),
+            _ => ("Проверяю…", (string?)null),
+        };
+        StateText.Text = text;
+        MainButton.Content = button;
+        Show(MainButton, button != null);
+        Show(CancelButton, connection?.Step == ConnectStep.SigningIn);
+        Show(Buttons, button != null || connection?.Step == ConnectStep.SigningIn);
+        Show(Bar, connection?.Busy == true);
+
+        static void Show(UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Act(object sender, RoutedEventArgs e) => _ = connection!.Step == ConnectStep.SignIn ? connection.SignIn() : connection.Check();
+
+    private void Cancel(object sender, RoutedEventArgs e) => connection!.Cancel();
+
+    private void Remove(object sender, RoutedEventArgs e) => Removed?.Invoke(account);
+
+    private void Edited(object sender, RoutedEventArgs e)
+    {
+        if (drawing) return;
+        var name = NameBox.Text.Trim();
+        if (account.Main && name == new Account(account.Service).Label) name = "";
+        var changed = account with
+        {
+            Name = name != "" || account.Main ? name : account.Name, OnCard = CardBox.IsChecked == true,
+            Quick = QuickBox.IsChecked == true, Recharge = (Recharge)Math.Max(0, RechargeBox.SelectedIndex),
+        };
+        if (changed != account) Changed?.Invoke(changed);
+    }
+}

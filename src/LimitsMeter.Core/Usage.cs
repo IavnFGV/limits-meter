@@ -17,6 +17,7 @@ public sealed class Usage(string dataFolder)
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly TimeSpan AccountWait = TimeSpan.FromSeconds(3);
     private readonly Cli cli = new(dataFolder);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accounts = new();
 
     public async Task<Dictionary<Service, Reading>> ReadAll(IReadOnlyList<Service> services, CancellationToken stop = default)
     {
@@ -38,14 +39,15 @@ public sealed class Usage(string dataFolder)
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
             try
             {
-                return service == Service.Codex ? (await ReadCodex(path, timeout.Token, accountOnly: true)).Account
-                    : await ClaudeAccount(path, timeout.Token);
+                return service == Service.Codex ? (await ReadCodex(path, null, timeout.Token, accountOnly: true)).Account
+                    : await ClaudeAccount(path, null, timeout.Token);
             }
             catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return null; }
         }
     }
 
-    public async Task<Reading> Read(Service service, CancellationToken stop = default)
+    /// <param name="home">Where another account is signed in; null is the usual sign-in of the program.</param>
+    public async Task<Reading> Read(Service service, CancellationToken stop = default, Home? home = null)
     {
         if (Cli.Find(service) is not { } path) return new Reading(State: ReadingState.Missing);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -54,9 +56,9 @@ public sealed class Usage(string dataFolder)
         {
             var row = service switch
             {
-                Service.Codex => await ReadCodex(path, limit.Token),
-                Service.Claude => await ReadClaude(path, limit.Token),
-                _ => await ReadAntigravity(path, limit.Token),
+                Service.Codex => await ReadCodex(path, home, limit.Token),
+                Service.Claude => await ReadClaude(path, home, limit.Token),
+                _ => await ReadAntigravity(path, home, limit.Token),
             };
             stop.ThrowIfCancellationRequested();
             return row;
@@ -65,9 +67,9 @@ public sealed class Usage(string dataFolder)
     }
 
     // ------------------------------------------------------------------ Codex
-    private async Task<Reading> ReadCodex(string path, CancellationToken stop, bool accountOnly = false)
+    private async Task<Reading> ReadCodex(string path, Home? home, CancellationToken stop, bool accountOnly = false)
     {
-        await using var talk = cli.Start(path, "app-server");
+        await using var talk = cli.Start(path, "app-server", home);
         await talk.Say("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"limits-meter","version":"1"}}}""");
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
         string? account = null;
@@ -135,30 +137,30 @@ public sealed class Usage(string dataFolder)
     }
 
     // ------------------------------------------------------------------ Claude
-    private async Task<Reading> ReadClaude(string path, CancellationToken stop)
+    private async Task<Reading> ReadClaude(string path, Home? home, CancellationToken stop)
     {
         // If some version takes /usage for an ordinary question, it would spend the quota on every poll.
         // One such answer is enough: that version is not asked again.
         if (await Spends(Service.Claude, path, stop)) return new Reading(State: ReadingState.Old);
-        if (Parse(await cli.Run(path, ClaudeArguments, stop)) is { } answer)
+        if (Parse(await cli.Run(path, ClaudeArguments, home, stop)) is { } answer)
         {
             if (Number(answer, "num_turns") > 0 || Number(answer, "total_cost_usd") > 0) return await NeverAgain(Service.Claude, path);
             if (answer.TryGetProperty("result", out var text) && FromClaude(text.ToString(), DateTime.Now) is { State: ReadingState.Ok } row)
             {
                 using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 waiting.CancelAfter(AccountWait);
-                try { return row with { Account = await ClaudeAccount(path, waiting.Token) }; }
+                try { return row with { Account = await ClaudeAccount(path, home, waiting.Token) }; }
                 catch (Exception error) when (CliFailure(error)) { }
                 return row;
             }
         }
-        var status = Parse(await cli.Run(path, "auth status", stop));
+        var status = Parse(await cli.Run(path, "auth status", home, stop));
         var signedOut = status is { } known && known.TryGetProperty("loggedIn", out var signedIn) && signedIn.ValueKind == JsonValueKind.False;
         return new Reading(State: signedOut ? ReadingState.SignIn : ReadingState.Error);
     }
 
-    private async Task<string?> ClaudeAccount(string path, CancellationToken stop) =>
-        Parse(await cli.Run(path, "auth status", stop)) is { } status && Property(status, "loggedIn") is { ValueKind: JsonValueKind.True }
+    private async Task<string?> ClaudeAccount(string path, Home? home, CancellationToken stop) =>
+        Parse(await cli.Run(path, "auth status", home, stop)) is { } status && Property(status, "loggedIn") is { ValueKind: JsonValueKind.True }
             ? Identity(status, "email") : null;
 
     public static Reading FromClaude(string text, DateTime now)
@@ -196,19 +198,32 @@ public sealed class Usage(string dataFolder)
     }
 
     // ------------------------------------------------------------------ Antigravity
-    private async Task<Reading> ReadAntigravity(string path, CancellationToken stop)
+    private async Task<Reading> ReadAntigravity(string path, Home? home, CancellationToken stop)
     {
         if (await Spends(Service.Antigravity, path, stop)) return new Reading(State: ReadingState.Old);
-        var (output, errors) = await cli.RunBoth(path, AntigravityArguments, stop);
+        var (output, errors) = await cli.RunBoth(path, AntigravityArguments, home, stop);
         if (Parse(output) is { } answer)
         {
             if (Number(answer, "num_turns") > 0) return await NeverAgain(Service.Antigravity, path);
-            if (FromAntigravity(answer) is { State: ReadingState.Ok } row) return row;
+            if (FromAntigravity(answer) is { State: ReadingState.Ok } row)
+                // The records of the main account have always been without a name. Others need it, or all would be one series.
+                return home == null ? row : await AntigravityAccount(path, home, stop) is { } account ? row with { Account = account } : new Reading();
         }
         if (errors.Contains("sign in", StringComparison.OrdinalIgnoreCase)) return new Reading(State: ReadingState.SignIn);
         // A version before this command or this format.
         return new Reading(State: Regex.IsMatch(errors, "unknown (command|flag)|flag provided but not defined", RegexOptions.IgnoreCase) ? ReadingState.Old : ReadingState.Error);
     }
+
+    /// <summary>"Signed in as name@example.com (Google OAuth)." The account of a folder does not change by itself, so one answer is enough.</summary>
+    private async Task<string?> AntigravityAccount(string path, Home home, CancellationToken stop)
+    {
+        if (accounts.TryGetValue(home.Folder, out var known)) return known;
+        var (output, errors) = await cli.RunBoth(path, "login --status", home, stop);
+        return Regex.Match(output + errors, @"[^\s<(]+@[^\s>)]+") is { Success: true, Value: var name } ? accounts[home.Folder] = name : null;
+    }
+
+    /// <summary>After a sign-in it may be somebody else.</summary>
+    public void Forget(Home home) => accounts.TryRemove(home.Folder, out _);
 
     /// <summary>The limits of its own models, Gemini, and in Other those of the models of other companies, which are counted separately.</summary>
     public static Reading FromAntigravity(JsonElement answer)

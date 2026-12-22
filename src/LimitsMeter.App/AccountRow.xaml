@@ -1,0 +1,29 @@
+<UserControl x:Class="LimitsMeter.App.AccountRow"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Margin="0,0,0,18">
+        <DockPanel>
+            <Button x:Name="RemoveButton" DockPanel.Dock="Right" Content="Убрать" Click="Remove" Style="{StaticResource Quiet}" Margin="8,0,0,0"/>
+            <TextBox x:Name="NameBox" Style="{StaticResource Field}" MaxLength="20" LostFocus="Edited"/>
+        </DockPanel>
+        <TextBlock x:Name="StateText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+        <ProgressBar x:Name="Bar" Height="4" Margin="0,8,0,0" IsIndeterminate="True" BorderThickness="0" Background="{DynamicResource Line}"
+                     Foreground="{DynamicResource Accent}" AutomationProperties.Name="Выполняется"/>
+        <WrapPanel x:Name="Buttons" Margin="0,8,0,0">
+            <Button x:Name="MainButton" Click="Act" Style="{StaticResource Primary}" MinHeight="36" Padding="18,0" Margin="0,0,6,0"/>
+            <Button x:Name="CancelButton" Click="Cancel" Content="Отменить" VerticalAlignment="Center"/>
+        </WrapPanel>
+        <WrapPanel Margin="0,8,0,0">
+            <CheckBox x:Name="CardBox" Content="На карточке" Click="Edited" Margin="0,0,20,6"/>
+            <CheckBox x:Name="QuickBox" Content="В быстром просмотре" Click="Edited" Margin="0,0,20,6"/>
+        </WrapPanel>
+        <DockPanel>
+            <TextBlock Text="О перезарядке" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <ComboBox x:Name="RechargeBox" SelectionChanged="Edited" HorizontalAlignment="Left" Width="290">
+                <ComboBoxItem Content="Сообщать, если лимит кончался"/>
+                <ComboBoxItem Content="Сообщать каждый раз"/>
+                <ComboBoxItem Content="Не сообщать"/>
+            </ComboBox>
+        </DockPanel>
+    </StackPanel>
+</UserControl>

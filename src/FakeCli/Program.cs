@@ -2,6 +2,15 @@ using System.Text.Json;
 
 // Stands in for codex, claude and agy in the tests.
 var mode = Environment.GetEnvironmentVariable("FAKE_MODE");
+// Another account has a folder of its own, and its name is the name of the folder.
+var own = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")
+    ?? (Environment.GetEnvironmentVariable("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == "true" ? Environment.GetEnvironmentVariable("USERPROFILE") : null);
+var name = own == null ? null : Path.GetFileName(own);
+if (args is ["login", "--status"])
+{
+    Console.WriteLine($"Signed in as {name ?? "antigravity"}@example.com (Google OAuth).");
+    return 0;
+}
 if (args[0] == "app-server")
 {
     string? deferredAccount = null;
@@ -22,7 +31,7 @@ if (args[0] == "app-server")
                     "login" => """ "result":{"account":null,"requiresOpenaiAuth":true}""",
                     "unknown-account" => """ "result":{"account":{"type":"apiKey"},"requiresOpenaiAuth":true}""",
                     "bad-account" => """ "result":[]""",
-                    _ => """ "result":{"account":{"type":"chatgpt","email":"codex@example.com","planType":"plus"},"requiresOpenaiAuth":true}""",
+                    _ => """ "result":{"account":{"type":"chatgpt","email":"NAME@example.com","planType":"plus"},"requiresOpenaiAuth":true}""".Replace("NAME", name ?? "codex"),
                 },
             "account/rateLimits/read" => mode == "login" ? """ "error":{"code":-32600,"message":"codex account authentication required"}"""
                 : """ "result":{"rateLimits":{"primary":{"usedPercent":100,"windowDurationMins":300,"resetsAt":1797534079},"secondary":{"usedPercent":45,"windowDurationMins":10080,"resetsAt":1798059660}}}""",
@@ -66,7 +75,7 @@ if (args[0] == "auth")
         "login" => """{"loggedIn":false}""",
         "unknown-account" => """{"loggedIn":true,"authMethod":"api_key"}""",
         "bad-account" => "not json",
-        _ => """{"loggedIn":true,"authMethod":"claude.ai","email":"claude@example.com"}""",
+        _ => """{"loggedIn":true,"authMethod":"claude.ai","email":"NAME@example.com"}""".Replace("NAME", name ?? "claude"),
     });
     return 0;
 }

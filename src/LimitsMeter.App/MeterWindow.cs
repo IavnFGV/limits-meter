@@ -22,7 +22,7 @@ internal sealed class MeterWindow : Window
     private readonly Meter meter;
     private readonly Action<Place, string> moved;
     private readonly Func<IReadOnlyList<MenuItem>> menu;
-    private readonly Action connect;
+    private readonly Action<Account> connect;
     private readonly Action<Service>? choose;
     private readonly bool peek;
     private readonly Stage stage = new();
@@ -41,7 +41,7 @@ internal sealed class MeterWindow : Window
     private readonly ToolTip hint = new() { Placement = PlacementMode.Mouse, MaxWidth = 330 };
     private (Service Service, bool? Weekly, bool? Other)? pointed; // Neither: the eater.
 
-    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action connect, Action<Service>? choose = null, bool peek = false)
+    public MeterWindow(Meter meter, Settings settings, Action<Place, string> moved, Func<IReadOnlyList<MenuItem>> menu, Action<Account> connect, Action<Service>? choose = null, bool peek = false)
     {
         (this.meter, this.settings, this.moved, this.menu, this.connect) = (meter, settings, moved, menu, connect);
         (this.choose, this.peek) = (choose, peek);
@@ -124,7 +124,8 @@ internal sealed class MeterWindow : Window
         settings = value;
         Topmost = peek || value.Topmost;
         var other = LimitModel.Services.Any(service => Plain(old.Of(service)) != Plain(value.Of(service)));
-        var resized = other || old.Size != value.Size || old.PanelSize != value.PanelSize || old.SimpleView != value.SimpleView;
+        var resized = other || old.Size != value.Size || old.PanelSize != value.PanelSize || old.SimpleView != value.SimpleView
+            || Simple && SimpleView.Order(old).Length != SimpleView.Order(value).Length;
         if (!peek && resized) Put();
         if (resized) Build();
         Plan();
@@ -259,18 +260,18 @@ internal sealed class MeterWindow : Window
         if (cards.Count + scenes.Count == 0) return;
         foreach (var (service, card) in cards)
         {
-            var title = settings.Of(service).Name;
+            var title = settings.TitleOf(service);
             if (card.Double) card.Write(meter.PartOf(false, title).Text, meter.PartOf(true, title).Text);
             else card.Write(meter.TextOf(service, title));
         }
         var costume = settings.Costume is { } chosen ? Script.Costumes.First(item => item.Id == chosen) : Rules.CostumeOf(DateTime.Today);
         foreach (var (service, scene) in scenes)
         {
-            var look = settings.Of(service);
-            var own = scene.Double ? Part(false) : new PastaView.Part(Portion.Of(meter.Model[service], meter.Now, meter.ShareOf(service)), meter.TextOf(service, look.Name));
-            scene.Write(own, scene.Double ? Part(true) : null, look.Name, look.Color, costume, settings.EaterOf(service), (settings.EaterOf(Service.Claude), settings.EaterOf(Service.Codex)));
+            var (look, title) = (settings.Of(service), settings.TitleOf(service));
+            var own = scene.Double ? Part(false) : new PastaView.Part(Portion.Of(meter.Model[service], meter.Now, meter.ShareOf(service)), meter.TextOf(service, title));
+            scene.Write(own, scene.Double ? Part(true) : null, title, look.Color, costume, settings.EaterOf(service), (settings.EaterOf(Service.Claude), settings.EaterOf(Service.Codex)));
 
-            PastaView.Part Part(bool other) => meter.PartOf(other, look.Name) is var (data, text) ? new(data, text) : default;
+            PastaView.Part Part(bool other) => meter.PartOf(other, title) is var (data, text) ? new(data, text) : default;
         }
         foreach (var ((service, other), pace) in paces)
             if (IsDouble(service)) pace.Write(meter.PartOf(other, "").Data);
@@ -380,8 +381,8 @@ internal sealed class MeterWindow : Window
         if (Math.Abs(after.X - before.X) < 4 && Math.Abs(after.Y - before.Y) < 4)
         {
             if (low) meter.RefreshNow();
-            else if (App.Unconnected(meter.Model[ServiceAt(line)].Now.State)) connect();
-            else if (!Simple && scenes.ContainsKey(ServiceAt(line))) choose?.Invoke(ServiceAt(line));
+            else if (AccountAt(line) is var account && App.Unconnected(meter.LimitsOf(account)?.Shown.Now.State ?? ReadingState.Ok)) connect(account);
+            else if (!Simple && scenes.ContainsKey(account.Service)) choose?.Invoke(account.Service);
             return;
         }
         var (width, height) = Pixels;
@@ -391,14 +392,14 @@ internal sealed class MeterWindow : Window
         Refit(); // It may be another screen now.
     }
 
-    private Service ServiceAt(double line)
+    private Account AccountAt(double line)
     {
         if (Simple)
         {
             var rows = SimpleView.Order(settings);
-            return rows[Math.Clamp((int)(line / SimpleView.Row), 0, rows.Length - 1)].Service;
+            return rows[Math.Clamp((int)(line / SimpleView.Row), 0, rows.Length - 1)].Account;
         }
-        return Shown[Enumerable.Range(0, Shown.Length).Last(row => row == 0 || line >= TopOf(row))];
+        return settings.CardOf(Shown[Enumerable.Range(0, Shown.Length).Last(row => row == 0 || line >= TopOf(row))]);
     }
 
     private IntPtr Receive(IntPtr window, int message, IntPtr word, IntPtr data, ref bool handled)

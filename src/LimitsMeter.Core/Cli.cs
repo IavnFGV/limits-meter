@@ -29,12 +29,15 @@ public sealed class Cli(string dataFolder)
     }
 
     /// <summary>Opens the sign-in of the program itself in a console window and waits until it is closed.</summary>
-    public static async Task SignIn(Service service, CancellationToken stop = default)
+    public static async Task SignIn(Service service, Home? home = null, CancellationToken stop = default)
     {
         if (Find(service) is not { } path) return;
         var command = service == Service.Claude ? "auth login" : "login";
-        using var process = Process.Start(new ProcessStartInfo(SystemFile("cmd.exe"), $"/d /s /c \"\"{path}\" {command}\"")
-            { UseShellExecute = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+        // The widget has no console, so this one gets a window of its own.
+        var start = new ProcessStartInfo(SystemFile("cmd.exe"), $"/d /s /c \"\"{path}\" {command}\"")
+            { UseShellExecute = false, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
+        home?.Apply(start.Environment);
+        using var process = Process.Start(start);
         if (process != null) await Finish(process, stop);
     }
 
@@ -76,7 +79,7 @@ public sealed class Cli(string dataFolder)
         }
     }
 
-    public Conversation Start(string path, string arguments)
+    public Conversation Start(string path, string arguments, Home? home = null)
     {
         var script = Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat";
         Directory.CreateDirectory(dataFolder);
@@ -87,16 +90,17 @@ public sealed class Cli(string dataFolder)
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = Utf8, StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8, // No byte order mark: it breaks JSON.
         };
+        home?.Apply(start.Environment);
         return new Conversation(Process.Start(start) ?? throw new InvalidOperationException("The program did not start"));
     }
 
     /// <summary>Runs to the end and returns everything printed.</summary>
-    public async Task<string> Run(string path, string arguments, CancellationToken stop) => (await RunBoth(path, arguments, stop)).Output;
+    public async Task<string> Run(string path, string arguments, Home? home, CancellationToken stop) => (await RunBoth(path, arguments, home, stop)).Output;
 
     /// <summary>The same with the beginning of what was printed as errors.</summary>
-    public async Task<(string Output, string Errors)> RunBoth(string path, string arguments, CancellationToken stop)
+    public async Task<(string Output, string Errors)> RunBoth(string path, string arguments, Home? home, CancellationToken stop)
     {
-        await using var talk = Start(path, arguments);
+        await using var talk = Start(path, arguments, home);
         talk.Process.StandardInput.Close();
         var output = await talk.Process.StandardOutput.ReadToEndAsync(stop);
         await talk.Process.WaitForExitAsync(stop); // The errors are complete only now.

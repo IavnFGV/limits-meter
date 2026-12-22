@@ -430,7 +430,7 @@ internal sealed partial class Art
     {
         if (value is not { } number) { c.Text("--", x, y, 128, ink, 0, 700); return; }
         var drum = Rules.DrumOf(number);
-        var (whole, size) = ($"{drum.Whole}", drum.Whole > 99 ? 97 : 128);
+        var (whole, size) = ($"{drum.Whole}", drum.Whole > 99 ? 90 : 128);
         var next = x + c.Measure(whole, size, 700) + 1;
         Glow("%", next + 2, y, 42, Shade, 1, 700); // These two stand before the glass.
         if (drum.Whole < 100 && number > 0) Glow($".{drum.Tenth}", next, y - 45, 44, Shade, .8, 700);

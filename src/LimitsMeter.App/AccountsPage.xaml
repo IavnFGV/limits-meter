@@ -1,0 +1,13 @@
+<UserControl x:Class="LimitsMeter.App.AccountsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel Margin="0,0,12,0">
+            <TextBlock Text="Несколько аккаунтов" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,14"
+                       Text="На карточке с анимацией один аккаунт сервиса, в быстром просмотре сколько угодно. Виджет только показывает остатки: аккаунт в самих программах он не меняет."/>
+            <StackPanel x:Name="List"/>
+            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

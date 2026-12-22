@@ -23,6 +23,8 @@ public sealed class ServiceLimits
     {
         public readonly List<(long At, double Value)> Samples = [];
         public bool Low;
+        /// <summary>The last known value, also when an answer is missing after it.</summary>
+        public double? Last;
         public long? LowReset;
     }
 
@@ -37,6 +39,9 @@ public sealed class ServiceLimits
     public Reading Now { get; internal set; } = new(State: ReadingState.Ok);
     /// <summary>Short value before a confirmed refill, only right after it.</summary>
     public double? RefilledFrom { get; internal set; }
+    /// <summary>What has come back with the last answer, and how much was left before.</summary>
+    public IReadOnlyList<(bool Weekly, double From, double Left)> Recharged => recharged;
+    internal readonly List<(bool Weekly, double From, double Left)> recharged = [];
     /// <summary>The weekly quota is used up.</summary>
     public bool Blocked { get; internal set; }
     /// <summary>At least one of the two vessels is not empty.</summary>
@@ -78,6 +83,28 @@ public sealed class ServiceLimits
         Blocked || !(Working(now) || DroppedAt is { } at && now - at <= LimitModel.Fresh) ? null : Measured;
 }
 
+/// <summary>Everything known about one account of one service. Antigravity has two groups of limits, the others only the first one.</summary>
+public sealed class AccountLimits
+{
+    private readonly ServiceLimits own = new(), others = new();
+    public ServiceLimits GroupOf(bool other) => other ? others : own;
+    /// <summary>The program has told about both groups.</summary>
+    public bool Grouped { get; internal set; }
+    /// <summary>The models of other companies were spent last, not its own.</summary>
+    public bool OthersWork { get; private set; }
+    /// <summary>Where there is room for one group only, it is the second one.</summary>
+    public bool Turned => Grouped && OthersWork;
+    public ServiceLimits Shown => GroupOf(Turned);
+
+    /// <summary>The files of the program do not tell which model works, so its work belongs to the group that was spent last.</summary>
+    internal void Turn(bool other)
+    {
+        if (OthersWork == other) return;
+        var (was, now) = (GroupOf(OthersWork), GroupOf(other));
+        (now.ActiveUntil, was.ActiveUntil, OthersWork) = (was.ActiveUntil, null, other);
+    }
+}
+
 /// <summary>
 /// Turns answers of the services into pace, alerts and the time of the next poll.
 /// The services report whole percents, so two polls in a row are usually equal even during hard work:
@@ -92,32 +119,31 @@ public sealed class LimitModel
     private const long Span = 900, Trusted = 1800;
     /// <summary>The same reset is reported a little differently each time; a real one moves by hours.</summary>
     internal const long Jitter = 600;
-    private const double LowLevel = 10;
+    internal const double LowLevel = 10;
+    private const double Risen = 5;
     private static readonly int[] Schedule = [60, 120, 300, 600];
     private int tier, quiet;
 
     public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude, Service.Antigravity];
     /// <summary>The names of the two groups of Antigravity. The second one also marks its records in the history.</summary>
     public const string OwnGroup = "Gemini", OtherGroup = "Claude + GPT";
-    private const int Others = 3;
-    private readonly ServiceLimits[] limits = [new(), new(), new(), new()];
+    private readonly AccountLimits[] limits = [new(), new(), new()];
     /// <summary>For Antigravity: of the group that is being spent.</summary>
-    public ServiceLimits this[Service service] => limits[service == Service.Antigravity && Turned ? Others : (int)service];
-    public ServiceLimits GroupOf(bool other) => limits[other ? Others : (int)Service.Antigravity];
-    /// <summary>The program has told about both groups.</summary>
-    public bool Grouped { get; private set; }
-    /// <summary>The models of other companies were spent last, not its own.</summary>
-    public bool OthersWork { get; private set; }
-    /// <summary>Where there is room for one group only, it is the second one.</summary>
-    public bool Turned => Grouped && OthersWork;
-
-    /// <summary>The files of the program do not tell which model works, so its work belongs to the group that was spent last.</summary>
-    internal void Turn(bool other)
+    public ServiceLimits this[Service service] => limits[(int)service].Shown;
+    /// <summary>The account that is on the card.</summary>
+    public AccountLimits Of(Service service) => limits[(int)service];
+    /// <summary>Another account comes to the card with everything that is known about it.</summary>
+    internal void Put(Service service, AccountLimits account)
     {
-        if (OthersWork == other) return;
-        var (was, now) = (GroupOf(OthersWork), GroupOf(other));
-        (now.ActiveUntil, was.ActiveUntil, OthersWork) = (was.ActiveUntil, null, other);
+        limits[(int)service] = account;
+        account.GroupOf(false).RefilledFrom = account.GroupOf(true).RefilledFrom = null; // It was filled while nobody looked.
     }
+    private AccountLimits Antigravity => limits[(int)Service.Antigravity];
+    public ServiceLimits GroupOf(bool other) => Antigravity.GroupOf(other);
+    public bool Grouped => Antigravity.Grouped;
+    public bool OthersWork => Antigravity.OthersWork;
+    public bool Turned => Antigravity.Turned;
+    internal void Turn(bool other) => Antigravity.Turn(other);
 
     /// <param name="ages">Seconds since each program last wrote to its session files; absent when unknown.</param>
     /// <returns>Some program has just started working.</returns>
@@ -136,21 +162,36 @@ public sealed class LimitModel
     }
 
     /// <summary>Takes the answers of one poll. Returns seconds until the next one.</summary>
-    public (int Interval, List<LimitAlert> Alerts) Accept(IReadOnlyDictionary<Service, Reading>? answers, long now)
+    /// <param name="skip">Was not asked this time, which is not a failure.</param>
+    public (int Interval, List<LimitAlert> Alerts) Accept(IReadOnlyDictionary<Service, Reading>? answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
         var alerts = new List<LimitAlert>();
         var activity = false;
-        for (var i = 0; i < limits.Length; i++)
+        foreach (var service in Services)
+            if (skip?.Contains(service) != true)
+                activity |= Accept(limits[(int)service], service, answers?.GetValueOrDefault(service) ?? new Reading(), now, alerts);
+        if (activity) (quiet, tier) = (0, 0);
+        else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
+        return (Schedule[tier], alerts);
+    }
+
+    /// <summary>Takes one answer for one account. True when it is being spent.</summary>
+    internal static bool Accept(AccountLimits account, Service service, Reading answer, long now, List<LimitAlert> alerts)
+    {
+        var activity = false;
+        foreach (var other in service == Service.Antigravity ? new[] { false, true } : [false])
         {
-            var (item, other) = (limits[i], i == Others);
-            var service = other ? Service.Antigravity : (Service)i;
-            var row = answers != null && answers.TryGetValue(service, out var answer) ? Clean(answer) : new Reading();
+            var (item, row) = (account.GroupOf(other), Clean(answer));
             if (other && row.State == ReadingState.Ok)
             {
-                Grouped = row.Other != null;
-                row = Clean(row.Other ?? new Reading()) with { State = ReadingState.Ok, Observed = row.Observed, Account = OtherGroup };
+                account.Grouped = row.Other != null;
+                row = Clean(row.Other ?? new Reading()) with
+                {
+                    State = ReadingState.Ok, Observed = row.Observed, Account = row.Account == null ? OtherGroup : $"{row.Account} · {OtherGroup}",
+                };
             }
             item.Dropped = 0;
+            item.recharged.Clear();
             var before = item.Previous;
             if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
             item.RefilledFrom = null;
@@ -173,6 +214,7 @@ public sealed class LimitModel
                         window.Samples.Clear();
                         window.Low = false;
                         window.LowReset = null;
+                        window.Last = null;
                     }
                 }
                 (item.HasAccountReading, item.LastAccount) = (true, row.Account);
@@ -185,10 +227,8 @@ public sealed class LimitModel
             item.Measured = shorter ?? weekly ?? 0;
             if (item.Working(now)) activity = true;
         }
-        if (GroupOf(!OthersWork).Dropped > GroupOf(OthersWork).Dropped) Turn(!OthersWork);
-        if (activity) (quiet, tier) = (0, 0);
-        else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
-        return (Schedule[tier], alerts);
+        if (account.GroupOf(!account.OthersWork).Dropped > account.GroupOf(account.OthersWork).Dropped) account.Turn(!account.OthersWork);
+        return activity;
     }
 
     /// <summary>One failed poll is no reason to lose good numbers. What has been reset since then is not known any more.</summary>
@@ -217,6 +257,9 @@ public sealed class LimitModel
             if (!renewed && left < previous) (activity, item.DroppedAt, item.Dropped) = (true, now, item.Dropped + previous - left);
             else if (renewed && !weekly && left > previous) item.RefilledFrom = previous;
         }
+        // A little more than before is only a correction. With the week at zero, full 5 hours are of no use.
+        if (window.Last is { } last && left - last >= Risen && (weekly || row.Weekly != 0)) item.recharged.Add((weekly, last, left));
+        window.Last = left;
         // One alert for one low period, even when an answer is missing in between.
         if (left <= LowLevel && (!window.Low || reset > window.LowReset + Jitter)) alerts.Add(new LimitAlert(service, weekly, left, other));
         window.Low = left <= LowLevel;

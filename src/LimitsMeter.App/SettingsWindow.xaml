@@ -39,6 +39,7 @@
                          AutomationProperties.Name="Разделы" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectSection">
                     <ListBoxItem Content="Виджет"/>
                     <ListBoxItem Content="Подключение"/>
+                    <ListBoxItem Content="Аккаунты"/>
                     <ListBoxItem AutomationProperties.Name="Обновление">
                         <DockPanel>
                             <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
@@ -54,6 +55,7 @@
         <Grid Margin="22,18">
             <local:WidgetPage x:Name="WidgetScreen"/>
             <local:ConnectPage x:Name="ConnectScreen" Visibility="Collapsed"/>
+            <local:AccountsPage x:Name="AccountsScreen" Visibility="Collapsed"/>
             <local:UpdatePage x:Name="UpdateScreen" Visibility="Collapsed"/>
             <local:FeedbackPage x:Name="FeedbackScreen" Visibility="Collapsed"/>
         </Grid>

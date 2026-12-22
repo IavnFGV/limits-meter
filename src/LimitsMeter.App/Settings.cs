@@ -60,6 +60,8 @@ public sealed record Settings
     public bool Notifications { get; init; } = true;
     /// <summary>How much of the week one full 5-hour quota takes, in percent. A first guess, until the history can tell.</summary>
     public int BoilerShare { get; init; } = 20;
+    /// <summary>Sign-ins besides the usual ones, and what is chosen for the usual ones. Without a record everything is as before.</summary>
+    public List<Account> Accounts { get; init; } = [];
     /// <summary>The place for every set of monitors that was ever connected.</summary>
     public Dictionary<string, Place> Places { get; init; } = [];
 
@@ -72,6 +74,35 @@ public sealed record Settings
         Service.Claude => new(ClaudeName, ClaudeColor, ClaudeShown, ClaudeScene, ClaudeEater),
         _ => new(AntigravityName, AntigravityColor, AntigravityShown, AntigravityScene, AntigravityEater),
     };
+
+    /// <summary>The main one is always there and is the first.</summary>
+    public Account[] AccountsOf(Service service)
+    {
+        var known = Accounts.Where(account => account.Service == service).ToArray();
+        var main = known.FirstOrDefault(account => account.Main) ?? new Account(service);
+        var others = known.Where(account => !account.Main).ToArray();
+        return [main with { OnCard = !others.Any(account => account.OnCard) }, .. others];
+    }
+
+    public Account[] AllAccounts() => [.. LimitModel.Services.SelectMany(AccountsOf)];
+
+    public Account CardOf(Service service) => AccountsOf(service).First(account => account.OnCard);
+
+    /// <summary>What the card is called. While there is one account, nobody has to be told which.</summary>
+    public string TitleOf(Service service) =>
+        AccountsOf(service) is { Length: > 1 } several && several.First(account => account.OnCard).Name is { Length: > 0 } name ? $"{Of(service).Name} · {name}" : Of(service).Name;
+
+    /// <summary>A row of the quick view has a sign and a color of the service already.</summary>
+    public string RowOf(Account account) => AccountsOf(account.Service).Length > 1 && account.Name != "" ? account.Name : Of(account.Service).Name;
+
+    /// <summary>Adds it or takes the place of the old record. One that comes to the card takes the other one away from it.</summary>
+    public Settings With(Account account) => this with
+    {
+        Accounts = [.. AllAccounts().Select(item => item.Service != account.Service ? item : item.Id == account.Id ? account : item with { OnCard = item.OnCard && !account.OnCard }),
+            .. AllAccounts().Any(item => (item.Service, item.Id) == (account.Service, account.Id)) ? Array.Empty<Account>() : [account]],
+    };
+
+    public Settings Without(Account account) => this with { Accounts = [.. Accounts.Where(item => (item.Service, item.Id) != (account.Service, account.Id))] };
 
     public string EaterOf(Service service) => Core.Pasta.Rules.EaterOf(Of(service).Eater, service);
 
@@ -114,9 +145,26 @@ public sealed record Settings
     {
         Costume = Costume is { } costume && Enum.IsDefined(costume) ? costume : null,
         Size = Math.Clamp(Size, 50, 400), PanelSize = Math.Clamp(PanelSize, 50, 200), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
+        Accounts = CheckedAccounts(),
         CodexShown = CodexShown || !(ClaudeShown || AntigravityShown),
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };
+
+    private List<Account> CheckedAccounts()
+    {
+        var result = new List<Account>();
+        foreach (var account in Accounts ?? [])
+        {
+            if (account == null || !Enum.IsDefined(account.Service) || !Account.ValidId(account.Id)
+                || result.Any(item => (item.Service, item.Id) == (account.Service, account.Id))) continue;
+            result.Add(account with
+            {
+                Name = Name(account.Name, account.Main ? "" : "Аккаунт"), Recharge = Enum.IsDefined(account.Recharge) ? account.Recharge : Recharge.Spent,
+                OnCard = account.OnCard && !account.Main && !result.Any(item => item.Service == account.Service && item.OnCard), // The main one needs no mark.
+            });
+        }
+        return result;
+    }
 
     private static string Name(string? name, string usual) => string.IsNullOrWhiteSpace(name) ? usual : name.Trim();
 

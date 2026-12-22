@@ -6,7 +6,7 @@ namespace LimitsMeter.Core;
 /// The whole widget without a window: when to ask, what to show and how fast to turn.
 /// Tick is called every second, Frame only while something moves.
 /// </summary>
-public sealed class Meter
+public sealed partial class Meter
 {
     private sealed record Sample(double? CodexWeekly, double? CodexShort, double? ClaudeWeekly, double? ClaudeShort,
         ReadingState Codex = ReadingState.Ok, ReadingState Claude = ReadingState.Ok, long After = 60,
@@ -35,9 +35,11 @@ public sealed class Meter
     private bool busy, looking, again;
     private string updated = "--";
 
-    public Meter(bool demo, Func<long> clock, Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null)
+    public Meter(bool demo, Func<long> clock, Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null,
+        Func<Account, Task<Reading>>? askAccount = null)
     {
-        (Demo, this.clock, this.ask, this.look) = (demo, clock, ask, look);
+        (Demo, this.clock, this.ask, this.look, this.askAccount) = (demo, clock, ask, look, askAccount);
+        foreach (var service in LimitModel.Services) places[(service, "")] = new Place(new Account(service, OnCard: true), Model.Of(service));
         this.history = history ?? new History(null, 0);
         demoClock = clock() - 60;
         // Until something is spent again, the group that was spent last.
@@ -125,6 +127,7 @@ public sealed class Meter
         {
             if (Demo || (busy && looking)) return null;
             var due = busy ? nextLook : looking ? nextPoll : Math.Min(nextPoll, nextLook);
+            if (!asking && Waiting().Select(place => (long?)place.Next).Min() is { } next) due = Math.Min(due, next);
             return TimeSpan.FromSeconds(Math.Max(.05, due - clock()));
         }
     }
@@ -134,6 +137,7 @@ public sealed class Meter
         var now = clock();
         if (!Demo && now >= nextPoll) RefreshNow();
         if (!Demo && !looking && now >= nextLook) Look(now);
+        if (!Demo) AskOthers();
         Aim();
     }
 
@@ -164,19 +168,35 @@ public sealed class Meter
         else if (!busy) Ask();
     }
 
+    /// <summary>The same for the accounts that are not on a card.</summary>
+    /// <param name="older">Only numbers older than these seconds.</param>
+    public void RefreshOthers(long older = 0)
+    {
+        if (Demo) return;
+        foreach (var place in places.Values.Where(place => clock() - place.Asked >= older)) place.Next = 0;
+        AskOthers();
+    }
+
     private void NextSample()
     {
         sample = sample % Samples.Length + 1;
         var next = Samples[sample - 1];
         demoClock += next.After;
         if (sample == 1) (demoWeek, demoHours) = (demoClock + LimitModel.Week * 7 / 10, demoClock + LimitModel.FiveHours / 2);
-        Accept(new()
+        var answers = new Dictionary<Service, Reading>
         {
             [Service.Codex] = new(next.CodexWeekly, demoWeek, next.CodexShort, demoHours, State: next.Codex),
             [Service.Claude] = new(next.ClaudeWeekly, demoWeek, next.ClaudeShort, demoHours, State: next.Claude),
             [Service.Antigravity] = new(next.AntigravityWeekly, demoWeek, next.AntigravityShort, demoHours, State: next.Codex)
                 { Other = next.OtherWeekly == null ? null : new(next.OtherWeekly, demoWeek + 86400, next.OtherShort, demoHours + 3600, State: next.Codex) },
-        }, demoClock);
+        };
+        foreach (var place in places.Values.Where(place => !(place.Account.Main && OnCard(place))))
+        {
+            var reading = place.Account.Main ? answers[place.Account.Service] : Invent(place.Account);
+            if (OnCard(place)) answers[place.Account.Service] = reading;
+            else Accept(place, reading, demoClock);
+        }
+        Accept(answers, demoClock);
     }
 
     // Both are void on purpose: an error must reach the window, not stay in a task that nobody looks at.
@@ -184,10 +204,14 @@ public sealed class Meter
     {
         (busy, started) = (true, clock());
         Changed?.Invoke();
-        var answers = await ask(Shown);
+        var asked = Shown.Select(service => Card(service)).ToArray();
+        var answers = await AskCards(asked);
         busy = false;
+        // Another account may have come to the card in the meantime: these numbers are not its own.
+        var moved = asked.Where(place => !OnCard(place)).Select(place => place.Account.Service).ToArray();
+        foreach (var service in moved) answers.Remove(service);
         if (answers.Values.Any(answer => answer.State == ReadingState.Ok)) updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-        Accept(answers, clock());
+        Accept(answers, clock(), moved);
         if (!again) return;
         again = false;
         Ask();
@@ -200,22 +224,20 @@ public sealed class Meter
         var ages = await look();
         looking = false;
         // Work in a service that is off is no reason to hurry.
-        if (Model.Activity(ages.Where(item => Shown.Contains(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()) && !busy) nextPoll = Math.Min(nextPoll, Math.Max(clock(), started + Shortest));
+        if (Model.Activity(ages.Where(item => Shown.Contains(item.Key) && Local(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()) && !busy) nextPoll = Math.Min(nextPoll, Math.Max(clock(), started + Shortest));
         Aim();
         Changed?.Invoke();
     }
 
-    private void Accept(Dictionary<Service, Reading> answers, long now)
+    private void Accept(Dictionary<Service, Reading> answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
-        var (interval, alerts) = Model.Accept(answers, now);
-        nextPoll = Math.Max(now + 1, started + interval);
-        if (!Demo)
-            foreach (var service in LimitModel.Services)
-                foreach (var limits in service == Service.Antigravity ? [Model.GroupOf(false), Model.GroupOf(true)] : new[] { Model[service] })
-                    if (!limits.Failed && limits.Now.State == ReadingState.Ok) history.Add(service, limits.Now, now);
+        var (interval, alerts) = Model.Accept(answers, now, skip);
+        nextPoll = Math.Max(now + 1, Math.Min(started + interval, Shown.Min(service => AfterReset(Model.Of(service), now))));
+        var heard = LimitModel.Services.Where(service => skip?.Contains(service) != true).Select(Card).ToArray();
+        foreach (var place in heard) Record(place, now);
         if (!Paused)
         {
-            foreach (var (service, other) in Sides)
+            foreach (var (service, other) in Sides.Where(side => skip?.Contains(side.Service) != true))
             {
                 var (limits, machine) = (LimitsOf(service, other), MachineOf(service, other));
                 if (limits is { Blocked: false, RefilledFrom: { } from }) machine.StartRefill(from);
@@ -226,9 +248,7 @@ public sealed class Meter
         Aim();
         ReadingsChanged?.Invoke();
         Changed?.Invoke();
-        if (alerts.Count > 0 && !Demo)
-            Alert?.Invoke(string.Join("\n", alerts.Select(alert =>
-                $"{alert.Service}{(alert.Service == Service.Antigravity && Model.Grouped ? $" ({(alert.Other ? LimitModel.OtherGroup : LimitModel.OwnGroup)})" : "")}: лимит {(alert.Weekly ? "недели" : "5 часов")} на исходе, осталось {CardText.Percent(alert.Value)}")));
+        Tell(alerts.Select(alert => LowText(Card(alert.Service), alert)).Concat(heard.SelectMany(RechargeTexts)));
     }
 
     private void Aim()

@@ -19,7 +19,7 @@ public sealed class MeterWindowTests
             {
                 var settings = new Settings();
                 var meter = new Meter(true, () => 1_800_000_000, _ => throw new InvalidOperationException(), () => throw new InvalidOperationException());
-                var window = new MeterWindow(meter, settings, (_, _) => { }, () => [], () => { });
+                var window = new MeterWindow(meter, settings, (_, _) => { }, () => [], _ => { });
                 new WindowInteropHelper(window).EnsureHandle(); // Built but never shown on the desktop.
                 try
                 {

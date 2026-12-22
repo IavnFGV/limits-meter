@@ -6,7 +6,7 @@ namespace LimitsMeter.Tests;
 public sealed class UsageTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 12, 17, 19, 0, 0, DateTimeKind.Local);
-    private static readonly string[] Names = ["PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "FAKE_MODE", "FAKE_CALLS"];
+    private static readonly string[] Names = ["PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "FAKE_MODE", "FAKE_CALLS", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"];
     private readonly string work = Directory.CreateTempSubdirectory("limits meter ").FullName;
     private readonly string?[] before = [.. Names.Select(Environment.GetEnvironmentVariable)];
 
@@ -68,6 +68,17 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("codex@example.com", accounts[Service.Codex]);
         Assert.Equal("claude@example.com", accounts[Service.Claude]);
         Assert.Equal(quotaCalls, File.ReadAllLines(calls).Length);
+
+        // Another account is asked in its own folder, and a key in the environment does not get in the way.
+        Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", "somebody else");
+        foreach (var service in LimitModel.Services)
+        {
+            var account = Account.New(service, "Работа");
+            var row = await usage.Read(service, home: account.HomeIn(work));
+            Assert.Equal((ReadingState.Ok, $"{account.Id}@example.com"), (row.State, row.Account));
+            Assert.True(account.HomeIn(work)!.Delete());
+            Assert.False(Directory.Exists(account.HomeIn(work)!.Folder));
+        }
 
         Assert.Equal("codex@example.com", (await Read("limits-first"))[Service.Codex].Account);
         foreach (var mode in new[] { "unknown-account", "bad-account" })

@@ -50,8 +50,26 @@ public sealed class PagesTests
                 choices[3].IsChecked = true;
                 Assert.Equal(("cat", ""), (settings.ClaudeEater, settings.CodexEater));
 
+                // A new account gets its row and its sign-in; the one that comes to the card takes the mark from the other.
+                var accounts = new AccountsPage { Background = page.Background, Foreground = page.Foreground };
+                accounts.Use(() => settings, value => { settings = value; return true; },
+                    account => new Connection(account.Service, () => Task.FromResult(new Reading(State: ReadingState.SignIn)), _ => Task.FromResult(false), _ => Task.CompletedTask), _ => true);
+                var codex = (StackPanel)((Border)Find<Panel>(accounts, "List").Children[0]).Child;
+                codex.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                codex = (StackPanel)((Border)Find<Panel>(accounts, "List").Children[0]).Child;
+                var both = codex.Children.OfType<AccountRow>().ToArray();
+                Assert.Equal(2, both.Length);
+                Assert.Equal((Visibility.Collapsed, Visibility.Visible), (Find<Button>(both[0], "RemoveButton").Visibility, Find<Button>(both[1], "RemoveButton").Visibility));
+                Assert.Equal("Войти", Find<Button>(both[1], "MainButton").Content);
+                Find<ComboBox>(both[1], "RechargeBox").SelectedIndex = 1;
+                Find<CheckBox>(both[1], "CardBox").IsChecked = true;
+                Find<CheckBox>(both[1], "CardBox").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Equal((false, true, Recharge.Always), (settings.AccountsOf(Service.Codex)[0].OnCard, settings.AccountsOf(Service.Codex)[1].OnCard, settings.AccountsOf(Service.Codex)[1].Recharge));
+                Assert.False(Find<CheckBox>(both[0], "CardBox").IsChecked);
+
                 if (Environment.GetEnvironmentVariable("PAGES_FOLDER") is not { Length: > 0 } folder) return;
                 Keep(page, 520, 900, Path.Combine(folder, "page.png"));
+                Keep(accounts, 520, 900, Path.Combine(folder, "accounts.png"));
                 var content = (FrameworkElement)window.Content;
                 window.Content = null;
                 Keep(new Border { Child = content, Background = window.Background, Resources = window.Resources }, 604, 480, Path.Combine(folder, "eaters.png"));
