@@ -383,8 +383,8 @@ function setPiece(o) {
     box(92, 150, 124, 150, 14); fill(lin(92, 0, 216, 0, '#7d5030', '#4a2a17')); stroke('#24130a', 1); for (let i = 0; i < 4; i++) { box(106 + i * 26, 168, 16, 130, 5); fill('#1c110a'); }
     push(() => { c.filter = 'blur(4px)'; oval(160, 160, 58, 50); fill('rgba(0,0,0,.5)'); }); at(150, 142, -.14 + Math.sin(t * .6) * .012, () => { mask(o.svc, { open: 0, look: [0, .8], lid: .72 }); hatFront(wear, o.svc, t); }); return;
   }
-  if (o.svc === 'ag') push(() => { c.translate(2 * HEAD.x, FH - 8); c.rotate(Math.PI); actor(o); }); else actor(o);
-  if (o.event === 'refillWeek') rainOf(o.u, FW, FH, 46);
+  push(() => { if (SCENE.services[o.svc].flip) { c.translate(0, FH - 8); c.scale(1, -1); } // вниз головой, но рука по-прежнему со стороны посуды
+    actor(o); if (o.event === 'refillWeek') rainOf(o.u, FW, FH, 46); });
 }
 root.ART = { FW, FH, HEAD, TOOLS, LOOK, FACE, clamp, ease, H,
   use(ctx) { c = ctx; }, push, at, scoop, decor, rainOf, ketchupBottle, text, room, actor, setPiece, grain, hanging, strand, nest, sauceBlob, drop, oval, box, fill, stroke, lin, rad, poly, garland, snowOn, mask, sprite, Q };

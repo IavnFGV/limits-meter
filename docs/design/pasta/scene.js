@@ -140,7 +140,7 @@ root.SCENE = {
   services: {
     claude: { name: 'Claude', color: '#D78763', inWidget: true, why: 'Рыжий лохматик с круглыми ушами. Знака на маске нет.' },
     codex:  { name: 'Codex',  color: '#45BCAF', inWidget: true, why: 'Плюшевый монитор с усиками. Знака на маске нет.' },
-    ag:     { name: 'Antigravity', color: '#7F9BE8', inWidget: false, flip: true, why: 'Летучая мышь, поэтому вниз головой. Запас: такого сервиса в виджете пока нет.' },
+    ag:     { name: 'Antigravity', color: '#7F9BE8', inWidget: false, flip: true, why: 'Летучая мышь, поэтому вниз головой. Невесомость: салатник на потолке, бутылка снизу, соус льётся вверх. Запас: такого сервиса в виджете пока нет.' },
   },
 };
 
