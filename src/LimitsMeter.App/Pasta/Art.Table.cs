@@ -11,7 +11,6 @@ internal sealed partial class Art
     private const double SpoutX = 237, SpoutY = 142, SpoutWide = 2.2, SpoutTall = 1.22, BowlX = 233, BowlY = 262, BowlSize = 1.38;
     private const double Bottom = Card.Height - Card.Footer, DeskY = 235, Lift = 44, Holder = SpoutY - 20 * SpoutTall; // Where the line with the forecast begins; the table; what holds the bottle.
     private const double Edge = 156, Words = 187; // The hand is never drawn to the left of the first; the numbers stand before the vessels and end at the second.
-    private const double Veil = .28; // The pasta and the sauce are quieter than the numbers.
     private static readonly Dictionary<Service, SKPath> Signs = LimitModel.Services.ToDictionary(service => service, service => SKPath.ParseSvgPathData(Logos.Outline(service)));
 
     public void Table(Card card, Frame f, double scale)
@@ -25,6 +24,12 @@ internal sealed partial class Art
         c.Rect(0, 0, Card.Table, Card.Height);
         c.Clip();
         Vessels(card, f);
+        // The food keeps its own colors; only under the percents it is quiet.
+        var shade = Mix("#0e1417", card.Color, .24); // The same as the ground there, or its edge would be seen.
+        c.FillStyle = Lin(160, 0, 216, 0, Clear(shade, .8), Clear(shade, .72), Clear(shade, 0));
+        c.FillRect(160, 0, 56, Bottom);
+        c.FillStyle = Clear(shade, .8);
+        c.FillRect(Edge, 0, 160 - Edge, Bottom);
         Numbers(card, f);
         c.Restore();
         Note(card, f);
@@ -146,7 +151,7 @@ internal sealed partial class Art
             // What is being taken now lights up: the pasta under the tool, then the sauce.
             var pull = eats && tool is not (Tool.Bottle or Tool.Ladle) && week > .004 && u is > .13 and < .37 ? Math.Sin((u - .13) / .24 * Math.PI) : 0;
             double top = BowlY - (4 + 58 * week) * BowlSize, rim = BowlY - 62 * BowlSize;
-            Bowl(Math.Max(0, week - dig * .012), Rules.Even(card.Data.WeekLeft, Rules.WeekMinutes), card.Data.Week, Veil * (1 - pull), () =>
+            Bowl(Math.Max(0, week - dig * .012), Rules.Even(card.Data.WeekLeft, Rules.WeekMinutes), card.Data.Week, () =>
             {
                 Shine(BowlX, top, 62, "#ffd257", pull);
                 if (f.Event == Happening.RefillWeek) Push(() =>
@@ -187,7 +192,7 @@ internal sealed partial class Art
             At(SpoutX, SpoutY, Math.PI + shake, () =>
             {
                 c.Scale(SpoutWide * (1 - pour * .06), SpoutTall);
-                KetchupBottle(0, 0, Math.Max(0, hours - pour * .008), true, Veil * (1 - pour));
+                KetchupBottle(0, 0, Math.Max(0, hours - pour * .008), true);
                 if (card.Data.Short != null && Rules.Even(card.Data.ShortLeft, Rules.ShortMinutes) is { } plan)
                     Even(v => 9 + 8 * Math.Min(1, v / .2), v => 19 + 58 * v, hours, plan / 100, Rules.BalanceOf(card.Data.Short, plan)!.Value.Fits, SpoutTall / SpoutWide);
             });
@@ -237,9 +242,8 @@ internal sealed partial class Art
         c.FillRect(0, 214, Card.Table, 1);
     }
 
-    /// <param name="veil">How much the pasta is darkened, 0 to 1.</param>
     /// <param name="between">Drawn inside: behind the front glass and the front strands.</param>
-    private void Bowl(double level, double? plan, double? week, double veil, Action between)
+    private void Bowl(double level, double? plan, double? week, Action between)
     {
         double top = -4 - 58 * level, half = Wide(level);
         Scaled(() =>
@@ -269,8 +273,6 @@ internal sealed partial class Art
                 c.Clip();
                 Strands();
             });
-            Inside();
-            Fill(Rgba(8, 12, 15, veil));
             Inside();
             Stroke("rgba(225,242,250,.75)", 1.2);
             Oval(0, -62, 42, 9);
