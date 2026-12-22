@@ -27,7 +27,7 @@ class Director {
   length(d) { return R.state(d).once ? S.tempo[0].shot : R.tempo(d.pace).shot; }
   /** Что показать сейчас. */
   frame(d, wear) {
-    const st = R.state(d), base = { state: st, svc: d.svc, wear: wear.id, t: this.t, ...R.plate(d), cam: 'wide', bad: [], tempo: S.tempo[0] };
+    const st = R.state(d), base = { state: st, svc: d.svc, hero: R.hero(d), wear: wear.id, t: this.t, ...R.plate(d), cam: 'wide', bad: [], tempo: S.tempo[0] };
     if (st.pose === 'bars') return { ...base, pose: 'bars' };
     if (this.event) { const id = this.event.id; return { ...base, event: id, pose: id === 'unmask' ? 'unmask' : 'cheer', u: this.event.u, does: S.events[id].name }; }
     if (st.phrases && !this.done) {
@@ -169,5 +169,5 @@ root.PLAYER = { Director,
     push(() => { const top = S.size.header * z; c.setTransform(z, 0, 0, z, S.size.table * z, top); film(f); });
     push(() => { c.translate(0, S.size.header); push(() => { c.beginPath(); c.rect(0, 0, S.size.table, FH); c.clip(); table(d, f); }); c.fillStyle = '#080a0c'; c.fillRect(S.size.table - 1, 0, 3, FH); }); header(d, f); },
   /** Отдельный план для раскадровки. */
-  still(d, wear, over) { return { state: R.state(d), svc: d.svc, wear: wear.id, t: 1.1, ...R.plate(d), cam: 'mid', bad: [], u: .59, uLeft: .335, tempo: S.tempo[0], ...over }; } };
+  still(d, wear, over) { return { state: R.state(d), svc: d.svc, hero: R.hero(d), wear: wear.id, t: 1.1, ...R.plate(d), cam: 'mid', bad: [], u: .59, uLeft: .335, tempo: S.tempo[0], ...over }; } };
 })(globalThis);

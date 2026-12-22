@@ -21,6 +21,8 @@ input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:18px;margin-top:14px}figure{margin:0}figcaption{font-size:13.5px;color:var(--dim);padding-top:7px}figcaption b{color:var(--ink);font-size:15px;display:block}
 .real{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;margin-top:12px}.real>div{width:360px;display:grid;gap:4px}
 @media(max-width:900px){.live{grid-template-columns:1fr}.phrase{grid-template-columns:1fr}}
+canvas.pick{cursor:pointer}#heroes{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:16px;max-width:600px;width:calc(100% - 32px)}#heroes::backdrop{background:rgba(0,0,0,.55)}#heroes h3{margin:0 0 12px;font-size:18px}
+#heroes .all{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;max-height:70vh;overflow:auto}#heroes .all button{display:grid;justify-items:center;gap:2px;padding:6px}#heroes .all button[aria-pressed=true]{border-color:var(--pasta);background:#33301f}#heroes canvas{width:84px;height:84px}#heroes form{margin-top:12px;text-align:right}
 </style>
 </head>
 <body><main>
@@ -28,14 +30,16 @@ input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button
 <p>Слева лимиты: числа и сами запасы. Справа едок. Он берёт прямо из запасов, и рука одна и та же. Данные выдуманы. Порядок планов и причины берутся из <code>scene.js</code>, описание решений в <code>SPEC.md</code>.</p>
 <div class="live"><div><canvas id="main" width="1440" height="900" aria-label="Живая сцена"></canvas><div id="now" aria-live="off"></div></div>
 <div class="panel" id="panel"></div></div>
-<h2>В размере виджета</h2><p>Две карточки по 360 × 225, как они встанут на рабочий стол при размере 100 %.</p>
+<h2>В размере виджета</h2><p>Две карточки по 360 × 225, как они встанут на рабочий стол при размере 100 %. Нажмите на карточку, чтобы выбрать, кто ест.</p>
 <div class="real"><div><canvas id="w0" width="720" height="450"></canvas><canvas id="w1" width="720" height="450"></canvas></div></div>
 <h2>Что за чем идёт</h2><p>Подсвечен план, который играет сейчас. Планы идут слева направо, фразы сверху вниз и снова по кругу.</p><div class="strip" id="strip"></div>
 <h2>Состояния</h2><p>Проверяются в этом порядке, срабатывает первое подходящее.</p><div class="grid" id="states"></div>
 <h2>Костюмы</h2><p>Меняются по календарю сами. Числа, бутылка и салатник от костюма не зависят.</p><div class="grid" id="wear"></div>
+<h2>Едоки</h2><p>Клик по живой карточке наверху открывает выбор, у каждого сервиса свой. Новые нарисованы начерно.</p><div class="grid" id="eaters"></div>
 <h2>Инструменты</h2><p>Для наглядности на одном кадре два момента: слева берёт порцию, справа ест.</p><div class="grid" id="tools"></div>
 <h2>События и глюки</h2><p>Событие прерывает план один раз. Глюки появляются только при большом расходе и только справа.</p><div class="grid" id="extra"></div>
 </main>
+<dialog id="heroes" aria-labelledby="who"><h3 id="who"></h3><div class="all"></div><form method="dialog"><button>Закрыть</button></form></dialog>
 <script src="emblems/emblems.js"></script><script src="scene.js"></script><script src="art.js"></script><script src="player.js"></script>
 <script>
 'use strict';
@@ -68,7 +72,7 @@ $('panel').innerHTML = `
 const dir = new PLAYER.Director(), dirs = [new PLAYER.Director(), new PLAYER.Director()]; let paused = false;
 const sync = () => { for (const [id, f] of [['week', v => v + ' %'], ['short', v => v + ' %'], ['shortLeft', RULES.wait], ['weekLeft', RULES.wait], ['pace', v => v.toFixed(2)]]) { $(id).value = d[id]; $(id).nextElementSibling.textContent = f(d[id]); } };
 for (const id of ['week', 'short', 'shortLeft', 'weekLeft', 'pace']) $(id).oninput = e => { d[id] = +e.target.value; if (id in d.real) d.real[id] = d.shown[id] = d[id]; sync(); };
-$('svc').onchange = e => d.svc = e.target.value; $('cos').onchange = e => { costume = e.target.value; };
+$('svc').onchange = e => { d.svc = e.target.value; dress(); }; $('cos').onchange = e => { costume = e.target.value; };
 $('working').onchange = e => d.working = e.target.checked; $('known').onchange = e => d.known = e.target.checked; $('old').onchange = e => d.age = e.target.checked ? 420 : null; $('gl').onchange = e => d.glitch = e.target.value === '' ? undefined : +e.target.value;
 $('e1').onclick = () => { d.short = d.real.short = 100; d.shortLeft = 300; sync(); dir.fire('refillShort'); }; $('e2').onclick = () => { d.week = d.real.week = 100; d.weekLeft = 10080; sync(); dir.fire('refillWeek'); }; $('e3').onclick = () => dir.fire('unmask');
 $('pause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Дальше' : 'Пауза'; }; $('next').onclick = () => { dir.n++; dir.u = 0; };
@@ -83,6 +87,21 @@ still('wear', 'Antigravity, запас', SCENE.services.ag.why, { svc: 'ag' }, n
 Object.entries(SCENE.tools).filter(([, v]) => v.drawn).forEach(([id, v], i) => still('tools', v.name, v.why, { svc: i % 2 ? 'codex' : 'claude', ...(id === 'bottle' ? { short: 6 } : {}) }, none, { tool: id }));
 still('extra', SCENE.events.refillShort.name, SCENE.events.refillShort.why, { short: 100 }, none, { pose: 'cheer', event: 'refillShort', cam: 'wide', u: .4 }); still('extra', SCENE.events.refillWeek.name, SCENE.events.refillWeek.why, { week: 100, svc: 'codex' }, none, { pose: 'cheer', event: 'refillWeek', cam: 'wide', u: .5 }); still('extra', SCENE.events.unmask.name, SCENE.events.unmask.why, { week: 0 }, none, { pose: 'unmask', event: 'unmask', cam: 'wide', u: .8 });
 Object.entries(SCENE.glitches).forEach(([id, g], i) => still('extra', 'Глюк: ' + g.name, g.why, { svc: i % 2 ? 'claude' : 'codex', pace: .9 }, none, { tool: 'fork', bad: [id], u: id === 'mouth' ? .8 : .59 }));
+Object.entries(SCENE.heroes).filter(([, h]) => h.draft).forEach(([id, h], i) => still('eaters', h.name, h.why, { svc: i % 2 ? 'codex' : 'claude', hero: id }, none, { tool: 'fork', cam: 'wide' }));
+// Выбор едока: у каждого сервиса свой, хранится в браузере.
+const KEY = 'pasta-heroes'; let chosen = {}; try { chosen = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { }
+const dress = () => { for (const x of [d, other]) x.hero = chosen[x.svc]; }; dress();
+function choose(x) {
+  const box = $('heroes'), all = box.querySelector('.all'); $('who').textContent = `Кто ест за ${SCENE.services[x.svc].name}`; all.replaceChildren();
+  for (const [id, h] of Object.entries(SCENE.heroes)) {
+    const b = document.createElement('button'), e = document.createElement('canvas'); e.width = e.height = 168; b.title = h.why; b.setAttribute('aria-pressed', RULES.hero(x) === id); b.append(e, h.name); all.append(b);
+    const g = e.getContext('2d'); g.translate(84, 92); g.scale(.92, .92); ART.use(g); ART.mask(id, { open: .15, mess: .5 });
+    b.onclick = () => { chosen[x.svc] = id; try { localStorage.setItem(KEY, JSON.stringify(chosen)); } catch { } dress(); box.close(); };
+  }
+  box.showModal();
+}
+for (const [id, x] of [['main', d], ['w0', other], ['w1', d]]) { const e = $(id); e.className = 'pick'; e.title = 'Выбрать, кто ест'; e.tabIndex = 0; e.setAttribute('role', 'button'); e.onclick = () => choose(x); e.onkeydown = k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); choose(x); } }; }
+if (q.has('pick')) choose(d);
 let last = 0, lit;
 function tick(now) {
   const calm = !dir.event && ['idle', 'gone', 'wait'].includes(dir.frame(d, wearOf()).pose), step = 1000 / (calm ? SCENE.fps.idle : SCENE.fps.film); if (now - last >= step - 2) { const dt = Math.min(.2, (now - last) / 1000 || 0); last = now; const w = wearOf();

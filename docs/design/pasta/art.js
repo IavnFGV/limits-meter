@@ -58,6 +58,18 @@ const FACE = { // лицо на маске: где глаза и рот, цве�
   claude: { eyes: [[-17, -12, 12.5], [15, -14, 10.5]], mouth: [1, 17], lip: '#7d3016', lid: '#c4633f', top: -47 },
   codex:  { eyes: [[-19, -13, 12.5], [18, -11, 10.5]], mouth: [0, 17], lip: '#2f8a80', lid: '#39454b', top: -54 },
   ag:     { eyes: [[-16, -12, 12], [15, -14, 10]],     mouth: [0, 16], lip: '#24376e', lid: '#5a76c4', top: -48 },
+  cat:     { eyes: [[-18, -10, 12], [17, -12, 10.5]],  mouth: [0, 20], lip: '#4a4f57', lid: '#7d848e', top: -44 },
+  frog:    { eyes: [[-25, -42, 14], [24, -44, 12]],    mouth: [0, 12], lip: '#2c6424', lid: '#5fa845', top: -50 },
+  panda:   { eyes: [[-19, -9, 10.5], [18, -11, 9.5]],  mouth: [0, 21], lip: '#55524c', lid: '#1d1d20', top: -46 },
+  pig:     { eyes: [[-20, -17, 10.5], [19, -19, 9.5]], mouth: [0, 27], lip: '#b0566a', lid: '#e08a9b', top: -46 },
+  chicken: { eyes: [[-18, -14, 12.5], [17, -16, 11]],  mouth: [0, 15], lip: '#e8952b', lid: '#d9d2c2', top: -48 },
+  alien:   { eyes: [[-21, -14, 16], [20, -16, 14.5]],  mouth: [0, 25], lip: '#3c7a4c', lid: '#6cc27f', top: -58 },
+  robot:   { eyes: [[-18, -14, 13], [18, -14, 11]],    mouth: [0, 18], lip: '#3d474d', lid: '#7b8a92', top: -46 },
+  skull:   { eyes: [[-18, -10, 9.5], [17, -12, 8.5]],  mouth: [0, 27], lip: '#8a7c62', lid: '#2a241c', top: -50 },
+  pumpkin: { eyes: [[-20, -11, 12], [18, -13, 10.5]],  mouth: [0, 19], lip: '#8a3a08', lid: '#d9741c', top: -42 },
+  cactus:  { eyes: [[-14, -14, 11.5], [14, -16, 10]],  mouth: [0, 16], lip: '#1f5a34', lid: '#4c9a5c', top: -58 },
+  octopus: { eyes: [[-18, -8, 13], [17, -10, 11.5]],   mouth: [0, 19], lip: '#6d2a6b', lid: '#a854a0', top: -60 },
+  granny:  { eyes: [[-17, -8, 11], [16, -9, 9.5]],     mouth: [0, 20], lip: '#b2344a', lid: '#d9a583', top: -50 },
 };
 function plush(r, seed, n, light, dark) { // ворс
   for (let i = 0; i < n; i++) { const a = H(i + seed) * TAU, d = Math.sqrt(H(i * 1.7 + seed)) * r, x = Math.cos(a) * d, y = Math.sin(a) * d, l = 1.5 + H(i + 3) * 2.2, b = a + (H(i + 4) - .5) * 1.2;
@@ -70,6 +82,29 @@ function tuft(a, r0, r1, w, bend, tones) {
   fill(lin(cs * r0, sn * r0, ...tip, ...tones)); stroke('rgba(60,18,5,.25)', .5);
   c.beginPath(); c.moveTo(cs * r0, sn * r0); c.quadraticCurveTo(cs * m + nx * .3, sn * m + ny * .3, lerp(cs * m, tip[0], .8), lerp(sn * m, tip[1], .8)); stroke('rgba(255,225,200,.22)', .7);
 }
+/** Черновые герои: простые формы, один объёмный шар и пара примет. Дорисовать, когда выберем лучших. */
+const pair = f => { for (const q of [-1, 1]) f(q); };
+function ball(x, y, rx, ry, tones, n = 700) { oval(x + 3, y + 5, rx, ry); fill('rgba(0,0,0,.45)'); oval(x, y, rx, ry); fill(rad(x - rx * .32, y - ry * .4, Math.max(rx, ry) * 1.55, ...tones)); if (n) push(() => { oval(x, y, rx, ry); c.clip(); c.translate(x, y); plush(Math.max(rx, ry), 6, n, 'rgba(255,255,255,.2)', 'rgba(0,0,0,.16)'); }); }
+function line(points, ink, w) { c.lineCap = c.lineJoin = 'round'; c.beginPath(); points.forEach(p => c.lineTo(...p)); stroke(ink, w); }
+const DRAFT = {
+  cat() {
+    pair(q => { poly([[q * 14, -38], [q * 44, -76], [q * 50, -18]]); fill(lin(0, -76, 0, -18, '#a4abb5', '#5b626c')); poly([[q * 24, -40], [q * 41, -63], [q * 43, -28]]); fill('#e3a0a6'); });
+    ball(0, 0, 52, 46, ['#c9ced6', '#8b929d', '#434952']); for (const x of [-12, 0, 12]) line([[x, -43], [x * .7, -30]], '#4b515b', 4.5);
+    ball(-11, 17, 16, 12, ['#ffffff', '#e7e6e2', '#b5b2ab'], 0); ball(11, 17, 16, 12, ['#ffffff', '#e7e6e2', '#b5b2ab'], 0); poly([[-6, 1], [6, 1], [0, 8]]); fill('#d9707c');
+    pair(q => { for (const y of [6, 14, 22]) line([[q * 26, y], [q * 68, y * 1.7 - 14]], 'rgba(255,255,255,.75)', 1); });
+  },
+  frog() { pair(q => ball(q * 25, -42, 20, 19, ['#a8dd80', '#5fa845', '#2c6424'], 200)); ball(0, 4, 62, 42, ['#b4e68c', '#62ad47', '#25591e']); ball(0, 24, 44, 19, ['#eef7c8', '#cfe39a', '#8fae5c'], 0); pair(q => { oval(q * 7, -9, 2, 1.5); fill('#1e4a18'); oval(q * 46, 2, 7, 4.5); fill('rgba(240,130,120,.45)'); }); for (let i = 0; i < 9; i++) { oval(-38 + H(i) * 76, -26 + H(i + 5) * 14, 2 + H(i + 9) * 2.5); fill('rgba(35,95,28,.45)'); } },
+  panda() { pair(q => ball(q * 40, -38, 17, 17, ['#55565c', '#242428', '#0c0c0e'], 200)); ball(0, 0, 54, 48, ['#ffffff', '#ece9e2', '#a5a199']); pair(q => { oval(q * 20, -7, 17, 20, q * .5); fill('#242428'); }); ball(0, 19, 25, 17, ['#ffffff', '#f3f0ea', '#c9c5bc'], 0); oval(0, 6, 7, 4.5); fill('#1c1c1f'); },
+  pig() { pair(q => { poly([[q * 18, -38], [q * 52, -62], [q * 48, -16]]); fill(lin(0, -60, 0, -16, '#e98fa2', '#b85a70')); }); ball(0, 0, 54, 47, ['#ffd3d9', '#ef9fae', '#a85568']); ball(0, 4, 19, 13, ['#ffc0ca', '#e2869a', '#a34d62'], 0); pair(q => { oval(q * 7, 4, 3.4, 5); fill('#6e2a3b'); oval(q * 38, 12, 9, 6); fill('rgba(230,80,110,.35)'); }); },
+  chicken() { for (const [x, y, k] of [[-14, -50, 11], [2, -57, 13], [17, -49, 10]]) ball(x, y, k, k * 1.2, ['#ff7a68', '#d63325', '#7d130c'], 0); pair(q => ball(q * 9, 41, 9, 14, ['#ff7a68', '#d63325', '#7d130c'], 0)); ball(0, 0, 49, 48, ['#ffffff', '#f3eee2', '#b3aa97']); poly([[-27, 14], [0, -7], [27, 14], [0, 38]]); fill(lin(0, -7, 0, 38, '#ffd05a', '#e8952b', '#a65a0e')); },
+  alien() { pair(q => { line([[q * 14, -50], [q * 26, -76]], '#3c7a4c', 4); ball(q * 27, -79, 7, 7, ['#fff6a8', '#e8c93a', '#8f7410'], 0); }); c.beginPath(); c.moveTo(0, 54); c.bezierCurveTo(-34, 46, -62, 2, -52, -28); c.bezierCurveTo(-42, -66, 42, -66, 52, -28); c.bezierCurveTo(62, 2, 34, 46, 0, 54); c.closePath(); fill(rad(-16, -30, 96, '#c2f5c4', '#6cc27f', '#23593a')); push(() => { c.clip(); plush(66, 4, 700, 'rgba(255,255,255,.2)', 'rgba(0,40,10,.18)'); }); oval(0, -40, 9, 7); fill('#b9a3ea'); oval(0, -40, 4, 4); fill('#1b1033'); pair(q => { oval(q * 4, 8, 1.4, 2.4); fill('#245a38'); }); },
+  robot() { line([[-54, -30], [-46, -66], [46, -66], [54, -30]], '#59656c', 4); c.beginPath(); c.moveTo(-54, -42); c.lineTo(54, -42); c.lineTo(43, 50); c.quadraticCurveTo(0, 58, -43, 50); c.closePath(); fill(lin(-54, 0, 54, 0, '#7f8d95', '#e6edf0', '#a5b2b9', '#59656c')); stroke('#3b454a', 1.5); box(-58, -47, 116, 10, 4); fill(lin(0, -47, 0, -37, '#f2f6f8', '#7c8a92')); for (const y of [-30, 42]) for (let i = 0; i < 6; i++) { oval(-38 + i * 15, y, 2); fill('#5e6b72'); } box(-34, -28, 68, 28, 8); fill('#263036'); pair(q => { ball(q * 52, 2, 7, 11, ['#ff9d7c', '#d4512e', '#74240f'], 0); }); for (let i = 0; i < 5; i++) { oval(-28 + H(i) * 60, 30 + H(i + 4) * 14, 3 + H(i + 2) * 4, 2 + H(i + 3) * 2); fill('rgba(160,80,30,.3)'); } },
+  skull() { box(-28, 14, 56, 40, 13); fill(lin(0, 14, 0, 54, '#efe6d0', '#a99b7c')); ball(0, -8, 52, 44, ['#fffbee', '#e9dfc6', '#94866a'], 350); pair(q => { oval(q * 18, -10, 15, 16); fill(rad(q * 18, -8, 16, '#0c0906', '#2a241c', '#51472f')); }); poly([[-5, 12], [0, 2], [5, 12]]); fill('#2a241c'); line([[20, -50], [14, -40], [22, -35], [17, -28]], 'rgba(80,65,40,.7)', 1.4); },
+  pumpkin() { box(-6, -66, 13, 26, 4); fill(lin(-6, 0, 7, 0, '#8fa04a', '#4c5a1e')); for (const [x, k] of [[-36, 24], [36, 24], [-20, 27], [20, 27], [0, 27]]) ball(x, 2, k, 45, ['#ffb75a', '#e87f1e', '#97420a'], 0); pair(q => { c.beginPath(); c.ellipse(q * 13, 2, 9, 42, 0, 0, TAU); stroke('rgba(120,50,5,.3)', 1.6); }); },
+  cactus() { pair(q => { line([[q * 36, 14], [q * 60, 10], [q * 61, -18 - q * 8]], '#225f38', 19); line([[q * 36, 13], [q * 59, 9], [q * 60, -18 - q * 8]], '#4c9a5c', 14); }); c.beginPath(); c.roundRect(-41, -58, 82, 114, 40); fill(rad(-14, -34, 96, '#a9e0a0', '#4c9a5c', '#1b4a2b')); for (const x of [-26, -9, 9, 26]) line([[x, -48 + Math.abs(x) * .5], [x, 50]], 'rgba(20,70,40,.35)', 1.6); for (let i = 0; i < 46; i++) { const x = -36 + H(i) * 72, y = -46 + H(i + 50) * 94; line([[x, y], [x + (H(i + 7) - .5) * 7, y - 5]], 'rgba(250,250,220,.85)', .9); } for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; oval(14 + Math.cos(a) * 7, -60 + Math.sin(a) * 6, 5); fill('#f07ab0'); } oval(14, -60, 4); fill('#ffd84f'); },
+  octopus() { for (let i = 0; i < 6; i++) { const x = -40 + i * 16, s = i < 3 ? -1 : 1; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, 30); c.bezierCurveTo(x + s * 4, 52, x + s * 20, 56, x + s * 17, 40); stroke('#6d2a6b', 13); stroke('#b45fae', 9); } ball(0, -10, 52, 54, ['#f0b3e6', '#b45fae', '#592056']); for (let i = 0; i < 7; i++) { oval(-30 + H(i + 3) * 62, -52 + H(i + 12) * 22, 2.5 + H(i) * 3.5); fill('rgba(255,215,250,.35)'); } },
+  granny() { ball(0, -54, 20, 18, ['#ffffff', '#d3d3da', '#85858f'], 200); ball(0, -8, 55, 50, ['#fbfbfd', '#cfcfd7', '#7e7e89']); ball(0, 4, 43, 44, ['#ffe2cc', '#ecbb9a', '#a86c4c'], 0); pair(q => { ball(q * 24, -33, 21, 11, ['#ffffff', '#dadae1', '#94949e'], 120); oval(q * 27, 14, 9, 6); fill('rgba(230,95,95,.35)'); oval(q * 17, -8, 16, 14.5); stroke('#7a4a9a', 2.6); oval(q * 45, 20, 4); fill('#f3e3b0'); line([[q * 34, 2], [q * 39, -1]], 'rgba(140,80,50,.5)', 1); }); line([[-2, -9], [2, -9]], '#7a4a9a', 2.6); oval(0, 6, 5, 4); fill('rgba(190,110,80,.6)'); },
+};
 /** Маски придуманы для этой сцены. Знаков сервисов на них нет и быть не должно. */
 function headBase(svc) {
   sprite('head-' + svc, -100, -100, 200, 200, () => {
@@ -87,7 +122,8 @@ function headBase(svc) {
       box(-63, -54, 124, 110, 27); fill(lin(-60, -54, 60, 56, '#ffffff', '#e4e8ea', '#a9b2b7')); push(() => { box(-63, -54, 124, 110, 27); c.clip(); c.translate(-1, 1); for (let i = 0; i < 5; i++) { c.save(); c.translate(-48 + i * 24, -25 + (i % 2) * 52); plush(44, 10 + i, 420, 'rgba(255,255,255,.7)', 'rgba(70,85,95,.16)'); c.restore(); } });
       box(-51, -42, 100, 82, 19); fill('#0c1214'); box(-49, -40, 96, 78, 17); fill(rad(-16, -20, 88, '#4b5a61', '#253035', '#11181b')); push(() => { box(-49, -40, 96, 78, 17); c.clip(); plush(62, 5, 1300, 'rgba(180,225,225,.13)', 'rgba(0,0,0,.35)'); c.beginPath(); c.moveTo(-49, -10); c.lineTo(-18, -40); c.lineTo(-2, -40); c.lineTo(-49, 8); c.closePath(); fill('rgba(255,255,255,.06)'); });
       ['#e8553b', '#edbc52', '#45bcaf'].forEach((q, i) => { oval(30 + i * 9, 47.5, 3); fill(rad(29 + i * 9, 46.5, 4.5, '#fff', q)); });
-    } else { // летучая мышь: ей висеть вниз головой положено
+    } else if (DRAFT[svc]) DRAFT[svc]();
+    else { // летучая мышь: ей висеть вниз головой положено
       for (const q of [-1, 1]) { c.beginPath(); c.moveTo(q * 12, -36); c.quadraticCurveTo(q * 26, -88, q * 50, -80); c.quadraticCurveTo(q * 58, -44, q * 42, -20); c.closePath(); fill(lin(q * 10, -80, q * 50, -20, '#7f9be8', '#4562b4', '#22366f')); stroke('#182750', .8); c.beginPath(); c.moveTo(q * 23, -40); c.quadraticCurveTo(q * 32, -72, q * 45, -70); c.quadraticCurveTo(q * 49, -46, q * 39, -30); c.closePath(); fill('#e7a5b4'); }
       oval(4, 6, 50, 47); fill('#182750'); oval(0, 0, 50, 47); fill(rad(-16, -20, 78, '#9ab3f5', '#5876cc', '#24387a')); plush(48, 6, 1400, 'rgba(215,228,255,.32)', 'rgba(15,25,70,.28)');
     }
@@ -342,7 +378,7 @@ function reach(m, S, o, bend = 1) {
 const portion = (m, o) => { if (o.tool !== 'ladle') m.load *= o.pasta < .01 ? 0 : clamp(.35 + o.pasta * 1.3); return m; }; // порция не больше того, что осталось
 /** Правая камера: едок по пояс, без стола. */
 function actor(o) {
-  const { svc, wear, u = 0, t = 0, sauce = 1, pasta = 1, pose, bad = [] } = o, glove = LOOK[wear].glove, has = id => bad.includes(id), f = FACE[svc], breath = Math.sin(t * 1.7) * .8;
+  const { hero: svc, wear, u = 0, t = 0, sauce = 1, pasta = 1, pose, bad = [] } = o, glove = LOOK[wear].glove, has = id => bad.includes(id), f = FACE[svc], breath = Math.sin(t * 1.7) * .8;
   const hx = HEAD.x, hy = HEAD.y + breath + (pose ? 0 : Math.sin(u * TAU) * 1.6) + (pose === 'idle' ? 3 : pose === 'wait' ? 6 : 0), kind = sauce > .3 ? 'wet' : sauce > .02 ? 'plain' : 'dry', blink = (t + .4) % 3.7 < .14 ? 1 : 0;
   const tool = o.tool ?? 'fork', m = portion(toMouth(u, tool, [2 * HEAD.x - hx - f.mouth[0], hy + f.mouth[1]]), { ...o, tool, pasta }), jump = has('mouth') && u > .5; // рот удирает прямо перед укусом
   const SL = [103, 194], SR = [205, 194], hang = (S, q) => { const h = [S[0] + q * 20, 330]; arm(S, h, q > 0 ? -1 : 1, wear, 74, 70); };
@@ -381,7 +417,7 @@ function setPiece(o) {
   const { wear, t } = o; room(wear); if (wear === 'santa') { snowOn(t); garland(t); }
   if (o.pose === 'gone') { // стул пуст, маска висит на спинке
     box(92, 150, 124, 150, 14); fill(lin(92, 0, 216, 0, '#7d5030', '#4a2a17')); stroke('#24130a', 1); for (let i = 0; i < 4; i++) { box(106 + i * 26, 168, 16, 130, 5); fill('#1c110a'); }
-    push(() => { c.filter = 'blur(4px)'; oval(160, 160, 58, 50); fill('rgba(0,0,0,.5)'); }); at(150, 142, -.14 + Math.sin(t * .6) * .012, () => { mask(o.svc, { open: 0, look: [0, .8], lid: .72 }); hatFront(wear, o.svc, t); }); return;
+    push(() => { c.filter = 'blur(4px)'; oval(160, 160, 58, 50); fill('rgba(0,0,0,.5)'); }); at(150, 142, -.14 + Math.sin(t * .6) * .012, () => { mask(o.hero, { open: 0, look: [0, .8], lid: .72 }); hatFront(wear, o.hero, t); }); return;
   }
   push(() => { if (SCENE.services[o.svc].flip) { c.translate(0, FH - 8); c.scale(1, -1); } // вниз головой, но рука по-прежнему со стороны посуды
     actor(o); if (o.event === 'refillWeek') rainOf(o.u, FW, FH, 46); });

@@ -7,7 +7,7 @@ const shots = Object.entries(S.phrases).flatMap(([set, all]) => all.flatMap(p =>
 
 // --- проверки
 const why = (kind, list) => Object.entries(list).forEach(([id, v]) => ok(v.why?.trim(), `${kind} ${v.id ?? id}: не сказано зачем (why)`));
-for (const kind of ['tempo', 'cameras', 'tools', 'states', 'events', 'glitches', 'costumes', 'services']) why(kind, S[kind]);
+for (const kind of ['tempo', 'cameras', 'tools', 'states', 'events', 'glitches', 'costumes', 'services', 'heroes']) why(kind, S[kind]);
 Object.values(S.phrases).flat().forEach(p => ok(p.why, `фраза ${p.id}: нет why`));
 for (const s of shots) {
   const at = `${s.p.id}, план ${s.i + 1}`;
@@ -32,6 +32,7 @@ for (const [want, x] of [['nodata', { known: false, week: 0 }], ['week0', { week
 for (const [day, want] of [['2026-12-19', 'none'], ['2026-12-20', 'santa'], ['2027-01-07', 'santa'], ['2027-01-08', 'none'], ['2026-10-25', 'chef'], ['2026-10-26', 'halloween'], ['2026-11-02', 'none']])
   ok(R.costume(new Date(day + 'T12:00')).id === want, `костюм на ${day}: ожидался ${want}`);
 for (const [v, want] of [[71, '71.0'], [70.95, '71.0'], [70.9, '70.9'], [70, '70.0'], [69.99, '70.0'], [.1, '0.1'], [100, '100.0']]) { const q = R.drum(v), got = `${q.whole}.${q.tenth}`; ok(got === want && q.roll < .3, `счётчик: ${v} показан как ${got}`); }
+for (const id of Object.keys(S.services)) { ok(S.heroes[id], `services.${id}: нет обычного едока`); ok(R.hero({ svc: id }) === id && R.hero({ svc: id, hero: 'кто-то' }) === id && R.hero({ svc: id, hero: 'cat' }) === 'cat', `hero: неверный едок ${id}`); }
 for (const [m, want] of [[10080, '7 дн'], [4940, '3 дн 10 ч'], [1440, '1 дн'], [1439, '23 ч 59 мин'], [134, '2 ч 14 мин'], [60, '1 ч'], [59.2, '1 ч'], [4.1, '5 мин'], [-3, '0 мин']]) ok(R.wait(m) === want, `wait: ${m} показано как ${R.wait(m)}`);
 for (const [l, e, want, fine] of [[71, 45, 'запас 26%', true], [46, 63.3, 'перебор 17%', false], [50, 50, 'ровно', true], [48, 50, 'ровно', true], [47, 50, 'перебор 3%', false]]) { const b = R.balance(l, e); ok(b.text === want && b.ok === fine, `balance: ${l}/${e} дал ${b.text}`); }
 // Плавное убывание: не растёт само, не уходит ниже ответа больше чем на 0,9 и не рисует ноль без подтверждения.
@@ -52,6 +53,7 @@ const parts = {
   tools: table(['Инструмент', 'Нарисован', 'Зачем'], Object.entries(S.tools).map(([id, t]) => [`${t.name} \`${id}\``, t.drawn ? 'да' : 'идея', t.why])),
   costumes: table(['Костюм', 'Даты', 'На актёре', 'Комната', 'Свой инструмент', 'Зачем'], S.costumes.map(k => [`**${k.name}** \`${k.id}\``, k.from ? (k.from === k.to ? day(k.from) : `${day(k.from)}–${day(k.to)}`) : '—', k.wear, k.room, k.tool ? S.tools[k.tool].name : '—', k.why])),
   glitches: table(['Глюк', 'С какого темпа', 'Зачем'], Object.entries(S.glitches).map(([id, g]) => [`${g.name} \`${id}\``, S.tempo[g.level].name, g.why])),
+  heroes: table(['Едок', 'Рисунок', 'Зачем'], Object.values(S.heroes).map(h => [h.name, h.draft ? 'черновик' : 'готов', h.why])),
   services: table(['Сервис', 'В виджете', 'Маска'], Object.values(S.services).map(s => [s.name, s.inWidget ? 'да' : 'нет', s.why])),
 };
 const old = read('SPEC.md'); let spec = old;
