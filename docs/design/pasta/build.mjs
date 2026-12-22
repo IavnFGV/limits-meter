@@ -32,6 +32,8 @@ for (const [want, x] of [['nodata', { known: false, week: 0 }], ['week0', { week
 for (const [day, want] of [['2026-12-19', 'none'], ['2026-12-20', 'santa'], ['2027-01-07', 'santa'], ['2027-01-08', 'none'], ['2026-10-25', 'chef'], ['2026-10-26', 'halloween'], ['2026-11-02', 'none']])
   ok(R.costume(new Date(day + 'T12:00')).id === want, `костюм на ${day}: ожидался ${want}`);
 for (const [v, want] of [[71, '71.0'], [70.95, '71.0'], [70.9, '70.9'], [70, '70.0'], [69.99, '70.0'], [.1, '0.1'], [100, '100.0']]) { const q = R.drum(v), got = `${q.whole}.${q.tenth}`; ok(got === want && q.roll < .3, `счётчик: ${v} показан как ${got}`); }
+for (const [m, want] of [[10080, '7 дн'], [4940, '3 дн 10 ч'], [1440, '1 дн'], [1439, '23 ч 59 мин'], [134, '2 ч 14 мин'], [60, '1 ч'], [59.2, '1 ч'], [4.1, '5 мин'], [-3, '0 мин']]) ok(R.wait(m) === want, `wait: ${m} показано как ${R.wait(m)}`);
+for (const [l, e, want, fine] of [[71, 45, 'запас 26%', true], [46, 63.3, 'перебор 17%', false], [50, 50, 'ровно', true], [48, 50, 'ровно', true], [47, 50, 'перебор 3%', false]]) { const b = R.balance(l, e); ok(b.text === want && b.ok === fine, `balance: ${l}/${e} дал ${b.text}`); }
 // Плавное убывание: не растёт само, не уходит ниже ответа больше чем на 0,9 и не рисует ноль без подтверждения.
 { let x = 71, low = x, up = false; for (let i = 0; i < 600; i++) { const y = R.glide(x, 71, 1.5, .1); up ||= y > x; x = y; low = Math.min(low, x); } ok(!up && low >= 70.1 - 1e-9 && low < 70.2, `glide: дошёл до ${low}`);
   ok(R.glide(1, 1, 5, 60) >= .1, 'glide: показал ноль раньше сервиса'); ok(R.glide(5, 0, 1, .1) === 0, 'glide: сервис сказал 0'); ok(Math.abs(R.glide(71, 71, .3, 60) - 70.7) < 1e-9, 'glide: темп неверный');

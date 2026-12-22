@@ -69,7 +69,7 @@ function grade(f) {
   if (f.still) { push(() => { c.globalCompositeOperation = 'saturation'; c.fillStyle = '#777'; c.fillRect(0, 0, VW, FH); }); c.fillStyle = 'rgba(12,14,18,.28)'; c.fillRect(0, 0, VW, FH); for (const x of [VW / 2 - 13, VW / 2 + 4]) { box(x, 116, 9, 34, 2); fill('rgba(255,255,255,.85)'); } }
 }
 
-const LOW = '#ff9184', INK = '#f7efdf', DIM = '#c3b59f', AMBER = '#ffc45c';
+const LOW = '#ff9184', INK = '#f7efdf', DIM = '#c3b59f', AMBER = '#ffc45c', GOOD = '#b9dca6';
 const pct = v => Math.round(v) + '%';
 /** Шапка на всю карточку: чей это лимит, видно с первого взгляда. Цвет сервиса тот же, что в настройках виджета. */
 function header(d, f) {
@@ -83,6 +83,7 @@ const SPOUT = { x: 220, y: 116, kx: 1.95, ky: 1.36 }, BOWL = { x: 220, y: 241, k
 function table(d, f) {
   const st = f.state, w = S.size.table, known = d.known, u = f.uLeft ?? f.u ?? 0, eats = !f.pose && !f.still && known;
   const flip = !!S.services[d.svc].flip, over = f => push(() => { if (flip) { c.translate(0, 246); c.scale(1, -1); } f(); }); // невесомость: вся посуда вверх дном, числа прямые
+  const pace5 = R.balance(d.short, R.even(d.shortLeft, 300)), pace7 = R.balance(d.week, R.even(d.weekLeft, 10080)); // укладываемся ли
   const now = d.shown ?? d, week = known ? now.week / 100 : 0, short = known ? now.short / 100 : 0;
   c.fillStyle = lin(0, 0, 0, 220, '#171d20', '#2a3233'); c.fillRect(0, 0, w, FH);
   over(() => sprite('desk-' + f.wear, 0, 214, w, 56, () => { c.fillStyle = f.wear === 'space' ? lin(0, 214, 0, 270, '#6d7982', '#434d55') : f.wear === 'halloween' ? lin(0, 214, 0, 270, '#4b2c3b', '#1f101a') : lin(0, 214, 0, 270, '#613b20', '#3a2110'); c.fillRect(0, 214, w, 56); if (f.wear !== 'space') for (let i = 0; i < 24; i++) { const y = 216 + A.H(i) * 54; c.beginPath(); c.moveTo(-5, y); c.bezierCurveTo(90, y + 3 * A.H(i + 1), 200, y - 3 * A.H(i + 2), w + 5, y); stroke(`rgba(${i % 2 ? '20,8,2' : '235,175,115'},${.05 + A.H(i + 9) * .1})`, .9); } c.fillStyle = 'rgba(255,225,180,.3)'; c.fillRect(0, 214, w, 1); }));
@@ -93,29 +94,31 @@ function table(d, f) {
     c.beginPath(); c.rect(EDGE, 0, w - EDGE, FH); c.clip();
     const pour = eats && short > .001 && f.tool !== 'bottle' && u > .3 && u < .41 ? Math.sin((u - .3) / .11 * Math.PI) : 0, shake = eats && f.tool === 'bottle' ? Math.sin(f.t * 26) * .04 : 0, dig = eats && f.tool !== 'bottle' && u > .15 && u < .3 ? Math.sin((u - .15) / .15 * Math.PI) : 0;
     const top = BOWL.y - (4 + 58 * week) * BOWL.k, rim = BOWL.y - 62 * BOWL.k;
-    bowl(BOWL, Math.max(0, week - dig * .012), known ? d.weekEven / 100 : null, () => {
+    bowl(BOWL, Math.max(0, week - dig * .012), known ? { at: R.even(d.weekLeft, 10080) / 100, ok: pace7.ok } : null, () => {
       if (f.event === 'refillWeek') push(() => { c.beginPath(); c.rect(BOWL.x - 58, SPOUT.y, 116, Math.max(0, top - SPOUT.y + 6)); c.clip(); c.translate(BOWL.x - 65, SPOUT.y); A.rainOf(u, 130, 120, 22); });
       if (eats) A.scoop({ ...f, u }, { x: BOWL.x, rim, top });
     });
     if (pour > .05) { const y1 = rim - 12; c.lineCap = 'round'; for (const [q, z, dx] of [['#7d1208', 7, 0], ['#d8341b', 5, 0], ['rgba(255,185,165,.7)', 1.2, -1.2]]) { c.beginPath(); c.moveTo(SPOUT.x + dx, SPOUT.y - 2); c.lineTo(SPOUT.x + dx + Math.sin(f.t * 20) * .8, y1); stroke(q, z * (.5 + .5 * pour)); } }
-    // Держатель на стене и перевёрнутая бутылка: соус всегда у носика.
-    c.fillStyle = '#4a555b'; c.fillRect(w - 38, 40, 38, 7); c.fillStyle = '#6c7980'; c.fillRect(w - 38, 40, 38, 2);
-    push(() => { c.translate(SPOUT.x, SPOUT.y); c.rotate(Math.PI + shake); c.scale(SPOUT.kx * (1 - pour * .06), SPOUT.ky); A.ketchupBottle(0, 0, Math.max(0, short - pour * .008), true); if (known) even(18, 19 + 58 * d.shortEven / 100); });
-    box(SPOUT.x - 38, 38, 76, 11, 3); fill(lin(0, 38, 0, 49, 'rgba(150,165,173,.95)', 'rgba(70,82,89,.95)')); 
+    // Держатель берёт бутылку за крышку, чтобы не закрывать уровень и отметку.
+    c.fillStyle = '#4a555b'; c.fillRect(SPOUT.x, 91, w - SPOUT.x, 6); c.fillStyle = '#6c7980'; c.fillRect(SPOUT.x, 91, w - SPOUT.x, 2);
+    push(() => { c.translate(SPOUT.x, SPOUT.y); c.rotate(Math.PI + shake); c.scale(SPOUT.kx * (1 - pour * .06), SPOUT.ky); A.ketchupBottle(0, 0, Math.max(0, short - pour * .008), true); if (known) even(v => 9 + 8 * Math.min(1, v / .2), v => 19 + 58 * v, short, R.even(d.shortLeft, 300) / 100, pace5.ok, SPOUT.ky / SPOUT.kx); });
+    box(SPOUT.x - 23, 89, 46, 10, 3); fill(lin(0, 89, 0, 99, 'rgba(150,165,173,.95)', 'rgba(70,82,89,.95)')); 
   });
   if (!known) { text('?', SPOUT.x, flip ? 202 : 72, 40, 'rgba(255,255,255,.75)', 'center', 700); text('?', BOWL.x, flip ? 62 : 212, 40, 'rgba(255,255,255,.75)', 'center', 700); }
   c.fillStyle = 'rgba(255,255,255,.13)'; c.fillRect(12, 122, EDGE - 24, 1);
   const moves = d.working && known && st.id !== 'stale' && !st.pose;
-  [['5 часов', d.short, now.short, d.shortReset, d.pace], ['неделя', d.week, now.week, d.weekReset, d.pace * S.share]].forEach(([name, told, value, reset, pace], i) => {
+  [['5 часов', d.short, now.short, d.shortLeft, '', d.pace, pace5], ['неделя', d.week, now.week, d.weekLeft, d.weekReset, d.pace * S.share, pace7]].forEach(([name, told, value, left, reset, pace, fit], i) => {
     const y = (flip ? 1 - i : i) * 121, low = known && told <= 10, ink = low ? LOW : '#fff';
-    text((low ? '! ' : '') + name, 12, y + 15, 14, low ? LOW : DIM, 'left', 600);
+    text(low ? '! ' + name.replace('часов', 'ч') : name, 12, y + 15, 14, low ? LOW : DIM, 'left', 600);
+    if (known && told > 0) text(fit.text, 148, y + 15, 13, fit.ok ? GOOD : AMBER, 'right', 600);
     counter(known ? value : null, 8, y + 79, ink);
-    text('сброс', 12, y + 97, 13, DIM, 'left', 400); text(known ? reset : '--', 51, y + 97, 13, INK, 'left', 600);
+    text('сброс через', 12, y + 97, 12, DIM, 'left', 400); text(known ? R.wait(left) : '--', 16 + c.measureText('сброс через').width, y + 97, 13, INK, 'left', 600);
+    if (known) text(reset, 148, y + 113, 12, DIM, 'right', 400);
     if (moves) text(`-${pace.toFixed(pace < .1 ? 2 : 1)}%/мин`, 12, y + 113, 13, low ? LOW : AMBER, 'left', 600);
   });
-  const excess = known ? [['Неделя', d.weekEven - d.week], ['5 часов', d.shortEven - d.short]].filter(q => q[1] >= 3).sort((a, b) => b[1] - a[1])[0] : null;
-  const note = { nodata: ['Нет данных', LOW], week0: ['Неделя исчерпана до ' + d.weekReset, LOW], short0: ['Соус через ' + d.shortReset, LOW], stale: [`Данные ${Math.floor((d.age ?? 0) / 60)} мин назад`, AMBER], lowWeek: ['Неделя на исходе', LOW], lowShort: ['5 часов на исходе', LOW] }[st.id]
-    ?? (d.short - R.plate(d).pasta * 100 >= 3 ? ['Неделя кончится раньше 5 часов', AMBER] : excess ? [`${excess[0]}: перерасход ${Math.round(excess[1])}%`, AMBER] : ['Расход в пределах графика', '#b9dca6']);
+  const excess = [['Неделя', pace7], ['5 часов', pace5]].filter(q => known && !q[1].ok).sort((a, b) => a[1].diff - b[1].diff)[0];
+  const note = { nodata: ['Нет данных', LOW], week0: ['Неделя исчерпана до ' + d.weekReset, LOW], short0: ['Соус через ' + R.wait(d.shortLeft), LOW], stale: [`Данные ${Math.floor((d.age ?? 0) / 60)} мин назад`, AMBER], lowWeek: ['Неделя на исходе', LOW], lowShort: ['5 часов на исходе', LOW] }[st.id]
+    ?? (d.short - R.plate(d).pasta * 100 >= 3 ? ['Неделя кончится раньше 5 часов', AMBER] : excess ? [`${excess[0]}: ${excess[1].text}`, AMBER] : ['Расход в пределах графика', GOOD]);
   c.fillStyle = 'rgba(10,8,6,.82)'; c.fillRect(0, 247, w, 23); text(note[0], w / 2, 263.5, 15, note[1], 'center', 600);
 }
 /** Счётчик, как на табло заправки: целые во всю высоту, десятые барабаном над знаком процента. */
@@ -130,7 +133,17 @@ function counter(v, x, y, ink) {
   }
   text('%', q + 1, y, 28, ink, 'left', 700);
 }
-function even(x, y) { push(() => { c.setLineDash([3, 2.4]); c.beginPath(); c.moveTo(-x, y); c.lineTo(x, y); stroke('rgba(10,8,6,.8)', 3); stroke('#ffe9b0', 1.5); }); }
+/** Отметка ровного расхода: черта со стрелками снаружи стекла. Уровень выше черты — укладываемся; ниже — недостающее закрашено полосами.
+    wide(v) и high(v): полуширина посуды и высота на уровне v, squash: во сколько раз посуда вытянута. */
+function even(wide, high, level, at, ok, squash = 1) {
+  const x = wide(at), y = high(at), ink = ok ? GOOD : AMBER;
+  if (!ok) push(() => {
+    c.beginPath(); for (let i = 0; i <= 8; i++) { const v = level + (at - level) * i / 8; c.lineTo(wide(v) - 1, high(v)); } for (let i = 8; i >= 0; i--) { const v = level + (at - level) * i / 8; c.lineTo(1 - wide(v), high(v)); } c.closePath(); fill('rgba(255,190,80,.22)'); c.clip();
+    const a = Math.min(high(level), y), b = Math.max(high(level), y), h = b - a; for (let q = -x - h; q < x; q += 6) { c.beginPath(); c.moveTo(q, b); c.lineTo(q + h, a); stroke('rgba(255,196,90,.75)', 1.6); }
+  });
+  c.beginPath(); c.moveTo(-x, y); c.lineTo(x, y); stroke('rgba(10,8,6,.85)', 3.6); stroke('#fff3d0', 1.8);
+  for (const k of [-1, 1]) { A.poly([[k * (x + .5), y], [k * (x + 6), y - 4 / squash], [k * (x + 6), y + 4 / squash]]); fill(ink); stroke('rgba(10,8,6,.85)', .8); }
+}
 /** between рисуется внутри посуды: за передним стеклом и передними макаронами. */
 function bowl(at, level, ev, between) {
   const x = 0, y = 0, top = -4 - 58 * level, half = 15 + 27 * Math.pow(level, .55), strands = () => sprite('spaghetti', -48, -70, 96, 74, () => { c.fillStyle = '#a3661d'; c.fillRect(-48, -70, 96, 74); for (let i = 0; i < 150; i++) { const px = -46 + A.H(i) * 92, py = -68 + A.H(i + 200) * 70, r = 9 + A.H(i + 400) * 15, a = A.H(i + 600) * 6.3; A.strand(() => c.ellipse(px, py, r, r * .5, A.H(i + 800) * 1.2 - .6, a, a + 2 + A.H(i + 50) * 2.5), 'plain', 2.5); } });;
@@ -146,7 +159,7 @@ function bowl(at, level, ev, between) {
   scaled(() => {
   if (level > .004) push(() => { inner(); c.clip(); c.beginPath(); c.moveTo(-50, top + 2); c.quadraticCurveTo(0, top + 2 + half * .34, 50, top + 2); c.lineTo(50, 10); c.lineTo(-50, 10); c.closePath(); c.clip(); strands(); });
   inner(); stroke('rgba(225,242,250,.75)', 1.2); oval(x, y - 62, 42, 9); stroke('rgba(235,248,255,.9)', 1.5); box(x - 17, y - 4, 34, 4.5, 2); fill(lin(x - 17, 0, x + 17, 0, '#e4f1f7', '#8fa5b0')); c.lineCap = 'round'; c.beginPath(); c.moveTo(x - 35, y - 47); c.bezierCurveTo(x - 32, y - 27, x - 26, y - 17, x - 21, y - 13); stroke('rgba(255,255,255,.6)', 2.6);
-  if (ev != null) { const yy = y - 4 - 58 * ev, h = 15 + 27 * Math.pow(ev, .55); push(() => { c.translate(x, yy); even(h, 0); }); }
+  if (ev) push(() => { c.translate(x, y); even(v => 15 + 27 * Math.pow(v, .55), v => -4 - 58 * v, level, ev.at, ev.ok); });
   });
 }
 

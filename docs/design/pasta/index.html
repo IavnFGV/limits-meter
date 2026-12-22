@@ -12,7 +12,7 @@ h1{font-size:30px;line-height:1.15;margin:0 0 4px}h2{font-size:21px;margin:44px 
 canvas{display:block;width:100%;height:auto;aspect-ratio:16/10;background:#000;border-radius:6px}
 .live{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;margin-top:18px;align-items:start}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:grid;gap:11px}
-label{display:grid;grid-template-columns:104px 1fr 56px;gap:8px;align-items:center;font-size:14px}label.two{grid-template-columns:104px 1fr}output{text-align:right;font-variant-numeric:tabular-nums}
+label{display:grid;grid-template-columns:104px 1fr 84px;gap:8px;align-items:center;font-size:14px}label.two{grid-template-columns:104px 1fr}output{text-align:right;font-variant-numeric:tabular-nums}
 input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button{font:inherit;font-size:14px;color:var(--ink);background:#2a3235;border:1px solid var(--line);border-radius:5px;padding:5px 9px}button{cursor:pointer}button:hover{border-color:var(--pasta)}:focus-visible{outline:2px solid var(--pasta);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:7px}.checks label{display:flex;gap:6px}
 #now{margin-top:12px;min-height:74px}#now b{color:var(--pasta)}
@@ -40,14 +40,15 @@ input[type=range]{accent-color:var(--pasta);width:100%;min-width:0}select,button
 <script>
 'use strict';
 const $ = id => document.getElementById(id), q = new URLSearchParams(location.search);
-const usual = { svc: 'claude', week: 58, short: 71, weekEven: 49, shortEven: 62, pace: .3, working: true, known: true, age: null, weekReset: 'пн 09:00', shortReset: '2ч 14м' };
-const d = { ...usual, svc: q.get('svc') ?? 'claude' }, other = { ...usual, svc: 'codex', week: 34, short: 46, weekEven: 49, shortEven: 38, pace: .8, weekReset: 'чт 18:00', shortReset: '1ч 05м' };
+const usual = { svc: 'claude', week: 58, short: 71, weekLeft: 4940, shortLeft: 134, pace: .3, working: true, known: true, age: null, weekReset: 'пн 09:00' };
+const d = { ...usual, svc: q.get('svc') ?? 'claude' }, other = { ...usual, svc: 'codex', week: 34, short: 46, weekLeft: 4100, shortLeft: 190, pace: .8, weekReset: 'чт 18:00' };
 // Опыт: настоящий остаток тает непрерывно, сервис раз в минуту сообщает его целыми процентами, экран плавно ведёт между ответами.
 const POLL = 60;
 for (const x of [d, other]) { x.real = { week: x.week, short: x.short }; x.shown = { ...x.real }; x.poll = 0; }
 function live(x, dt) {
   const st = RULES.state(x); if (!x.known || st.id === 'stale') return;
   if (x.working && x.week > 0 && x.short > 0) { x.real.short = Math.max(0, x.real.short - x.pace / 60 * dt); x.real.week = Math.max(0, x.real.week - x.pace * SCENE.share / 60 * dt); }
+  for (const [k, left, whole] of [['week', 'weekLeft', 10080], ['short', 'shortLeft', 300]]) if ((x[left] -= dt / 60) <= 0) { x[left] += whole; x[k] = x.real[k] = 100; x.fresh = k === 'week' ? 'refillWeek' : 'refillShort'; }
   if ((x.poll += dt) >= POLL) { x.poll %= POLL; for (const k of ['week', 'short']) x[k] = Math.ceil(x.real[k]); }
   for (const [k, pace] of [['week', x.pace * SCENE.share], ['short', x.pace]]) x.shown[k] = RULES.glide(x.shown[k], x[k], x.working && x.week > 0 && x.short > 0 ? pace : 0, dt);
 }
@@ -58,17 +59,18 @@ $('panel').innerHTML = `
 <label class="two">Сервис<select id="svc">${opt(Object.entries(SCENE.services).map(([a, b]) => [a, b.name + (b.inWidget ? '' : ' (запас)')]), d.svc)}</select></label>
 <label class="two">Костюм<select id="cos">${opt([['auto', 'по календарю'], ...SCENE.costumes.map(k => [k.id, k.name])], costume)}</select></label>
 <label>Неделя<input type="range" id="week" min="0" max="100"><output></output></label><label>5 часов<input type="range" id="short" min="0" max="100"><output></output></label>
+<label>До сброса 5 ч<input type="range" id="shortLeft" min="1" max="300"><output></output></label><label>До сброса нед.<input type="range" id="weekLeft" min="1" max="10080"><output></output></label>
 <label>Расход<input type="range" id="pace" min="0.05" max="1.5" step="0.05"><output></output></label>
 <div class="row checks"><label><input type="checkbox" id="working" checked>работает</label><label><input type="checkbox" id="known" checked>есть данные</label><label><input type="checkbox" id="old">устарели</label></div>
 <label class="two">Время<select id="speed">${opt([['1', 'как в жизни'], ['20', 'в 20 раз быстрее'], ['100', 'в 100 раз быстрее']], q.get('speed') ?? '1')}</select></label>
 <label class="two">Глюки<select id="gl">${opt([['', 'по расходу'], ['0', 'нет'], ['1', 'один'], ['2', 'два']], '')}</select></label>
 <div class="row"><button id="e1">Сброс 5 часов</button><button id="e2">Сброс недели</button><button id="e3">Снимает маску</button></div><div class="row"><button id="pause">Пауза</button><button id="next">Следующий план</button></div>`;
 const dir = new PLAYER.Director(), dirs = [new PLAYER.Director(), new PLAYER.Director()]; let paused = false;
-const sync = () => { for (const [id, f] of [['week', v => v + ' %'], ['short', v => v + ' %'], ['pace', v => v.toFixed(2)]]) { $(id).value = d[id]; $(id).nextElementSibling.textContent = f(d[id]); } };
-for (const id of ['week', 'short', 'pace']) $(id).oninput = e => { d[id] = +e.target.value; if (id !== 'pace') d.real[id] = d.shown[id] = d[id]; sync(); };
+const sync = () => { for (const [id, f] of [['week', v => v + ' %'], ['short', v => v + ' %'], ['shortLeft', RULES.wait], ['weekLeft', RULES.wait], ['pace', v => v.toFixed(2)]]) { $(id).value = d[id]; $(id).nextElementSibling.textContent = f(d[id]); } };
+for (const id of ['week', 'short', 'shortLeft', 'weekLeft', 'pace']) $(id).oninput = e => { d[id] = +e.target.value; if (id in d.real) d.real[id] = d.shown[id] = d[id]; sync(); };
 $('svc').onchange = e => d.svc = e.target.value; $('cos').onchange = e => { costume = e.target.value; };
 $('working').onchange = e => d.working = e.target.checked; $('known').onchange = e => d.known = e.target.checked; $('old').onchange = e => d.age = e.target.checked ? 420 : null; $('gl').onchange = e => d.glitch = e.target.value === '' ? undefined : +e.target.value;
-$('e1').onclick = () => { d.short = d.real.short = 100; sync(); dir.fire('refillShort'); }; $('e2').onclick = () => { d.week = d.real.week = 100; sync(); dir.fire('refillWeek'); }; $('e3').onclick = () => dir.fire('unmask');
+$('e1').onclick = () => { d.short = d.real.short = 100; d.shortLeft = 300; sync(); dir.fire('refillShort'); }; $('e2').onclick = () => { d.week = d.real.week = 100; d.weekLeft = 10080; sync(); dir.fire('refillWeek'); }; $('e3').onclick = () => dir.fire('unmask');
 $('pause').onclick = e => { paused = !paused; e.target.textContent = paused ? 'Дальше' : 'Пауза'; }; $('next').onclick = () => { dir.n++; dir.u = 0; };
 sync();
 $('strip').innerHTML = Object.entries(SCENE.phrases).map(([set, all]) => all.map(p => `<div class="phrase"><div><b>${p.id}. ${p.name}</b><small>${set} · ${p.why}</small></div><div class="shots">${p.shots.map((s, i) => `<div class="shot" id="s-${p.id}-${i}"><b>${i + 1}. ${SCENE.tools[s.tool].name}</b>, ${SCENE.cameras[s.cam].name}<br>${s.does}<i>${s.why}</i></div>`).join('')}</div></div>`).join('')).join('');
@@ -84,7 +86,7 @@ Object.entries(SCENE.glitches).forEach(([id, g], i) => still('extra', 'Глюк:
 let last = 0, lit;
 function tick(now) {
   const calm = !dir.event && ['idle', 'gone', 'wait'].includes(dir.frame(d, wearOf()).pose), step = 1000 / (calm ? SCENE.fps.idle : SCENE.fps.film); if (now - last >= step - 2) { const dt = Math.min(.2, (now - last) / 1000 || 0); last = now; const w = wearOf();
-    if (!paused) { const k = +$('speed').value; live(d, dt * k); live(other, dt * k); if (document.activeElement?.type !== 'range') sync(); dir.step(dt, d); dirs[0].step(dt, d); dirs[1].step(dt, other); }
+    if (!paused) { const k = +$('speed').value; live(d, dt * k); live(other, dt * k); for (const [x, all] of [[d, [dir, dirs[0]]], [other, [dirs[1]]]]) if (x.fresh) { all.forEach(q => q.fire(x.fresh)); x.fresh = null; } if (document.activeElement?.type !== 'range') sync(); dir.step(dt, d); dirs[0].step(dt, d); dirs[1].step(dt, other); }
     const f = dir.frame(d, w); PLAYER.draw($('main'), d, f, w); PLAYER.draw($('w0'), other, dirs[1].frame(other, w), w); PLAYER.draw($('w1'), d, dirs[0].frame(d, w), w);
     const s = f.shot; $('now').innerHTML = `<b>${f.state.name}</b> · ${f.event ? SCENE.events[f.event].film : s ? `${s.phrase.id} «${s.phrase.name}», план ${s.index + 1}: ${s.does} <span style="color:var(--dim)">${s.why}</span>` : f.state.film}<br><span style="color:var(--dim)">${s ? `Ответ сервиса: 5 часов ${d.short} %, неделя ${d.week} %, следующий опрос через ${Math.ceil(POLL - d.poll)} с. Темп «${f.tempo.name}», план ${dir.length(d)} с. ${f.bad.length ? 'Глюки: ' + f.bad.map(id => SCENE.glitches[id].name).join(', ') + '.' : 'Глюков нет.'}` : f.state.why}</span>`;
     const id = s ? $(`s-${s.phrase.id}-${s.index}`) : null; if (id !== lit) { lit?.classList.remove('on'); id?.classList.add('on'); lit = id; } }

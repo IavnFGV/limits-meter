@@ -160,6 +160,18 @@ root.RULES = {
     const x = Math.max(0, v) * 10, n = Math.ceil(x - 1e-6), roll = Math.min(1, Math.max(0, (n - x - .7) / .3)), next = Math.max(0, n - 1);
     return { whole: Math.floor((roll > .5 ? next : n) / 10), tenth: n % 10, next: next % 10, roll };
   },
+  /** Ровный расход: сколько процентов оставалось бы сейчас. left: минут до сброса, whole: минут в окне. */
+  even: (left, whole) => Math.min(100, Math.max(0, left / whole * 100)),
+  /** Укладываемся или нет: остаток против ровного расхода. До 2 % нехватки не тревожим: сервис сам округляет до процента. */
+  balance(left, even) {
+    const diff = Math.round(left - even);
+    return { diff, ok: diff > -3, text: diff >= 1 ? `запас ${diff}%` : diff > -3 ? 'ровно' : `перебор ${-diff}%` };
+  },
+  /** Сколько ждать сброса, две старшие единицы: «3 дн 10 ч», «2 ч 14 мин», «5 мин». */
+  wait(left) {
+    const m = Math.max(0, Math.ceil(left)), pair = (a, x, b, y) => `${a} ${x}` + (b ? ` ${b} ${y}` : '');
+    return m >= 1440 ? pair(Math.floor(m / 1440), 'дн', Math.floor(m % 1440 / 60), 'ч') : m >= 60 ? pair(Math.floor(m / 60), 'ч', m % 60, 'мин') : `${m} мин`;
+  },
   tempo: pace => SCENE.tempo.filter(t => t.from <= pace).at(-1),
   /** Сколько можно съесть сейчас: 0..1. pasta = 1, если недели хватит хотя бы на одно полное окно. */
   plate: d => ({ pasta: Math.min(1, d.week / 100 / SCENE.share), sauce: d.short / 100 }),
