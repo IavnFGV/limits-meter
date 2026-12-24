@@ -14,6 +14,7 @@
     <Using Include="Xunit" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
+    <None Include="PricePages\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\installer\update.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

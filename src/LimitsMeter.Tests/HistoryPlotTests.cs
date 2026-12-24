@@ -207,6 +207,10 @@ public sealed class HistoryPlotTests
                 var paperChoice = Assert.IsType<RadioButton>(window.FindName("PaperOption"));
                 Assert.True(paperChoice.IsChecked);
                 Assert.Empty(saved); // Loading the preference doesn't cause a redundant write.
+                Assert.StartsWith("$", Assert.IsType<TextBlock>(window.FindName("CostWeek")).Text);
+                Assert.Equal(Visibility.Visible, Assert.IsType<StackPanel>(window.FindName("CreditsPanel")).Visibility);
+                Assert.IsType<RadioButton>(window.FindName("ClaudeOption")).IsChecked = true;
+                Assert.Equal(Visibility.Collapsed, Assert.IsType<StackPanel>(window.FindName("CreditsPanel")).Visibility);
                 darkChoice.IsChecked = true;
                 Assert.Equal(new[] { false }, saved);
                 window.Close();

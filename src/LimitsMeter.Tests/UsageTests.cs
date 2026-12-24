@@ -42,6 +42,14 @@ public sealed class UsageTests : IDisposable
         Assert.Equal((55, 1798059660, null, ReadingState.Ok), (row.Weekly, row.WeeklyReset, row.Short, row.State));
     }
 
+    [Theory]
+    [InlineData("""{"hasCredits":true,"unlimited":false,"balance":"134.1147520000"}""", 134.114752)]
+    [InlineData("""{"hasCredits":false,"unlimited":false,"balance":"0"}""", null)]
+    [InlineData("""{"hasCredits":true,"unlimited":true,"balance":"5"}""", null)]
+    [InlineData("null", null)]
+    public void Codex_tells_its_credits(string credits, double? expected) =>
+        Assert.Equal(expected, Usage.FromCodex(JsonDocument.Parse("""{"primary":{"usedPercent":45,"windowDurationMins":10080},"credits":""" + credits + "}").RootElement).Credits);
+
     [Fact]
     public async Task Asks_every_program_and_stops_one_that_spends()
     {

@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LimitsMeter.Core;
+using LimitsMeter.Core.Costs;
 
 namespace LimitsMeter.App;
 
@@ -17,6 +18,9 @@ internal sealed partial class HistoryWindow : Window
     private readonly Func<CancellationToken, Task<Dictionary<Service, string>>>? readAccounts;
     private readonly CancellationTokenSource lifetime = new();
     private readonly bool demo;
+    private readonly Meter meter;
+    private readonly Costs? costs;
+    private readonly DispatcherTimer costsCheck = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly HistoryChart chart = new();
     private sealed record AccountChoice(string Label, string? Account = null, bool All = false);
     private static readonly AccountChoice AllAccounts = new("Все аккаунты", All: true);
@@ -25,12 +29,14 @@ internal sealed partial class HistoryWindow : Window
     private bool pending, closed;
 
     public HistoryWindow(History? history, Meter meter, bool paper, Action<bool> savePaper,
-        Func<CancellationToken, Task<Dictionary<Service, string>>>? readAccounts = null)
+        Func<CancellationToken, Task<Dictionary<Service, string>>>? readAccounts = null, Costs? costs = null)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         this.savePaper = savePaper;
         this.readAccounts = readAccounts;
         demo = meter.Demo;
+        this.meter = meter;
+        this.costs = demo ? Costs.Demo(now) : costs;
         clock = demo ? () => now : () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         this.history = demo ? HistoryDemo.Create(now) : history ?? new History(null, now);
         InitializeComponent();
@@ -47,6 +53,15 @@ internal sealed partial class HistoryWindow : Window
         DarkOption.Checked += (_, _) => ThemeChanged(false);
         PaperOption.Checked += (_, _) => ThemeChanged(true);
         this.history.Changed += SampleChanged;
+        meter.Changed += DrawCosts; // The credits come with the limits.
+        foreach (var choice in new[] { CodexOption, ClaudeOption, AntigravityOption }) choice.Checked += (_, _) => DrawCosts();
+        if (this.costs is { } sums)
+        {
+            sums.Changed += DrawCosts;
+            costsCheck.Tick += async (_, _) => await sums.Refresh(looking: true);
+            Loaded += async (_, _) => { costsCheck.Start(); await sums.Refresh(looking: true); };
+        }
+        DrawCosts();
         chart.SizeChanged += (_, _) => QueueRebuild();
         DpiChanged += (_, _) => QueueRebuild();
         SourceInitialized += (_, _) => ApplyFrame();
@@ -57,6 +72,9 @@ internal sealed partial class HistoryWindow : Window
             lifetime.Cancel();
             lifetime.Dispose();
             this.history.Changed -= SampleChanged;
+            meter.Changed -= DrawCosts;
+            costsCheck.Stop();
+            if (this.costs != null) this.costs.Changed -= DrawCosts;
         };
     }
 
@@ -204,6 +222,42 @@ internal sealed partial class HistoryWindow : Window
         };
         Status.Text = plot.Count < 2 || plot.MixedAccounts ? note : $"{note} Пропуск может означать простой или выключенный виджет.";
         AutomationProperties.SetName(chart, $"График остатков {Selection}. {Status.Text}");
+    }
+
+    /// <summary>The sums are of the whole service: the logs do not tell the account.</summary>
+    private void DrawCosts()
+    {
+        CostPanel.Visibility = costs == null ? Visibility.Collapsed : Visibility.Visible;
+        if (costs == null || closed) return;
+        var service = Selection;
+        var today = new DateTimeOffset(DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.Date).ToUnixTimeSeconds();
+        var (now, all, first) = (clock(), costs.Total(service, 0), costs.First(service));
+        var waiting = !costs.Known && first == null;
+        CostToday.Text = Show(costs.Total(service, today));
+        CostWeek.Text = Show(costs.Total(service, now - 7 * 86400));
+        CostMonth.Text = Show(costs.Total(service, now - 30 * 86400));
+        CostAll.Text = Show(all);
+        CostSince.Text = first is { } start ? $"С {Spending.DayOf(start).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}" : "Всё время";
+        var credits = service == Service.Codex ? meter.Demo ? 134.1 : meter.Model[service].Now.Credits : null;
+        CreditsPanel.Visibility = credits == null ? Visibility.Collapsed : Visibility.Visible;
+        CreditsLeft.Text = credits is { } left ? $"{left.ToString("N0", HistoryChart.Russian)} ≈ {Money(left * Costs.DollarsPerCredit)}" : "";
+
+        var notes = new List<string>();
+        if (waiting) notes.Add("Считаю по журналам программы, в первый раз это может занять минуту.");
+        else if (all.Tokens == 0) notes.Add("В журналах этой программы на компьютере расхода нет.");
+        else
+        {
+            notes.Add($"По журналам на этом компьютере, все аккаунты вместе. По подписке эти деньги не списываются. Цены от {costs.PricesOf(service).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}, обновляются сами; прежний расход считается по прежним ценам.");
+            if (costs.NewPrices(service) is { Count: > 0 } changed)
+                notes.Add($"Новая цена: {string.Join(", ", changed.Select(price => $"{price.Model} с {price.From.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}"))}.");
+            if (service == Service.Antigravity) notes.Add("У Antigravity расчёт приблизительный.");
+            if (all.Unpriced.Count > 0) notes.Add($"Не вошло, цена неизвестна: {string.Join(", ", all.Unpriced.Select(item => $"{(item.Key == "?" ? "модель не названа" : item.Key)} ({Tokens(item.Value)})"))}.");
+        }
+        CostNote.Text = string.Join(" ", notes);
+
+        string Show(Sum sum) => waiting ? "…" : Money(sum.Dollars);
+        static string Money(double dollars) => "$" + dollars.ToString(dollars < 100 ? "N2" : "N0", HistoryChart.Russian);
+        static string Tokens(long count) => count >= 1_000_000 ? $"{(count / 1e6).ToString("0.#", HistoryChart.Russian)} млн токенов" : $"{count.ToString("N0", HistoryChart.Russian)} токенов";
     }
 
     private static string FormatDate(HistoryPoint? point) => point is not { } at ? "—"

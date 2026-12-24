@@ -133,6 +133,9 @@ public sealed class Usage(string dataFolder)
                 _ => row,
             };
         }
+        // They come as a text: "134.1147520000".
+        if (Property(limits, "credits") is { } credits && Property(credits, "unlimited") is not { ValueKind: JsonValueKind.True }
+            && double.TryParse(Property(credits, "balance")?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var balance) && balance > 0) row = row with { Credits = balance };
         return Done(row);
     }
 

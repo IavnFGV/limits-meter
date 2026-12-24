@@ -12,6 +12,8 @@ public sealed record Reading(double? Weekly = null, long? WeeklyReset = null, do
 {
     /// <summary>Antigravity counts the models of other companies apart from its own: with a week and 5 hours of their own.</summary>
     public Reading? Other { get; init; }
+    /// <summary>Paid credits left, only Codex has them.</summary>
+    public double? Credits { get; init; }
 }
 
 public sealed record LimitAlert(Service Service, bool Weekly, double Value, bool Other = false);

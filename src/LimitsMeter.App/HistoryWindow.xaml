@@ -1,7 +1,7 @@
 <Window x:Class="LimitsMeter.App.HistoryWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="История лимитов · Limits Meter" Width="860" Height="635" MinWidth="660" MinHeight="505"
+        Title="История лимитов · Limits Meter" Width="860" Height="730" MinWidth="660" MinHeight="640"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource HistoryBackground}"
         Foreground="{DynamicResource HistoryInk}" FontFamily="Segoe UI" FontSize="14"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
@@ -135,6 +135,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <DockPanel LastChildFill="True">
             <Border DockPanel.Dock="Right" Style="{StaticResource HistorySwitch}" VerticalAlignment="Center">
@@ -210,7 +211,34 @@
                 </StackPanel>
             </UniformGrid>
         </Border>
-        <StackPanel Grid.Row="5" Margin="0,8,0,0">
+        <StackPanel Grid.Row="5" x:Name="CostPanel" Margin="0,8,0,0">
+            <TextBlock Text="Стоимость по ценам API" FontWeight="SemiBold" Style="{StaticResource HistoryCaption}" Foreground="{DynamicResource HistoryInk}"
+                       ToolTip="Столько стоили бы те же токены через API. По подписке эти деньги не списываются."/>
+            <UniformGrid Columns="5" Margin="0,4,0,0">
+                <StackPanel>
+                    <TextBlock Text="Сегодня" Style="{StaticResource HistoryCaption}"/>
+                    <TextBlock x:Name="CostToday" Style="{StaticResource HistoryStat}"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="7 дней" Style="{StaticResource HistoryCaption}"/>
+                    <TextBlock x:Name="CostWeek" Style="{StaticResource HistoryStat}"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="30 дней" Style="{StaticResource HistoryCaption}"/>
+                    <TextBlock x:Name="CostMonth" Style="{StaticResource HistoryStat}"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock x:Name="CostSince" Text="Всё время" Style="{StaticResource HistoryCaption}"/>
+                    <TextBlock x:Name="CostAll" Style="{StaticResource HistoryStat}"/>
+                </StackPanel>
+                <StackPanel x:Name="CreditsPanel" ToolTip="Остаток купленных кредитов аккаунта на карточке. В долларах примерно: по расценкам OpenAI 25 кредитов покупают столько же токенов, сколько 1 доллар в API.">
+                    <TextBlock Text="Остаток кредитов" Style="{StaticResource HistoryCaption}"/>
+                    <TextBlock x:Name="CreditsLeft" Style="{StaticResource HistoryStat}"/>
+                </StackPanel>
+            </UniformGrid>
+            <TextBlock x:Name="CostNote" TextWrapping="Wrap" Margin="0,4,0,0" Style="{StaticResource HistoryCaption}"/>
+        </StackPanel>
+        <StackPanel Grid.Row="6" Margin="0,8,0,0">
             <TextBlock x:Name="Status" TextWrapping="Wrap" Style="{StaticResource HistoryCaption}"/>
             <Button x:Name="AssignLegacy" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,6,0,0"
                     Content="Привязать старые замеры…" Padding="8,3" Click="AssignLegacyClicked"/>

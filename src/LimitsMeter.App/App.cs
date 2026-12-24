@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Threading;
 using AppSupport;
 using LimitsMeter.Core;
+using LimitsMeter.Core.Costs;
 
 namespace LimitsMeter.App;
 
@@ -19,6 +20,8 @@ internal sealed partial class App : Application
     private readonly Meter meter;
     private readonly Usage usage;
     private readonly History? history;
+    private readonly Costs? costs;
+    private readonly DispatcherTimer costsCheck = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
     private readonly IReadOnlyList<Connection> connections;
     private readonly Dictionary<(Service, string), Connection> otherConnections = [];
     private readonly MeterWindow window;
@@ -90,6 +93,15 @@ internal sealed partial class App : Application
 
         usage = new Usage(folder);
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        if (!demo)
+        {
+            costs = new Costs(new Spending(Path.Combine(folder, "spending.csv")), new Prices(Path.Combine(folder, "prices.json")),
+                () => settings.AllAccounts().SelectMany(account => LogFolder.Of(account.Service, account.HomeIn(folder))).ToArray(),
+                Costs.ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            // Not at once: the start of Windows is busy enough. Then it asks often, but works once a day.
+            costsCheck.Tick += async (_, _) => { costsCheck.Interval = TimeSpan.FromMinutes(30); await costs.Refresh(looking: false); };
+            costsCheck.Start();
+        }
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
             history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder)))) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
@@ -103,7 +115,7 @@ internal sealed partial class App : Application
         meter.Changed += Told;
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
-        Exit += (_, _) => { peekTimeout.Stop(); tray.Dispose(); };
+        Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); };
         SessionEnding += (_, _) => Shutdown();
         // Not here: before the message loop runs, answers would come back on another thread.
         Startup += (_, _) =>
@@ -201,7 +213,7 @@ internal sealed partial class App : Application
         if (historyWindow == null)
         {
             historyWindow = new HistoryWindow(history, meter, settings.PaperHistory, paper => Change(settings with { PaperHistory = paper }),
-                stop => Task.Run(() => usage.ReadAccounts(stop), stop));
+                stop => Task.Run(() => usage.ReadAccounts(stop), stop), costs);
             historyWindow.Closed += (_, _) => historyWindow = null;
         }
         historyWindow.Show();
