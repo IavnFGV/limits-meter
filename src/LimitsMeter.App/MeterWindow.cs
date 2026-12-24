@@ -146,7 +146,8 @@ internal sealed class MeterWindow : Window
         Native.Move(handle, place.Left, place.Top, width, height);
         right = Native.OnRight(place.Left + width / 2, place.Top + height / 2);
         Native.Shape(handle, Simple || Shown.All(service => WidthOf(service) == Widest) ? []
-            : [.. Shown.Select((service, i) => Cut(LeftOf(service), TopOf(i), WidthOf(service), i + 1 < Shown.Length ? TopOf(i + 1) : FooterTop)), Cut(0, FooterTop, Widest, Natural.Height)]);
+            : [.. Shown.Select((service, i) => Cut(LeftOf(service), TopOf(i), WidthOf(service), i + 1 < Shown.Length ? TopOf(i + 1) : FooterTop)), Cut(0, FooterTop, Widest, Natural.Height)],
+            (int)Math.Round(7 * Grown * Zoom));
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         stage.Root.Transform = new ScaleTransform(Zoom / dpi, Zoom / dpi); // Sizes are in pixels, the same on every monitor.
 

@@ -82,13 +82,17 @@ internal static class Native
         return GetMonitorInfo(MonitorFromPoint(new Dot { X = x, Y = y }, 2), ref info) && x > (info.Work.Left + info.Work.Right) / 2;
     }
 
-    /// <summary>Only these parts of the window exist, for the eyes and for the mouse. Empty: all of it.</summary>
-    public static void Shape(IntPtr window, IReadOnlyList<(int Left, int Top, int Right, int Bottom)> parts)
+    /// <summary>Only these parts of the window exist, for the eyes and for the mouse, each with round corners. Empty: all of it.</summary>
+    public static void Shape(IntPtr window, IReadOnlyList<(int Left, int Top, int Right, int Bottom)> parts, int radius)
     {
+        // With its own round corners Windows 11 draws a shadow around the whole rectangle, also where the window is cut away.
+        const int cornerPreference = 33;
+        var corners = parts.Count == 0 ? 2 : 1; // Round, or left alone.
+        _ = DwmSetWindowAttribute(window, cornerPreference, ref corners, sizeof(int));
         var all = IntPtr.Zero;
         foreach (var (left, top, right, bottom) in parts)
         {
-            var part = CreateRectRgn(left, top, right, bottom);
+            var part = CreateRoundRectRgn(left, top, right + 1, bottom + 1, 2 * radius, 2 * radius); // It leaves out the last row and column.
             if (all == IntPtr.Zero) { all = part; continue; }
             _ = CombineRgn(all, all, part, 2); // Together.
             DeleteObject(part);
@@ -157,7 +161,7 @@ internal static class Native
     public static Dot Cursor() => GetCursorPos(out var dot) ? dot : default;
 
     private delegate bool MonitorFound(IntPtr monitor, IntPtr canvas, ref Box box, IntPtr data);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int across, int down);
     [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr to, IntPtr one, IntPtr two, int mode);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr item);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr window, IntPtr region, bool redraw);
