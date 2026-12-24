@@ -4,33 +4,10 @@ using System.Text.Json;
 
 namespace LimitsMeter.Core.Costs;
 
-/// <summary>Where one sign-in of a program keeps its logs.</summary>
-public sealed record LogFolder(Service Service, string Path)
-{
-    /// <param name="home">Null is the usual sign-in of the program.</param>
-    public static IEnumerable<LogFolder> Of(Service service, Home? home)
-    {
-        var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        switch (service)
-        {
-            case Service.Codex:
-                var codex = home?.Folder ?? Environment.GetEnvironmentVariable("CODEX_HOME") ?? System.IO.Path.Combine(user, ".codex");
-                yield return new(service, System.IO.Path.Combine(codex, "sessions"));
-                yield return new(service, System.IO.Path.Combine(codex, "archived_sessions"));
-                break;
-            case Service.Claude:
-                yield return new(service, System.IO.Path.Combine(home?.Folder ?? Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? System.IO.Path.Combine(user, ".claude"), "projects"));
-                break;
-            default:
-                yield return new(service, System.IO.Path.Combine(home?.Folder ?? user, ".gemini", "antigravity-cli", "conversations"));
-                break;
-        }
-    }
-}
-
 /// <summary>How far a log has been read. For a database Place is the time of its last change.</summary>
 /// <param name="Model">The model that was at work there: Codex names it apart from the counters.</param>
-public readonly record struct LogState(long Place, string Model);
+/// <param name="Creator">Key of the account that has started this session, for Codex.</param>
+public readonly record struct LogState(long Place, string Model, ulong Creator = 0);
 
 /// <summary>Takes counters of tokens out of the logs. What was said in the conversations is passed by.</summary>
 public static class LogReader
@@ -57,20 +34,23 @@ public static class LogReader
                 {
                     var log = new FileInfo(file.FullName + "-wal"); // Fresh records are there first.
                     var changed = Math.Max(file.LastWriteTimeUtc.Ticks, log.Exists ? log.LastWriteTimeUtc.Ticks : 0);
-                    if (changed != state.Place && Antigravity(file, add)) state = new(changed, "");
+                    if (changed != state.Place && Antigravity(file, (key, row) => add(key, row with { SignIn = folder.SignIn }))) state = new(changed, "");
                 }
-                else state = Lines(file, folder.Service, state, add, stop);
+                else state = Lines(file, folder, state, add, stop);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             after[name] = state;
         }
     }
 
-    private static LogState Lines(FileInfo file, Service service, LogState state, Action<ulong, Spent> add, CancellationToken stop)
+    private static LogState Lines(FileInfo file, LogFolder folder, LogState state, Action<ulong, Spent> add, CancellationToken stop)
     {
         if (file.Length == state.Place) return state;
+        var service = folder.Service;
+        // The work of helpers is in <session>/subagents/, and its lines do not always name the session.
+        var session = file.Directory is { Name: "subagents", Parent: { } parent } ? parent.Name : Path.GetFileNameWithoutExtension(file.Name);
         using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1);
-        var (place, model) = state.Place > stream.Length ? (0, "") : (state.Place, state.Model); // It has been written anew.
+        var (place, model, creator) = state.Place > stream.Length ? (0, "", 0) : (state.Place, state.Model, state.Creator); // It has been written anew.
         stream.Position = place;
         var (buffer, held) = (new byte[1 << 18], 0);
         while (true)
@@ -78,7 +58,7 @@ public static class LogReader
             stop.ThrowIfCancellationRequested();
             if (held == buffer.Length) Array.Resize(ref buffer, buffer.Length * 2);
             var got = stream.Read(buffer, held, buffer.Length - held);
-            if (got == 0) return new(place, model); // A line without its end is still being written.
+            if (got == 0) return new(place, model, creator); // A line without its end is still being written.
             var (start, seek) = (0, held);
             held += got;
             while (buffer.AsSpan(seek, held - seek).IndexOf((byte)'\n') is >= 0 and var end)
@@ -95,37 +75,45 @@ public static class LogReader
         {
             var text = line.Span;
             if (service == Service.Claude ? text.IndexOf("\"usage\""u8) < 0 || text.IndexOf("\"assistant\""u8) < 0
-                : text.IndexOf("\"token_count\""u8) < 0 && text.IndexOf("\"turn_context\""u8) < 0) return;
+                : text.IndexOf("\"token_count\""u8) < 0 && text.IndexOf("\"turn_context\""u8) < 0 && text.IndexOf("\"session_meta\""u8) < 0) return;
             try
             {
                 using var document = JsonDocument.Parse(line);
-                if (service == Service.Claude) Claude(document.RootElement, add);
-                else Codex(document.RootElement, ref model, add);
+                if (service == Service.Claude) Claude(document.RootElement, folder, session, add);
+                else Codex(document.RootElement, folder, ref model, ref creator, add);
             }
             catch (JsonException) { }
         }
     }
 
-    private static void Claude(JsonElement line, Action<ulong, Spent> add)
+    private static void Claude(JsonElement line, LogFolder folder, string session, Action<ulong, Spent> add)
     {
         if (Text(line, "type") != "assistant" || Item(line, "message") is not { } message || Item(message, "usage") is not { } usage || Time(line) is not { } at) return;
         var kinds = Item(usage, "cache_creation");
         var (write, hour) = kinds is { } parts ? (Count(parts, "ephemeral_5m_input_tokens"), Count(parts, "ephemeral_1h_input_tokens")) : (Count(usage, "cache_creation_input_tokens"), 0);
+        var signIn = folder.Sessions is { } sessions ? sessions.Of(Text(line, "sessionId"), at) is > 0 and var known ? known : sessions.Of(session, at) : folder.SignIn;
         // A resumed session copies the old lines into its own file, with the same names.
         var name = (Text(message, "id") ?? Text(line, "uuid")) + "|" + Text(line, "requestId");
         add(Key(name), new(Service.Claude, at, Model(Text(message, "model")), Count(usage, "input_tokens"), write, hour, Count(usage, "cache_read_input_tokens"),
-            Count(usage, "output_tokens"), Text(usage, "speed") == "fast"));
+            Count(usage, "output_tokens"), Text(usage, "speed") == "fast", SignIn: signIn));
     }
 
-    private static void Codex(JsonElement line, ref string model, Action<ulong, Spent> add)
+    private static void Codex(JsonElement line, LogFolder folder, ref string model, ref ulong creator, Action<ulong, Spent> add)
     {
         if (Item(line, "payload") is not { } payload) return;
         if (Text(line, "type") == "turn_context") { model = Model(Text(payload, "model")); return; }
+        if (Text(line, "type") == "session_meta")
+        {
+            // A branched session has the beginning of the old one after its own.
+            if (creator == 0 && Text(payload, "creator_account_id") is { Length: > 0 } account) creator = Key(account);
+            return;
+        }
         if (Text(payload, "type") != "token_count" || Item(payload, "info") is not { } info || Time(line) is not { } at
             || Item(info, "last_token_usage") is not { } last || Item(info, "total_token_usage") is not { } total) return;
         var (read, write) = (Count(last, "cached_input_tokens"), Count(last, "cache_write_input_tokens"));
         // The same counters are often written twice, and a branched session copies them.
-        add(Key(total.GetRawText() + last.GetRawText()), new(Service.Codex, at, model, Math.Max(0, Count(last, "input_tokens") - read - write), write, 0, read, Count(last, "output_tokens")));
+        add(Key(total.GetRawText() + last.GetRawText()), new(Service.Codex, at, model, Math.Max(0, Count(last, "input_tokens") - read - write), write, 0, read, Count(last, "output_tokens"),
+            SignIn: folder.SignIn, Creator: creator));
     }
 
     private static JsonElement? Item(JsonElement item, string name) =>

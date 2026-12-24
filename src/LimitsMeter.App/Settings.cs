@@ -62,6 +62,8 @@ public sealed record Settings
     public int BoilerShare { get; init; } = 20;
     /// <summary>Sign-ins besides the usual ones, and what is chosen for the usual ones. Without a record everything is as before.</summary>
     public List<Account> Accounts { get; init; } = [];
+    /// <summary>More folders with sign-ins of Claude (CLAUDE_CONFIG_DIR), for the costs of every account. Only by hand: README tells when.</summary>
+    public List<string> ClaudeFolders { get; init; } = [];
     /// <summary>The place for every set of monitors that was ever connected.</summary>
     public Dictionary<string, Place> Places { get; init; } = [];
 
@@ -145,7 +147,7 @@ public sealed record Settings
     {
         Costume = Costume is { } costume && Enum.IsDefined(costume) ? costume : null,
         Size = Math.Clamp(Size, 50, 400), PanelSize = Math.Clamp(PanelSize, 50, 200), BoilerShare = Math.Clamp(BoilerShare, 0, 100), Places = Places ?? [],
-        Accounts = CheckedAccounts(),
+        Accounts = CheckedAccounts(), ClaudeFolders = [.. (ClaudeFolders ?? []).Where(folder => !string.IsNullOrWhiteSpace(folder))],
         CodexShown = CodexShown || !(ClaudeShown || AntigravityShown),
         PeekKey = PeekKey is "" or [>= 'A' and <= 'Z'] ? PeekKey : "L",
     };

@@ -4,12 +4,18 @@ using System.Text;
 namespace LimitsMeter.Core.Costs;
 
 /// <summary>Tokens of one request, or of all alike requests of one old day.</summary>
+/// <param name="SignIn">Key of the folder with the sign-in that has spent it; 0 is not known.</param>
+/// <param name="Creator">Key of the account by the log itself: only Codex tells it.</param>
 /// <param name="Prompt">Everything that was sent, with the cache: some prices depend on it.</param>
-public sealed record Spent(Service Service, long At, string Model, long Input, long Write, long WriteHour, long Read, long Output, bool Fast = false, long Count = 1, long? Whole = null)
+public sealed record Spent(Service Service, long At, string Model, long Input, long Write, long WriteHour, long Read, long Output, bool Fast = false, long Count = 1, long? Whole = null,
+    ulong SignIn = 0, ulong Creator = 0)
 {
     public long Prompt => Whole ?? Input + Write + WriteHour + Read;
     public long Tokens => Input + Write + WriteHour + Read + Output;
 }
+
+/// <summary>One account; null is the spending whose account is not known.</summary>
+public sealed record AccountFilter(string? Email);
 
 public readonly record struct Sum(double Dollars, long Tokens, IReadOnlyDictionary<string, long> Unpriced);
 
@@ -29,6 +35,8 @@ public sealed class Spending
     private readonly Dictionary<ulong, Spent> rows = [];
     private readonly Dictionary<Service, long> settled = [];
     private Dictionary<ulong, LogState> files = [];
+    private readonly Logins logins = new();
+    private bool loginsChanged;
 
     public Spending(string? path)
     {
@@ -44,7 +52,8 @@ public sealed class Spending
         {
             if (row.At < settled.GetValueOrDefault(row.Service)) return; // Counted already in the sum of its day.
             // While an answer is being written, the log repeats it with a growing number.
-            if (!rows.TryGetValue(key, out var known) || row.Output > known.Output) rows[key] = row;
+            if (!rows.TryGetValue(key, out var known) || row.Output > known.Output
+                || known.SignIn == 0 && row.SignIn != 0 && row.Output == known.Output) rows[key] = row; // Old versions did not look whose it was.
         }
     }
 
@@ -58,7 +67,7 @@ public sealed class Spending
             foreach (var folder in folders) LogReader.Read(folder, files, next, Add, stop);
             var changed = next.Count != files.Count || next.Any(item => !files.TryGetValue(item.Key, out var old) || old != item.Value);
             files = next;
-            if (Settle(now) | changed | before != Fingerprint()) Save();
+            if (Settle(now) | changed | loginsChanged | before != Fingerprint()) Save();
         }
     }
 
@@ -69,6 +78,45 @@ public sealed class Spending
         lock (gate) return rows.Values.Where(row => row.Service == service).Select(row => (long?)row.At).Min();
     }
 
+    // ------------------------------------------------------------------ accounts
+    /// <summary>This account is signed in to the folder now.</summary>
+    /// <returns>True when it is news.</returns>
+    public bool Saw(ulong signIn, long at, string email)
+    {
+        lock (gate)
+        {
+            var news = logins.Saw(signIn, at, email);
+            loginsChanged |= news;
+            return news;
+        }
+    }
+
+    public void Keep() { lock (reading) if (loginsChanged) Save(); }
+    public bool KnowsLogin(ulong signIn) { lock (gate) return logins.Knows(signIn); }
+
+    /// <summary>Accounts with any spending, null is for what could not be told. The biggest first.</summary>
+    public IReadOnlyList<string?> Accounts(Service service)
+    {
+        lock (gate)
+        {
+            var owner = Owner(service);
+            return [.. rows.Values.Where(row => row.Service == service).GroupBy(row => owner(row)?.ToLowerInvariant()).OrderByDescending(group => group.Sum(row => row.Tokens)).Select(group => owner(group.First()))];
+        }
+    }
+
+    /// <summary>
+    /// Codex names the account in the log, but only by a number: the address is the one that was signed in during most of its requests.
+    /// For the others it is who was signed in to the folder at that time.
+    /// </summary>
+    private Func<Spent, string?> Owner(Service service)
+    {
+        var numbered = rows.Values.Where(row => row.Service == service && row.Creator != 0).GroupBy(row => row.Creator).ToArray();
+        var names = numbered.ToDictionary(group => group.Key, group => group.Select(row => logins.On(row.SignIn, row.At)).OfType<string>()
+            .GroupBy(email => email, StringComparer.OrdinalIgnoreCase).OrderByDescending(votes => votes.Count()).FirstOrDefault()?.Key
+            ?? (numbered.Length == 1 ? logins.Likely(group.First().SignIn, group.First().At) : null));
+        return row => row.Creator != 0 ? names.GetValueOrDefault(row.Creator) : logins.Likely(row.SignIn, row.At);
+    }
+
     /// <summary>The busiest first.</summary>
     public IReadOnlyList<string> Models(Service service)
     {
@@ -76,10 +124,15 @@ public sealed class Spending
     }
 
     /// <summary>Every request by the price of its own day.</summary>
-    public Sum Total(Service service, long from, Prices prices)
+    /// <param name="account">Only of this account; null in it is what could not be told.</param>
+    public Sum Total(Service service, long from, Prices prices, AccountFilter? account = null)
     {
         Spent[] chosen;
-        lock (gate) chosen = [.. rows.Values.Where(row => row.Service == service && row.At >= from)];
+        lock (gate)
+        {
+            var owner = account == null ? null : Owner(service);
+            chosen = [.. rows.Values.Where(row => row.Service == service && row.At >= from && (owner == null || Logins.Same(owner(row), account!.Email)))];
+        }
         var (dollars, tokens, unpriced) = (0.0, 0L, new Dictionary<string, long>());
         var known = new Dictionary<(string, DateOnly), Price?>();
         foreach (var row in chosen)
@@ -112,12 +165,12 @@ public sealed class Spending
             foreach (var service in LimitModel.Services) settled[service] = Math.Max(settled.GetValueOrDefault(service), edge);
             if (old.Length == 0) return false;
             foreach (var (key, _) in old) rows.Remove(key);
-            foreach (var group in old.Select(item => item.Value).GroupBy(row => (row.Service, Day: DayOf(row.At), row.Model, row.Fast, Step: Steps.First(step => row.Prompt <= step))))
+            foreach (var group in old.Select(item => item.Value).GroupBy(row => (row.Service, Day: DayOf(row.At), row.Model, row.Fast, Step: Steps.First(step => row.Prompt <= step), row.SignIn, row.Creator, Login: logins.On(row.SignIn, row.At))))
             {
                 var name = LogReader.Key($"{group.Key}");
                 var all = rows.TryGetValue(name, out var before) ? group.Append(before) : group;
                 rows[name] = new(group.Key.Service, all.Min(row => row.At), group.Key.Model, all.Sum(row => row.Input), all.Sum(row => row.Write), all.Sum(row => row.WriteHour),
-                    all.Sum(row => row.Read), all.Sum(row => row.Output), group.Key.Fast, all.Sum(row => row.Count), all.Max(row => row.Prompt));
+                    all.Sum(row => row.Read), all.Sum(row => row.Output), group.Key.Fast, all.Sum(row => row.Count), all.Max(row => row.Prompt), group.Key.SignIn, group.Key.Creator);
             }
             return true;
         }
@@ -131,15 +184,17 @@ public sealed class Spending
             var parts = line.Split(',');
             try
             {
-                if (parts is ["log", var file, var place, var model]) files[ulong.Parse(file, NumberStyles.HexNumber)] = new(Long(place), model);
+                if (parts is ["log", var file, var place, var model, var creator]) files[ulong.Parse(file, NumberStyles.HexNumber)] = new(Long(place), model, Hex(creator)); // Without the last part it is of an old version: it has to be read again.
+                else if (parts is ["login", var signIn, var since, var email]) logins.Saw(Hex(signIn), Long(since), Encoding.UTF8.GetString(Convert.FromBase64String(email)));
                 else if (parts is ["settled", var service, var at]) settled[Enum.Parse<Service>(service)] = Long(at);
-                else if (parts is ["spent", _, _, _, _, _, _, _, _, _, _, _, _, _])
+                else if (parts is ["spent", _, _, _, _, _, _, _, _, _, _, _, _, ..])
                     rows[ulong.Parse(parts[1], NumberStyles.HexNumber)] = new(Enum.Parse<Service>(parts[2]), Long(parts[3]), parts[4], Long(parts[5]), Long(parts[6]), Long(parts[7]),
-                        Long(parts[8]), Long(parts[9]), parts[10] == "1", Long(parts[11]), parts[12] == "" ? null : Long(parts[12]));
+                        Long(parts[8]), Long(parts[9]), parts[10] == "1", Long(parts[11]), parts[12] == "" ? null : Long(parts[12]), parts.Length > 14 ? Hex(parts[13]) : 0, parts.Length > 14 ? Hex(parts[14]) : 0);
             }
             catch (Exception error) when (error is FormatException or OverflowException or ArgumentException) { } // One spoiled line.
         }
         static long Long(string text) => long.Parse(text, CultureInfo.InvariantCulture);
+        static ulong Hex(string text) => ulong.Parse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
     }
 
     private void Save()
@@ -149,9 +204,11 @@ public sealed class Spending
         lock (gate)
         {
             foreach (var (service, at) in settled) text.Append(CultureInfo.InvariantCulture, $"settled,{service},{at}\n");
-            foreach (var (file, state) in files) text.Append(CultureInfo.InvariantCulture, $"log,{file:x},{state.Place},{state.Model}\n");
+            foreach (var (file, state) in files) text.Append(CultureInfo.InvariantCulture, $"log,{file:x},{state.Place},{state.Model},{state.Creator:x}\n");
+            foreach (var (signIn, from, email) in logins.All) text.Append(CultureInfo.InvariantCulture, $"login,{signIn:x},{from},{Convert.ToBase64String(Encoding.UTF8.GetBytes(email))}\n");
+            loginsChanged = false;
             foreach (var (key, row) in rows)
-                text.Append(CultureInfo.InvariantCulture, $"spent,{key:x},{row.Service},{row.At},{row.Model},{row.Input},{row.Write},{row.WriteHour},{row.Read},{row.Output},{(row.Fast ? 1 : 0)},{row.Count},{row.Whole},\n");
+                text.Append(CultureInfo.InvariantCulture, $"spent,{key:x},{row.Service},{row.At},{row.Model},{row.Input},{row.Write},{row.WriteHour},{row.Read},{row.Output},{(row.Fast ? 1 : 0)},{row.Count},{row.Whole},{row.SignIn:x},{row.Creator:x}\n");
         }
         try
         {

@@ -95,9 +95,10 @@ internal sealed partial class App : Application
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         if (!demo)
         {
-            costs = new Costs(new Spending(Path.Combine(folder, "spending.csv")), new Prices(Path.Combine(folder, "prices.json")),
-                () => settings.AllAccounts().SelectMany(account => LogFolder.Of(account.Service, account.HomeIn(folder))).ToArray(),
-                Costs.ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            var spending = new Spending(Path.Combine(folder, "spending.csv"));
+            costs = new Costs(spending, new Prices(Path.Combine(folder, "prices.json")),
+                () => CostFolders(spending), Costs.ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            foreach (var service in new[] { Service.Codex, Service.Claude }) costs.Recall(SignIns.Usual.Main(service), history!.AllSamples(service), SecondAccount(service));
             // Not at once: the start of Windows is busy enough. Then it asks often, but works once a day.
             costsCheck.Tick += async (_, _) => { costsCheck.Interval = TimeSpan.FromMinutes(30); await costs.Refresh(looking: false); };
             costsCheck.Start();
@@ -113,6 +114,7 @@ internal sealed partial class App : Application
         peekTimeout.Tick += (_, _) => StopPeek();
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
         meter.Changed += Told;
+        meter.Changed += NoteLogins;
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); };
@@ -323,6 +325,29 @@ internal sealed partial class App : Application
     }
 
     private void KeyBusy(string letter) => tray.Tell("Limits Meter", $"Не удалось включить Ctrl+Alt+{letter}: сочетание занято или недоступно. Быстрый просмотр доступен из меню трея.");
+
+    /// <summary>Runs beside the window. Who is signed in to the folders of launchers can be learned only from the folders.</summary>
+    private IEnumerable<LogFolder> CostFolders(Spending spending)
+    {
+        var now = settings;
+        var homes = now.AllAccounts().Select(account => account.HomeIn(folder)).OfType<Home>().ToArray();
+        foreach (var (signIn, email) in SignIns.Usual.ClaudeEmails(homes, now.ClaudeFolders)) spending.Saw(signIn, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), email);
+        return SignIns.Usual.Folders(homes, now.ClaudeFolders);
+    }
+
+    private long SecondAccount(Service service)
+    {
+        var added = settings.AllAccounts().Where(account => account.Service == service).Select(account => account.HomeIn(folder)?.Folder).OfType<string>().Where(Directory.Exists).ToArray();
+        return added.Length == 0 ? long.MaxValue : added.Min(home => new DateTimeOffset(Directory.GetCreationTimeUtc(home)).ToUnixTimeSeconds());
+    }
+
+    /// <summary>The program can be signed in to another account at any time, and its logs do not tell.</summary>
+    private void NoteLogins()
+    {
+        if (costs == null || meter.Busy) return;
+        foreach (var account in settings.AllAccounts().Where(account => account.Service != Service.Antigravity))
+            if (meter.LimitsOf(account)?.GroupOf(false).Now is { State: ReadingState.Ok, Account: { } email, Observed: { } at }) costs.Saw(account.HomeIn(folder)?.Folder ?? SignIns.Usual.Main(account.Service), email, at);
+    }
 
     private void Told()
     {

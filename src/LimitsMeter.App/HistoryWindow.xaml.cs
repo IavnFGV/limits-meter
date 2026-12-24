@@ -57,7 +57,7 @@ internal sealed partial class HistoryWindow : Window
         foreach (var choice in new[] { CodexOption, ClaudeOption, AntigravityOption }) choice.Checked += (_, _) => DrawCosts();
         if (this.costs is { } sums)
         {
-            sums.Changed += DrawCosts;
+            sums.Changed += CostsChanged;
             costsCheck.Tick += async (_, _) => await sums.Refresh(looking: true);
             Loaded += async (_, _) => { costsCheck.Start(); await sums.Refresh(looking: true); };
         }
@@ -75,7 +75,7 @@ internal sealed partial class HistoryWindow : Window
             this.history.Changed -= SampleChanged;
             meter.Changed -= DrawCosts;
             costsCheck.Stop();
-            if (this.costs != null) this.costs.Changed -= DrawCosts;
+            if (this.costs != null) this.costs.Changed -= CostsChanged;
         };
     }
 
@@ -93,7 +93,8 @@ internal sealed partial class HistoryWindow : Window
     private void RebuildAccountList()
     {
         var choices = new List<AccountChoice> { AllAccounts };
-        choices.AddRange(history.Accounts(Selection).Order(StringComparer.OrdinalIgnoreCase)
+        var known = history.Accounts(Selection).Concat(SpendingAccounts(Selection)).Distinct(StringComparer.OrdinalIgnoreCase);
+        choices.AddRange(known.Order(StringComparer.OrdinalIgnoreCase)
             .Select(account => new AccountChoice(account ?? (Selection == Service.Antigravity ? LimitModel.OwnGroup : "Без аккаунта"), account)));
         var want = selectedAccounts.GetValueOrDefault(Selection, Selection == Service.Antigravity ? new(LimitModel.OwnGroup) : AllAccounts); // Its groups of limits have nothing in common.
         AccountOption.ItemsSource = choices;
@@ -104,6 +105,7 @@ internal sealed partial class HistoryWindow : Window
     {
         if (AccountOption.SelectedItem is not AccountChoice item) return;
         selectedAccounts[Selection] = item;
+        DrawCosts();
         QueueRebuild();
     }
 
@@ -226,18 +228,27 @@ internal sealed partial class HistoryWindow : Window
         AutomationProperties.SetName(chart, $"График остатков {Selection}. {Status.Text}");
     }
 
-    /// <summary>The sums are of the whole service: the logs do not tell the account.</summary>
+    /// <summary>Antigravity does not tell whose request it was.</summary>
+    private IReadOnlyList<string?> SpendingAccounts(Service service) => service == Service.Antigravity || costs == null ? [] : costs.Accounts(service);
+
+    private void CostsChanged()
+    {
+        if (SpendingAccounts(Selection).Any(email => !AccountOption.Items.OfType<AccountChoice>().Any(item => !item.All && string.Equals(item.Account, email, StringComparison.OrdinalIgnoreCase)))) RebuildAccountList();
+        DrawCosts();
+    }
+
     private void DrawCosts()
     {
         CostPanel.Visibility = costs == null ? Visibility.Collapsed : Visibility.Visible;
         if (costs == null || closed) return;
         var service = Selection;
         var today = new DateTimeOffset(DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.Date).ToUnixTimeSeconds();
-        var (now, all, first) = (clock(), costs.Total(service, 0), costs.First(service));
+        var account = service == Service.Antigravity || PricesChosen || SelectedAccount.All ? null : new AccountFilter(SelectedAccount.Account);
+        var (now, all, first) = (clock(), costs.Total(service, 0, account), costs.First(service));
         var waiting = !costs.Known && first == null;
-        CostToday.Text = Show(costs.Total(service, today));
-        CostWeek.Text = Show(costs.Total(service, now - 7 * 86400));
-        CostMonth.Text = Show(costs.Total(service, now - 30 * 86400));
+        CostToday.Text = Show(costs.Total(service, today, account));
+        CostWeek.Text = Show(costs.Total(service, now - 7 * 86400, account));
+        CostMonth.Text = Show(costs.Total(service, now - 30 * 86400, account));
         CostAll.Text = Show(all);
         CostSince.Text = first is { } start ? $"С {Spending.DayOf(start).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}" : "Всё время";
         var credits = service == Service.Codex ? meter.Demo ? 134.1 : meter.Model[service].Now.Credits : null;
@@ -246,10 +257,13 @@ internal sealed partial class HistoryWindow : Window
 
         var notes = new List<string>();
         if (waiting) notes.Add("Считаю по журналам программы, в первый раз это может занять минуту.");
-        else if (all.Tokens == 0) notes.Add("В журналах этой программы на компьютере расхода нет.");
+        else if (all.Tokens == 0) notes.Add(account == null ? "В журналах этой программы на компьютере расхода нет." : "На этом компьютере расхода этого аккаунта нет.");
         else
         {
-            notes.Add($"По журналам на этом компьютере, все аккаунты вместе. По подписке эти деньги не списываются. Цены от {costs.PricesOf(service).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}, обновляются сами; прежний расход считается по прежним ценам.");
+            var accounts = SpendingAccounts(service);
+            notes.Add($"По журналам на этом компьютере, {(account == null ? "все аккаунты вместе" : account.Email ?? "расход, у которого аккаунт определить не удалось")}. По подписке эти деньги не списываются. Цены от {costs.PricesOf(service).ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}, обновляются сами; прежний расход считается по прежним ценам.");
+            if (account == null && accounts.Count > 1)
+                notes.Add($"За 30 дней: {string.Join(", ", accounts.Select(email => (Email: email, costs.Total(service, now - 30 * 86400, new(email)).Dollars)).Where(item => item.Dollars > 0).Select(item => $"{item.Email ?? "без аккаунта"} {Money(item.Dollars)}"))}.");
             if (costs.NewPrices(service) is { Count: > 0 } changed)
                 notes.Add($"Новая цена: {string.Join(", ", changed.Select(price => $"{price.Model} с {price.From.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}"))}.");
             if (service == Service.Antigravity) notes.Add("У Antigravity расчёт приблизительный.");

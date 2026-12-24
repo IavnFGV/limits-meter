@@ -43,6 +43,7 @@ internal sealed partial class HistoryWindow
         foreach (var part in new UIElement[] { AccountOption, PeriodSwitch, RangeSwitch, ChartHost, LimitsLegend, LimitsStats }) part.Visibility = limits;
         PriceSwitch.Visibility = PricePanel.Visibility = prices;
         ApplyTheme(palette.IsPaper);
+        DrawCosts(); // There is no choice of an account beside the prices.
         if (PricesChosen) DrawPrices();
         else QueueRebuild();
     }

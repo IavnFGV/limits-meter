@@ -39,8 +39,7 @@ public sealed class Costs
         {
             if (read)
             {
-                var places = folders().ToArray();
-                await Task.Run(() => spending.Scan(places, now));
+                await Task.Run(() => spending.Scan(folders(), now));
                 scanned = now;
                 Changed?.Invoke(); // The sums need not wait for the network.
             }
@@ -68,7 +67,23 @@ public sealed class Costs
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return null; }
     }
 
-    public Sum Total(Service service, long from) => spending.Total(service, from, prices);
+    public Sum Total(Service service, long from, AccountFilter? account = null) => spending.Total(service, from, prices, account);
+    public IReadOnlyList<string?> Accounts(Service service) => spending.Accounts(service);
+
+    /// <summary>The service has just told who is signed in to this folder.</summary>
+    public void Saw(string folder, string email, long at)
+    {
+        if (spending.Saw(SignIns.KeyOf(folder), at, email)) _ = Task.Run(spending.Keep); // The logs will not tell it later.
+    }
+
+    /// <summary>Until the widget had several accounts, every record of the limits was of the usual sign-in, so they tell its past.</summary>
+    /// <param name="until">When the second account came.</param>
+    public void Recall(string folder, IEnumerable<HistorySample> records, long until)
+    {
+        var signIn = SignIns.KeyOf(folder);
+        if (spending.KnowsLogin(signIn)) return;
+        foreach (var record in records.Where(record => record.At < until && record.Reading.Account != null).OrderBy(record => record.At)) spending.Saw(signIn, record.At, record.Reading.Account!);
+    }
     public long? First(Service service) => spending.First(service);
     /// <summary>New prices of the last 30 days for the models that were at work.</summary>
     public IReadOnlyList<Price> NewPrices(Service service) =>
@@ -88,11 +103,13 @@ public sealed class Costs
     {
         var spending = new Spending(null);
         var random = new Random(87);
+        const ulong home = 1, work = 2;
+        foreach (var (signIn, email) in new[] { (home, "home@example.com"), (work, "work@example.com") }) spending.Saw(signIn, 0, email);
         string[][] models = [["gpt-6.2-sol", "gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-terra"], ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"], ["gemini-4-carbon", "gemini-3.8-flash"]];
         for (var i = 0; i < 1400; i++)
             foreach (var service in LimitModel.Services)
                 spending.Add(LogReader.Key($"{service}{i}"), new(service, now - (long)(i * 23.0 * Day / 1400), models[(int)service][i % 10 < 6 ? 0 : i % models[(int)service].Length], random.Next(200, 3000), random.Next(500, 4000), 0,
-                    random.Next(20000, 160000), random.Next(200, 1800)));
+                    random.Next(20000, 160000), random.Next(200, 1800), SignIn: service == Service.Antigravity ? 0 : i % 40 == 7 ? 0 : i % 3 == 1 ? work : home));
         return new(spending, new Prices(), () => [], _ => Task.FromResult<string?>(null), () => now) { scanned = now, asked = now };
     }
 }
