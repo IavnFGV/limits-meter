@@ -73,6 +73,14 @@ public sealed class Costs
     /// <summary>New prices of the last 30 days for the models that were at work.</summary>
     public IReadOnlyList<Price> NewPrices(Service service) =>
         [.. spending.Models(service).Select(model => prices.ChangedSince(model, Spending.DayOf(clock() - 30 * Day))).OfType<Price>().DistinctBy(price => price.Model)];
+    /// <summary>Prices of every model, the ones that were at work first, the busiest at the top.</summary>
+    public IReadOnlyList<(IReadOnlyList<Price> Prices, bool Used)> PriceHistory(Service service)
+    {
+        var used = spending.Models(service).Select((model, place) => (Name: prices.Of(model, Spending.DayOf(clock()))?.Model, place))
+            .Where(model => model.Name != null).DistinctBy(model => model.Name).ToDictionary(model => model.Name!, model => model.place);
+        return [.. prices.History(service, used.Keys).Select(history => (history, used.ContainsKey(history[0].Model)))
+            .OrderBy(model => used.GetValueOrDefault(model.history[0].Model, int.MaxValue))];
+    }
     public DateOnly PricesOf(Service service) => prices.CheckedOn(service);
 
     /// <summary>Fictional requests; reads and writes nothing.</summary>
@@ -80,10 +88,10 @@ public sealed class Costs
     {
         var spending = new Spending(null);
         var random = new Random(87);
-        string[] models = ["gpt-6.2-sol", "claude-opus-5-6", "gemini-4-carbon"];
+        string[][] models = [["gpt-6.2-sol", "gpt-5.6-sol", "gpt-6-astra", "gpt-6.1-terra"], ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"], ["gemini-4-carbon", "gemini-3.8-flash"]];
         for (var i = 0; i < 1400; i++)
             foreach (var service in LimitModel.Services)
-                spending.Add(LogReader.Key($"{service}{i}"), new(service, now - (long)(i * 23.0 * Day / 1400), models[(int)service], random.Next(200, 3000), random.Next(500, 4000), 0,
+                spending.Add(LogReader.Key($"{service}{i}"), new(service, now - (long)(i * 23.0 * Day / 1400), models[(int)service][i % 10 < 6 ? 0 : i % models[(int)service].Length], random.Next(200, 3000), random.Next(500, 4000), 0,
                     random.Next(20000, 160000), random.Next(200, 1800)));
         return new(spending, new Prices(), () => [], _ => Task.FromResult<string?>(null), () => now) { scanned = now, asked = now };
     }

@@ -18,6 +18,7 @@ internal sealed class HistoryPalette
         }).ToArray();
         (Background, Surface, Ink, Muted, Line, Selected, Trace, Even, Forecast, Minor, Mark)
             = (brushes[0], brushes[1], brushes[2], brushes[3], brushes[4], brushes[5], brushes[6], brushes[7], brushes[8], brushes[9], brushes[10]);
+        Series = brushes[11..];
     }
 
     public bool IsPaper { get; }
@@ -32,11 +33,15 @@ internal sealed class HistoryPalette
     public Brush Forecast { get; }
     public Brush Minor { get; }
     public Brush Mark { get; }
+    /// <summary>Lines of several models. The order keeps neighbours apart also for colorblind people.</summary>
+    public IReadOnlyList<Brush> Series { get; }
 
     public static HistoryPalette Dark { get; } = new(false,
-        0xff131820, 0xff171e28, 0xffeef3fa, 0xffa8b7c8, 0xff344354, 0xff334559, 0xff6ee2e1, 0xffa1aabe, 0xffedb474, 0xff242e3a, 0xff516477);
+        0xff131820, 0xff171e28, 0xffeef3fa, 0xffa8b7c8, 0xff344354, 0xff334559, 0xff6ee2e1, 0xffa1aabe, 0xffedb474, 0xff242e3a, 0xff516477,
+        0xff338ced, 0xffe76624, 0xff00a888, 0xffd28e05, 0xffe24d8b, 0xff0aac23, 0xff9887ef, 0xffeb6263);
     public static HistoryPalette Paper { get; } = new(true,
-        0xffe6d1a9, 0xfff6e8c9, 0xff30271f, 0xff5d503e, 0xffbb9e7b, 0xfff7e7c7, 0xff913c34, 0xff676344, 0xff4c5d82, 0xffe7d4b0, 0xffb69771);
+        0xffe6d1a9, 0xfff6e8c9, 0xff30271f, 0xff5d503e, 0xffbb9e7b, 0xfff7e7c7, 0xff913c34, 0xff676344, 0xff4c5d82, 0xffe7d4b0, 0xffb69771,
+        0xff1b64be, 0xffc8501a, 0xff007d60, 0xff946400, 0xffc2407a, 0xff2f7d1f, 0xff6a4ce2, 0xffc62f30);
 }
 
 /// <summary>OnRender only composites the frozen drawing. Sample, selection or resize events rebuild it.</summary>
@@ -144,7 +149,7 @@ internal sealed class HistoryChart : FrameworkElement
         if (drawing != null) context.DrawDrawing(drawing);
     }
 
-    private static Pen Stroke(Brush brush, double width, double[]? dash = null)
+    internal static Pen Stroke(Brush brush, double width, double[]? dash = null)
     {
         var pen = new Pen(brush, width) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         if (dash != null) pen.DashStyle = new DashStyle(dash, 0);

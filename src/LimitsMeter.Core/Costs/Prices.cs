@@ -74,6 +74,14 @@ public sealed partial class Prices
             return Find(model) is { } known ? known.LastOrDefault(price => price.From <= day) ?? known[0] : null;
     }
 
+    /// <summary>Every model of the company with its prices from the oldest known one.</summary>
+    /// <param name="others">Models of other companies to add: Antigravity runs Claude too.</param>
+    public IReadOnlyList<IReadOnlyList<Price>> History(Service service, IReadOnlyCollection<string>? others = null)
+    {
+        var name = service switch { Service.Codex => "gpt-", Service.Claude => "claude-", _ => "gemini-" };
+        lock (gate) return [.. byModel.Where(model => model.Key.StartsWith(name, StringComparison.Ordinal) || others?.Contains(model.Key) == true).Select(model => model.Value)];
+    }
+
     /// <summary>The price that has taken the place of another one since that day.</summary>
     public Price? ChangedSince(string model, DateOnly day)
     {
@@ -83,7 +91,7 @@ public sealed partial class Prices
     /// <summary>Takes in a page. Returns the prices that are new; null when the page could not be understood.</summary>
     public IReadOnlyList<Price>? Learn(Service service, string page, DateOnly today)
     {
-        var found = Parse(service, page);
+        var found = Parse(service, service == Service.Antigravity ? WithoutEnded(page, today) : page);
         if (found.Count < FewestModels) return null;
         lock (gate)
         {
@@ -93,7 +101,7 @@ public sealed partial class Prices
                 var last = byModel.GetValueOrDefault(price.Model)?[^1];
                 if (last != null && (last with { From = default }) == (price with { From = default })) continue;
                 if (last != null && Wild(last.Usual, price.Usual)) continue;
-                news.Add(price with { From = last == null ? default : today });
+                news.Add(price with { From = today }); // Of() gives a new model its first price for the days before as well.
             }
             own.RemoveAll(old => news.Any(price => (price.Model, price.From) == (old.Model, old.From)));
             own.AddRange(news);
@@ -108,7 +116,18 @@ public sealed partial class Prices
     }
 
     private void Index() => byModel = first.Concat(own).GroupBy(price => price.Model)
-        .ToDictionary(group => group.Key, group => group.GroupBy(price => price.From).Select(same => same.Last()).OrderBy(price => price.From).ToArray());
+        .ToDictionary(group => group.Key, group => Changes(group.GroupBy(price => price.From).Select(same => same.Last()).OrderBy(price => price.From)).ToArray());
+
+    /// <summary>A copy of the program may have found the same price on another day than the list that comes with it.</summary>
+    private static IEnumerable<Price> Changes(IEnumerable<Price> prices)
+    {
+        Price? last = null;
+        foreach (var price in prices)
+        {
+            if (last == null || (last with { From = default }) != (price with { From = default })) yield return price;
+            last = price;
+        }
+    }
 
     /// <summary>Logs add the effort or the day of the model to its name. Any other ending is another model.</summary>
     private Price[]? Find(string model)
@@ -189,6 +208,10 @@ public sealed partial class Prices
         }
     }
 
+    /// <summary>Google announces a price ahead: "$0.75 through December 31, 2026. $1.50 starting January 1, 2027."</summary>
+    private static string WithoutEnded(string page, DateOnly today) => Through().Replace(page, match =>
+        DateOnly.TryParseExact(match.Groups[1].Value, "MMMM d, yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) && end < today ? "" : match.Value);
+
     /// <summary>A section for every model, the first table in it is of the usual speed. The last cell of a row is the paid one.</summary>
     private static IEnumerable<Price> Gemini(string page)
     {
@@ -222,6 +245,8 @@ public sealed partial class Prices
     private static double? Dollars(string cell) => Money().Match(cell) is { Success: true } match ? Number(match) : null;
     private static double Number(Match match) => double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
 
+    [GeneratedRegex(@"\$[\d.]+(?: \([^)]*\))? through ([A-Z][a-z]+ \d{1,2}, \d{4})\.")]
+    private static partial Regex Through();
     [GeneratedRegex(@"\$(\d+(?:\.\d+)?)")]
     private static partial Regex Money();
     [GeneratedRegex(@"(-(none|minimal|low|medium|high|xhigh|max|thinking|\d{8}|\d{4}-\d\d-\d\d))+$")]

@@ -34,6 +34,41 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="HistoryModel" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource HistoryInk}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="4,3">
+                            <DockPanel>
+                                <Border x:Name="Mark" DockPanel.Dock="Left" Width="12" Height="12" CornerRadius="3" BorderThickness="1.5" Margin="0,0,7,0"
+                                        VerticalAlignment="Center" BorderBrush="{TemplateBinding Tag}" Background="Transparent"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Mark" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource HistoryMuted}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Mark" Property="Opacity" Value=".4"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource HistorySelected}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource HistoryTrace}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="HistorySwitch" TargetType="Border">
             <Setter Property="Padding" Value="2"/>
             <Setter Property="BorderBrush" Value="{DynamicResource HistoryLine}"/>
@@ -150,6 +185,13 @@
             </StackPanel>
         </DockPanel>
         <WrapPanel Grid.Row="1" Margin="0,15,0,8">
+            <Border x:Name="ViewSwitch" Style="{StaticResource HistorySwitch}" Margin="0,0,9,6">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="LimitsView" GroupName="HistoryView" IsChecked="True" Content="Лимиты" Style="{StaticResource HistoryChoice}"/>
+                    <RadioButton x:Name="PricesView" GroupName="HistoryView" Content="Цены" Style="{StaticResource HistoryChoice}"
+                                 ToolTip="Как менялись цены моделей в API"/>
+                </StackPanel>
+            </Border>
             <Border Style="{StaticResource HistorySwitch}" Margin="0,0,9,6">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="CodexOption" GroupName="HistoryService" IsChecked="True" Content="Codex" Style="{StaticResource HistoryChoice}"/>
@@ -160,13 +202,25 @@
             <ComboBox x:Name="AccountOption" Width="212" Margin="0,0,9,6" Style="{StaticResource HistoryAccountChoice}"
                       ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}"
                       AutomationProperties.Name="Аккаунт" SelectionChanged="AccountChanged"/>
-            <Border Style="{StaticResource HistorySwitch}" Margin="0,0,9,6">
+            <Border x:Name="PeriodSwitch" Style="{StaticResource HistorySwitch}" Margin="0,0,9,6">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="WeekOption" GroupName="HistoryPeriod" IsChecked="True" Content="Неделя" Style="{StaticResource HistoryChoice}"/>
                     <RadioButton x:Name="ShortOption" GroupName="HistoryPeriod" Content="5 часов" Style="{StaticResource HistoryChoice}"/>
                 </StackPanel>
             </Border>
-            <Border Style="{StaticResource HistorySwitch}" Margin="0,0,0,6">
+            <Border x:Name="PriceSwitch" Style="{StaticResource HistorySwitch}" Margin="0,0,0,6" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="InputPrice" GroupName="HistoryPrice" IsChecked="True" Content="Вход" Style="{StaticResource HistoryChoice}"
+                                 ToolTip="Токены, которые модель читает"/>
+                    <RadioButton x:Name="OutputPrice" GroupName="HistoryPrice" Content="Выход" Style="{StaticResource HistoryChoice}"
+                                 ToolTip="Токены, которые модель пишет"/>
+                    <RadioButton x:Name="ReadPrice" GroupName="HistoryPrice" Content="Из кэша" Style="{StaticResource HistoryChoice}"
+                                 ToolTip="Повторное чтение того, что уже сохранено в кэше"/>
+                    <RadioButton x:Name="WritePrice" GroupName="HistoryPrice" Content="В кэш" Style="{StaticResource HistoryChoice}"
+                                 ToolTip="Запись в кэш на несколько минут"/>
+                </StackPanel>
+            </Border>
+            <Border x:Name="RangeSwitch" Style="{StaticResource HistorySwitch}" Margin="0,0,0,6">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="RecentOption" GroupName="HistoryRange" IsChecked="True" Content="Последние 7 дней" Style="{StaticResource HistoryChoice}"/>
                     <RadioButton x:Name="AllOption" GroupName="HistoryRange" Content="Вся история" Style="{StaticResource HistoryChoice}"/>
@@ -175,9 +229,43 @@
         </WrapPanel>
         <Border Grid.Row="2" BorderBrush="{DynamicResource HistoryLine}" BorderThickness="1"
                 Background="{DynamicResource HistorySurface}" CornerRadius="8" Padding="4" ClipToBounds="True">
-            <Grid x:Name="ChartHost"/>
+            <Grid>
+                <Grid x:Name="ChartHost"/>
+                <DockPanel x:Name="PricePanel" Visibility="Collapsed">
+                    <DockPanel DockPanel.Dock="Right" Width="236" Margin="4,6,2,4">
+                        <TextBlock x:Name="PriceDay" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="4,0,0,6"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer.Resources>
+                                <Style TargetType="ScrollBar">
+                                    <Setter Property="Width" Value="8"/>
+                                    <Setter Property="MinWidth" Value="8"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ScrollBar">
+                                                <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                                    <Track.Thumb>
+                                                        <Thumb>
+                                                            <Thumb.Template>
+                                                                <ControlTemplate TargetType="Thumb">
+                                                                    <Border Background="{DynamicResource HistoryLine}" CornerRadius="4"/>
+                                                                </ControlTemplate>
+                                                            </Thumb.Template>
+                                                        </Thumb>
+                                                    </Track.Thumb>
+                                                </Track>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ScrollViewer.Resources>
+                            <StackPanel x:Name="PriceList" Margin="0,0,6,0"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <Grid x:Name="PriceHost"/>
+                </DockPanel>
+            </Grid>
         </Border>
-        <WrapPanel Grid.Row="3" Margin="0,10,0,8">
+        <WrapPanel x:Name="LimitsLegend" Grid.Row="3" Margin="0,10,0,8">
             <StackPanel Orientation="Horizontal" Margin="0,0,18,3">
                 <Line X1="0" X2="23" Stroke="{DynamicResource HistoryTrace}" StrokeThickness="2" VerticalAlignment="Center" Margin="0,0,5,0"/>
                 <TextBlock Text="Замеры" Style="{StaticResource HistoryCaption}"/>
@@ -191,7 +279,7 @@
                 <TextBlock Text="Прогноз до сброса" Style="{StaticResource HistoryCaption}"/>
             </StackPanel>
         </WrapPanel>
-        <Border Grid.Row="4" BorderBrush="{DynamicResource HistoryLine}" BorderThickness="0,1,0,1" Padding="0,8">
+        <Border x:Name="LimitsStats" Grid.Row="4" BorderBrush="{DynamicResource HistoryLine}" BorderThickness="0,1,0,1" Padding="0,8">
             <UniformGrid Columns="4">
                 <StackPanel>
                     <TextBlock Text="Первая запись" Style="{StaticResource HistoryCaption}"/>

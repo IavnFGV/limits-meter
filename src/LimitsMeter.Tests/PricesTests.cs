@@ -69,6 +69,48 @@ public sealed class PricesTests : IDisposable
     }
 
     [Fact]
+    public void An_announced_price_comes_into_force_on_its_day()
+    {
+        foreach (var (day, input) in new[] { (new DateOnly(2026, 12, 31), .75), (new DateOnly(2027, 1, 1), 1.5) })
+        {
+            var prices = new Prices();
+            Assert.NotNull(prices.Learn(Service.Antigravity, Page(Service.Antigravity), day));
+            Assert.Equal((input, input * 5, input / 10), (prices.Of("gemini-3.8-flash", day)!.Usual.Input, prices.Of("gemini-3.8-flash", day)!.Usual.Output, Math.Round(prices.Of("gemini-3.8-flash", day)!.Usual.Read, 6)));
+            Assert.Equal(.75, prices.Of("gemini-3.8-flash", new(2026, 12, 30))!.Usual.Input);
+        }
+    }
+
+    [Fact]
+    public void The_shipped_list_has_a_dated_history()
+    {
+        var prices = new Prices();
+        foreach (var service in LimitModel.Services)
+        {
+            var models = prices.History(service);
+            Assert.True(models.Count > 10);
+            foreach (var steps in models)
+            {
+                Assert.NotEqual(default, steps[0].From);
+                Assert.Equal(steps.Select(step => step.From).Distinct().Order(), steps.Select(step => step.From));
+                Assert.All(steps.Zip(steps.Skip(1)), pair => Assert.NotEqual(pair.First with { From = default }, pair.Second with { From = default }));
+            }
+        }
+        Assert.Contains(prices.History(Service.Antigravity, ["claude-opus-5-5"]), model => model[0].Model == "claude-opus-5-5");
+        Assert.Equal([30, 20, 30], prices.History(Service.Codex).Single(model => model[0].Model == "gpt-5.6-sol").Select(step => step.Usual.Output));
+        Assert.Equal(20, prices.Of("gpt-5.6-sol", new(2026, 11, 1))!.Usual.Output);
+        Assert.Equal(30, prices.Of("gpt-5.6-sol", new(2020, 1, 1))!.Usual.Output); // Before the first known day: the first known price.
+    }
+
+    [Fact]
+    public void The_same_price_found_on_another_day_is_no_change()
+    {
+        var file = Path.Combine(folder, "prices.json");
+        var known = new Prices().Of("claude-opus-5-6", Today)!;
+        File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(new { Checked = new Dictionary<string, DateOnly>(), Prices = new[] { known with { From = Today } } }));
+        Assert.Null(new Prices(file).ChangedSince("claude-opus-5-6", Today.AddDays(-30)));
+    }
+
+    [Fact]
     public void A_strange_page_changes_nothing()
     {
         var prices = new Prices();

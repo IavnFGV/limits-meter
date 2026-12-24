@@ -157,6 +157,14 @@ public sealed class HistoryPlotTests
         Assert.Empty(plot.Forecast);
     }
 
+    [Theory]
+    [InlineData(50, 15)]
+    [InlineData(40, 10)]
+    [InlineData(.5, .15)]
+    [InlineData(.0125, .005)]
+    [InlineData(0, .00025)]
+    public void Four_even_steps_hold_the_highest_price(double highest, double step) => Assert.Equal(step, PriceChart.NiceStep(highest), 9);
+
     [Fact]
     public void Dense_history_keeps_extremes_without_creating_geometry_for_every_record()
     {
@@ -211,6 +219,7 @@ public sealed class HistoryPlotTests
                 Assert.Equal(Visibility.Visible, Assert.IsType<StackPanel>(window.FindName("CreditsPanel")).Visibility);
                 Assert.IsType<RadioButton>(window.FindName("ClaudeOption")).IsChecked = true;
                 Assert.Equal(Visibility.Collapsed, Assert.IsType<StackPanel>(window.FindName("CreditsPanel")).Visibility);
+                CheckPrices(window);
                 darkChoice.IsChecked = true;
                 Assert.Equal(new[] { false }, saved);
                 window.Close();
@@ -242,6 +251,33 @@ public sealed class HistoryPlotTests
                     }
                 }
                 finally { liveWindow.Close(); }
+
+                static void CheckPrices(HistoryWindow window)
+                {
+                    Choose("PricesView");
+                    Assert.Equal(Visibility.Collapsed, Assert.IsType<Grid>(window.FindName("ChartHost")).Visibility);
+                    Choose("CodexOption");
+                    Assert.Equal(4, Marked().Length); // The models at work.
+                    var sol = Marked().Single(row => Name(row) == "gpt-5.6-sol");
+                    Assert.Contains("$4", (string)sol.ToolTip); // It was cheaper for a while.
+                    var color = sol.Tag;
+                    Click(Marked().First(row => row != sol));
+                    Assert.Equal(3, Marked().Length);
+                    Assert.Same(color, Marked().Single(row => Name(row) == "gpt-5.6-sol").Tag);
+                    while (Marked().Length < 8) Click(Rows().First(row => row.IsChecked == false));
+                    Assert.DoesNotContain(Rows(), row => row.IsChecked == false && row.IsEnabled);
+                    Choose("OutputPrice");
+                    Assert.Contains("$30", (string)Marked().Single(row => Name(row) == "gpt-5.6-sol").ToolTip);
+                    Choose("LimitsView");
+                    Assert.Equal(Visibility.Visible, Assert.IsType<Grid>(window.FindName("ChartHost")).Visibility);
+                    Assert.Equal(Visibility.Collapsed, Assert.IsType<DockPanel>(window.FindName("PricePanel")).Visibility);
+
+                    void Choose(string name) => Assert.IsType<RadioButton>(window.FindName(name)).IsChecked = true;
+                    CheckBox[] Rows() => [.. Assert.IsType<StackPanel>(window.FindName("PriceList")).Children.OfType<CheckBox>()];
+                    CheckBox[] Marked() => [.. Rows().Where(row => row.IsChecked == true)];
+                    static string Name(CheckBox row) => ((TextBlock)((DockPanel)row.Content).Children[1]).Text;
+                    static void Click(CheckBox row) => row.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                }
 
                 byte[] Render(HistoryPalette palette)
                 {

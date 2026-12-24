@@ -61,6 +61,7 @@ internal sealed partial class HistoryWindow : Window
             costsCheck.Tick += async (_, _) => await sums.Refresh(looking: true);
             Loaded += async (_, _) => { costsCheck.Start(); await sums.Refresh(looking: true); };
         }
+        PreparePrices();
         DrawCosts();
         chart.SizeChanged += (_, _) => QueueRebuild();
         DpiChanged += (_, _) => QueueRebuild();
@@ -175,7 +176,7 @@ internal sealed partial class HistoryWindow : Window
         Resources["HistoryEven"] = palette.Even;
         Resources["HistoryForecast"] = palette.Forecast;
         Kicker.Text = $"LIMITS METER  /  {(demo ? "ДЕМО" : paper ? "БУМАЖНАЯ ЛЕНТА" : "ИСТОРИЯ")}";
-        Heading.Text = paper ? "Самописец лимитов" : "История лимитов";
+        Heading.Text = PricesChosen ? "История цен" : paper ? "Самописец лимитов" : "История лимитов";
         Heading.FontFamily = new FontFamily(paper ? "Georgia" : "Segoe UI");
         ApplyFrame();
     }
@@ -197,6 +198,7 @@ internal sealed partial class HistoryWindow : Window
 
     private void Rebuild()
     {
+        if (PricesChosen) { DrawPrices(); return; }
         if (chart.ActualWidth <= 0 || chart.ActualHeight <= 0) return;
         var shortPeriod = ShortOption.IsChecked == true;
         RecentOption.Content = shortPeriod ? "Последние 24 часа" : "Последние 7 дней";

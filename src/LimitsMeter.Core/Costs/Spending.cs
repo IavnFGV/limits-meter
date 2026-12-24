@@ -69,9 +69,10 @@ public sealed class Spending
         lock (gate) return rows.Values.Where(row => row.Service == service).Select(row => (long?)row.At).Min();
     }
 
+    /// <summary>The busiest first.</summary>
     public IReadOnlyList<string> Models(Service service)
     {
-        lock (gate) return [.. rows.Values.Where(row => row.Service == service).Select(row => row.Model).Distinct()];
+        lock (gate) return [.. rows.Values.Where(row => row.Service == service).GroupBy(row => row.Model).OrderByDescending(model => model.Sum(row => row.Tokens)).Select(model => model.Key)];
     }
 
     /// <summary>Every request by the price of its own day.</summary>
