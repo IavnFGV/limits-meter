@@ -22,6 +22,14 @@ public sealed partial class Meter
     /// <summary>What is known about an account, wherever it is shown.</summary>
     public AccountLimits? LimitsOf(Account account) => places.GetValueOrDefault((account.Service, account.Id))?.Limits;
 
+    /// <summary>Everything the widget shows now, on the cards and in the quick view, each group of limits apart.</summary>
+    internal IEnumerable<(Account Account, bool Other, ServiceLimits Limits, bool Grouped)> Seen() =>
+        from place in places.Values
+        where Shown.Contains(place.Account.Service) && (OnCard(place) || place.Account.Quick)
+        orderby place.Account.Service, !place.Account.Main
+        from other in place.Limits.Grouped ? new[] { false, true } : [false]
+        select (place.Account, other, place.Limits.GroupOf(other), place.Limits.Grouped);
+
     /// <summary>The accounts the user has now. Another one on a card brings its own numbers with it and is asked at once.</summary>
     public void Use(IReadOnlyList<Account> accounts)
     {
