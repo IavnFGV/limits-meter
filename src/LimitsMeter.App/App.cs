@@ -115,6 +115,11 @@ internal sealed partial class App : Application
         meter.Alert += text => { if (settings.Notifications) tray.Tell("Limits Meter", text); };
         meter.Changed += Told;
         meter.Changed += NoteLogins;
+        if (!demo)
+        {
+            var limitsFile = new LimitsFile(Path.Combine(folder, "limits.json"), meter);
+            meter.Changed += () => limitsFile.Save(); // A failure is no trouble of the widget: it is tried again at the next change.
+        }
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); };
