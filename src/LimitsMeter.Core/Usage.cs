@@ -10,13 +10,14 @@ namespace LimitsMeter.Core;
 /// Codex: app-server, request account/rateLimits/read. Claude: -p /usage, a built-in command that does not call the model.
 /// Antigravity: agy usage, also without a model.
 /// </summary>
-public sealed class Usage(string dataFolder, SignIns? signIns = null)
+public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null)
 {
     public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Every flag keeps the question free: no session, no tools, no user settings, and no money to spend.</summary>
     public const string ClaudeArguments = "-p /usage --output-format json --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly TimeSpan AccountWait = TimeSpan.FromSeconds(3);
+    private readonly Calls calls = calls ?? Calls.Nobody;
     private readonly Cli cli = new(dataFolder, signIns);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accounts = new();
 
@@ -40,17 +41,22 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null)
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
             try
             {
-                return service == Service.Codex ? (await ReadCodex(path, null, timeout.Token, accountOnly: true)).Account
-                    : await ClaudeAccount(path, null, timeout.Token);
+                return await calls.Follow($"account_{Name(service)}", async () => service == Service.Codex ? (await ReadCodex(path, null, timeout.Token, accountOnly: true)).Account
+                    : await ClaudeAccount(path, null, timeout.Token), Known);
             }
             catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return null; }
         }
     }
 
     /// <param name="home">Where another account is signed in; null is the usual sign-in of the program.</param>
-    public async Task<Reading> Read(Service service, CancellationToken stop = default, Home? home = null)
+    public async Task<Reading> Read(Service service, CancellationToken stop = default, Home? home = null) =>
+        (await calls.Follow($"poll_{Name(service)}", () => Ask(service, stop, home),
+            answer => (answer.Row.State.ToString(), answer.Row.State == ReadingState.Ok, answer.Why), often: true, home?.Folder ?? "")).Row;
+
+    /// <returns>Why: the kind of the failure, when the program has not answered at all.</returns>
+    private async Task<(Reading Row, string? Why)> Ask(Service service, CancellationToken stop, Home? home)
     {
-        if (Cli.Find(service) is not { } path) return new Reading(State: ReadingState.Missing);
+        if (Cli.Find(service) is not { } path) return (new Reading(State: ReadingState.Missing), null);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(40));
         try
@@ -62,10 +68,28 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null)
                 _ => await ReadAntigravity(path, home, limit.Token),
             };
             stop.ThrowIfCancellationRequested();
-            return row;
+            return (row, null);
         }
-        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return new Reading(); }
+        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return (new Reading(), error is OperationCanceledException ? "Timeout" : error.GetType().Name); }
     }
+
+    /// <summary>What the program says about its version. It is only for the journal.</summary>
+    public async Task<string?> VersionOf(Service service)
+    {
+        if (Cli.Find(service) is not { } path) return null;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        try
+        {
+            return await calls.Follow($"version_{Name(service)}", async () => Regex.Match(await cli.Run(path, "--version", null, limit.Token), @"\d{1,6}(\.\d{1,6}){1,3}(-[a-z]{1,10}(\.\d{1,6})?)?") is { Success: true, Value: var version } ? version : null,
+                version => (version ?? "Unknown", version != null, null));
+        }
+        catch (Exception error) when (CliFailure(error)) { return null; }
+    }
+
+    internal static string Name(Service service) => service.ToString().ToLowerInvariant();
+
+    /// <summary>Whose account it is stays here.</summary>
+    private static (string, bool, string?) Known(string? account) => (account == null ? "Unknown" : "Ok", true, null);
 
     // ------------------------------------------------------------------ Codex
     private async Task<Reading> ReadCodex(string path, Home? home, CancellationToken stop, bool accountOnly = false)
@@ -240,7 +264,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null)
         if (service != Service.Antigravity || row is not { State: ReadingState.Ok, Account: null } || Cli.Find(service) is not { } path) return row;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(8));
-        try { return row with { Account = await AntigravityLogin(path, home, limit.Token) }; }
+        try { return row with { Account = await calls.Follow("account_antigravity", () => AntigravityLogin(path, home, limit.Token), Known, who: home?.Folder ?? "") }; }
         catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return row; }
     }
 
@@ -328,12 +352,11 @@ public static class Activity
 {
     public static Dictionary<Service, long> Ages()
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var folders = new Dictionary<Service, string>
         {
             [Service.Codex] = Path.Combine(SignIns.Usual.Main(Service.Codex), "sessions"),
             [Service.Claude] = Path.Combine(SignIns.Usual.Main(Service.Claude), "projects"),
-            [Service.Antigravity] = Path.Combine(home, ".gemini", "antigravity-cli", "conversations"),
+            [Service.Antigravity] = Path.Combine(SignIns.Usual.Main(Service.Antigravity), ".gemini", "antigravity-cli", "conversations"),
         };
         var ages = new Dictionary<Service, long>();
         foreach (var (service, folder) in folders)

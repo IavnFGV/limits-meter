@@ -125,6 +125,19 @@ public sealed class Feedback
     public async Task SendAsync(byte[] report)
     {
         if (address == null) throw new InvalidOperationException();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        string? answer = null;
+        try { await SendAsync(address, report, code => answer = code); }
+        finally
+        {
+            var good = answer is "200" or "201";
+            journal.Add(new JournalEvent(Guid.NewGuid().ToString(), good ? "succeeded" : "failed", "feedback_send", good ? null : new EventError(answer ?? "NoAnswer", null, null),
+                Attributes: new() { ["ms"] = JsonSerializer.SerializeToElement(watch.ElapsedMilliseconds) }));
+        }
+    }
+
+    private async Task SendAsync(Uri address, byte[] report, Action<string> answered)
+    {
         using var body = new MultipartFormDataContent();
         var attachment = new ByteArrayContent(report);
         attachment.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
@@ -135,6 +148,7 @@ public sealed class Feedback
         try { response = await http.SendAsync(request); }
         catch (TaskCanceledException) { throw new SendException("Сервер не ответил вовремя."); }
         catch (HttpRequestException) { throw new SendException("Нет связи с сервером отзывов."); }
+        answered($"{(int)response.StatusCode}");
         using (response)
             switch (response.StatusCode)
             {

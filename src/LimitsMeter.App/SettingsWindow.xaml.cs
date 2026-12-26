@@ -14,6 +14,7 @@ internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownloa
 {
     /// <summary>The user has switched the animation off.</summary>
     public Func<bool>? Still { get; init; }
+    public Calls Calls { get; init; } = Calls.Nobody;
 }
 
 public partial class SettingsWindow : Window

@@ -12,7 +12,9 @@ public sealed record LogFolder(Service Service, string Path, ulong SignIn = 0, C
 /// <param name="variable">Reads the environment.</param>
 public sealed class SignIns(string user, Func<string, string?> variable)
 {
-    public static readonly SignIns Usual = new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetEnvironmentVariable);
+    /// <summary>LIMITS_METER_HOME is for repeating a failure beside the real sign-ins without reading them: docs/bench.md.</summary>
+    public static readonly SignIns Usual = new(Environment.GetEnvironmentVariable("LIMITS_METER_HOME") is { Length: > 0 } other ? Path.GetFullPath(other)
+        : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetEnvironmentVariable);
 
     public static ulong KeyOf(string folder) => LogReader.Key(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToLowerInvariant());
 

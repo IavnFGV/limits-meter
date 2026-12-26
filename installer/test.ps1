@@ -61,6 +61,8 @@ try {
     Check (-not $window.WaitForExit(15000)) 'and stays after the first answers'
     Check (-not (Find-Event $real '"operation":"(crash|window)"')) 'without an error in the journal'
     Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'it closes by itself'
+    foreach ($line in 'start', 'state', 'place', 'ready', 'exit') { Check (Find-Event $real "`"operation`":`"$line`"") "the journal tells: $line" }
+    Check (-not (Find-Event $real '0000000a|settings\.json')) 'and names no account and no file'
 
     '{"CodexName":"mine","Size":150}' | Set-Content "$demoData\settings.json" -Encoding ASCII
     'old' | Set-Content "$app\app\old-module.dll"
@@ -77,13 +79,13 @@ try {
     # A second start: the running widget comes forward. When it hangs, the second one says so.
     Add-Type -Namespace Test -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
     $window = Start-Widget
-    Check ((Run $exe '--demo') -eq 0 -and -not (Find-Event $demoData 'NotResponding')) 'a second start calls the running widget'
+    Check ((Run $exe '--demo') -eq 0 -and -not (Find-Event $real 'NotResponding')) 'a second start calls the running widget'
     [void][Test.Nt]::NtSuspendProcess($window.Handle)
     try {
         $second = Start-Process $exe '--demo' -PassThru
         $null = $second.Handle
         Wait-Window $second 'a second start speaks when the widget hangs'
-        Check (Find-Event $demoData 'NotResponding') 'and writes it to the journal'
+        Check (Find-Event $real 'NotResponding') 'and writes it to the journal'
     }
     finally {
         if ($second -and -not $second.HasExited) { $second.Kill() }
