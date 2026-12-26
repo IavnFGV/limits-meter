@@ -134,7 +134,7 @@ internal sealed class App : Application
         if (offer != null) (settings = offer).Save(settingsFile);
         Dress(this);
         feedback = FeedbackOf(info, journal);
-        updates = UpdatesOf(info, journal, demo);
+        updates = UpdatesOf(info, journal, demo) with { Still = () => settings.Paused };
         DispatcherUnhandledException += Failed;
 
         usage = new Usage(folder);
@@ -176,7 +176,11 @@ internal sealed class App : Application
             if (!tray.SetPeekKey(settings.PeekKey) && !demo) KeyBusy(settings.PeekKey);
             // One notification: the second one would take the place of the first.
             var news = new List<string>();
-            if (updates.Installer.TakeResult(updated) is var (version, problem)) news.Add(problem ?? $"Установлена версия {UpdatePage.Title(version)}.");
+            if (updates.Installer.TakeResult(updated) is var (version, problem))
+            {
+                if (problem == null) news.Add($"Установлена версия {UpdatePage.Title(version)}.");
+                else UpdateFailed(problem); // A window, not a notification: there the report can be sent.
+            }
             if (offer != null) news.Add(PastaNews(settings.Shown()[0]));
             if (news.Count > 0) tray.Tell("Limits Meter", string.Join("\n", news));
         };
@@ -355,7 +359,11 @@ internal sealed class App : Application
             async stop => { await Task.Delay(3000, stop); state = ReadingState.Ok; });
     }
 
-    private void Open(Section section)
+    private void Open(Section section) => SettingsWindow().Open(section);
+
+    private void UpdateFailed(string message) => SettingsWindow().UpdateFailed(message);
+
+    private SettingsWindow SettingsWindow()
     {
         if (settingsWindow == null)
         {
@@ -363,7 +371,7 @@ internal sealed class App : Application
                 meter.MeasuredShare, connections, Connect, Remove, updates, feedback, Shutdown);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
-        settingsWindow.Open(section);
+        return settingsWindow;
     }
 
     /// <summary>The choice works at once, also when it could not be saved.</summary>

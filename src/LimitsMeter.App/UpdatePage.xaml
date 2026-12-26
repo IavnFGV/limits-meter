@@ -16,6 +16,7 @@
                 <Button x:Name="DownloadButton" Click="Update" Style="{StaticResource Primary}" MinHeight="44" Padding="18,0" Margin="0,0,4,0"/>
                 <Button x:Name="CancelButton" Click="Cancel" Content="Отменить" VerticalAlignment="Center"/>
                 <Button x:Name="ManualButton" Click="Manual" Content="Скачать в браузере" VerticalAlignment="Center"/>
+                <Button x:Name="ReportButton" Click="Report" Content="Отправить отчёт" VerticalAlignment="Center"/>
                 <Button Click="OpenRelease" Content="Страница выпуска" VerticalAlignment="Center"/>
             </WrapPanel>
             <TextBlock x:Name="HowText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"

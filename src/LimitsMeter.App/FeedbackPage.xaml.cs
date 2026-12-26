@@ -28,6 +28,15 @@ public partial class FeedbackPage : UserControl
         Draw();
     }
 
+    /// <summary>Opens with the first words written. What the user has written already stays.</summary>
+    internal void Problem(string words)
+    {
+        ShowForm();
+        ProblemChoice.IsChecked = true;
+        if (string.IsNullOrWhiteSpace(MessageBox.Text)) MessageBox.Text = words + "\n";
+        MessageBox.CaretIndex = MessageBox.Text.Length;
+    }
+
     private void Draw()
     {
         if (feedback == null) return; // Still being created from XAML.
