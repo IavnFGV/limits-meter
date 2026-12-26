@@ -40,6 +40,8 @@ function Wait-Window($Process, $What) {
     Check (-not $Process.HasExited -and $Process.MainWindowHandle -ne [IntPtr]::Zero) $What
 }
 function Start-Widget { $process = Start-Process $exe '--demo' -PassThru; $null = $process.Handle; Wait-Window $process 'the widget is on the screen'; $process }
+# No journal yet means that nothing has happened.
+function Find-Event($Folder, $Pattern) { (Test-Path "$Folder\events.jsonl") -and [bool](Select-String -Path "$Folder\events.jsonl" -Pattern $Pattern -Quiet) }
 function Read-Worker { $line = $worker.StandardOutput.ReadLineAsync(); if (-not $line.Wait(60000)) { throw 'The updater did not answer' }; $line.Result }
 
 [void](New-Item "$demoData\updates" -ItemType Directory -Force)
@@ -57,7 +59,7 @@ try {
     $null = $window.Handle
     Wait-Window $window 'the widget starts with another account on its card'
     Check (-not $window.WaitForExit(15000)) 'and stays after the first answers'
-    Check (-not (Select-String -Path "$real\events.jsonl" -Pattern '"operation":"(crash|window)"' -Quiet -ErrorAction SilentlyContinue)) 'without an error in the journal'
+    Check (-not (Find-Event $real '"operation":"(crash|window)"')) 'without an error in the journal'
     Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'it closes by itself'
 
     '{"CodexName":"mine","Size":150}' | Set-Content "$demoData\settings.json" -Encoding ASCII
@@ -75,13 +77,13 @@ try {
     # A second start: the running widget comes forward. When it hangs, the second one says so.
     Add-Type -Namespace Test -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
     $window = Start-Widget
-    Check ((Run $exe '--demo') -eq 0 -and -not (Select-String -Path "$demoData\events.jsonl" -Pattern 'NotResponding' -Quiet -ErrorAction SilentlyContinue)) 'a second start calls the running widget'
+    Check ((Run $exe '--demo') -eq 0 -and -not (Find-Event $demoData 'NotResponding')) 'a second start calls the running widget'
     [void][Test.Nt]::NtSuspendProcess($window.Handle)
     try {
         $second = Start-Process $exe '--demo' -PassThru
         $null = $second.Handle
         Wait-Window $second 'a second start speaks when the widget hangs'
-        Check (Select-String -Path "$demoData\events.jsonl" -Pattern 'NotResponding' -Quiet) 'and writes it to the journal'
+        Check (Find-Event $demoData 'NotResponding') 'and writes it to the journal'
     }
     finally {
         if ($second -and -not $second.HasExited) { $second.Kill() }
