@@ -173,4 +173,4 @@ dotnet run --project src/LimitsMeter.App -- --demo
 .\package.ps1 -Fast
 ```
 
-How the code is laid out, how updates, prices, messages and the journal work, how to repeat a failure from a report and how to release: in the [Russian README](README.md).
+How the code is laid out, how updates, prices, messages and the journal work, how to repeat a failure from a report, what the widget costs the computer and how to release: in the [Russian README](README.md).

@@ -13,6 +13,7 @@ public sealed class Costs
     private readonly Func<long> clock;
     private readonly Calls calls;
     private long scanned, asked;
+    private readonly Dictionary<Service, DateOnly> strange = [];
 
     /// <summary>Raised where Refresh was called.</summary>
     public event Action? Changed;
@@ -32,7 +33,7 @@ public sealed class Costs
         if (Busy) return;
         var read = now - scanned >= (looking ? Often : Day);
         var today = Spending.DayOf(now);
-        var old = now - asked < TryAgain ? [] : LimitModel.Services.Where(service => prices.CheckedOn(service) < today).ToArray();
+        var old = now - asked < TryAgain ? [] : LimitModel.Services.Where(service => prices.CheckedOn(service) < today && strange.GetValueOrDefault(service) < today).ToArray();
         if (!read && old.Length == 0) return;
         Busy = true;
         Changed?.Invoke();
@@ -49,7 +50,11 @@ public sealed class Costs
                 asked = now;
                 var pages = await Task.WhenAll(old.Select(service => calls.Follow($"prices_{Usage.Name(service)}", () => page(Prices.Pages[service]),
                     text => text == null ? ("NoAnswer", false, null) : ("Ok", true, null))));
-                await Task.Run(() => { foreach (var (service, text) in old.Zip(pages)) if (text != null) prices.Learn(service, text, today); });
+                await Task.Run(() =>
+                {
+                    foreach (var (service, text) in old.Zip(pages))
+                        if (text != null && prices.Learn(service, text, today) == null) strange[service] = today; // It looks different now: in an hour it would be the same.
+                });
             }
         }
         finally

@@ -134,6 +134,20 @@ public sealed class SpendingTests : IDisposable
         await costs.Refresh(looking: false);
         Assert.Equal((8, 2), (asked.Count, scans)); // Only the two pages that have not been read today.
     }
+
+    [Fact]
+    public async Task A_page_with_prices_that_is_not_understood_waits_for_the_next_day()
+    {
+        var (now, asked) = (DateTimeOffset.Parse("2027-02-10T10:00:00Z").ToUnixTimeSeconds(), 0);
+        var costs = new Costs(new Spending(null), new Prices(), () => [], _ => { asked++; return Task.FromResult<string?>("<html>It looks different now</html>"); }, () => now);
+        await costs.Refresh(looking: false);
+        now += 3700;
+        await costs.Refresh(looking: false);
+        Assert.Equal(3, asked);
+        now += 86400;
+        await costs.Refresh(looking: false);
+        Assert.Equal(6, asked);
+    }
 }
 
 internal static class TestDatabase
