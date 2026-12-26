@@ -21,7 +21,6 @@ public partial class AccountRow : UserControl
         RemoveButton.Visibility = account.Main ? Visibility.Collapsed : Visibility.Visible;
         connection.Changed += DrawState;
         Account = account;
-        DrawState();
     }
 
     internal event Action<Account>? Changed;
@@ -53,6 +52,7 @@ public partial class AccountRow : UserControl
             (CardBox.IsChecked, CardBox.IsEnabled) = (value.OnCard, !value.OnCard); // It goes away when another one is chosen.
             (QuickBox.IsChecked, RechargeBox.SelectedIndex) = (value.Quick, (int)value.Recharge);
             drawing = false;
+            DrawState();
         }
     }
 
@@ -86,6 +86,7 @@ public partial class AccountRow : UserControl
             ConnectStep.Error => ("Программа не ответила. Проверьте интернет и нажмите ещё раз.", "Проверить снова"),
             _ => ("Проверяю…", (string?)null),
         };
+        if (Stranger) (text, button) = ($"Сейчас здесь другой аккаунт. Название «{account.Label}» было дано {account.Email}, поэтому чужие лимиты под ним не показаны. Если так и должно быть, подтвердите.", "Всё верно");
         StateText.Text = text;
         MainButton.Content = button;
         Show(MainButton, button != null);
@@ -95,9 +96,15 @@ public partial class AccountRow : UserControl
         Known?.Invoke();
     }
 
+    private bool Stranger => connection.Step == ConnectStep.Ready && account.Stranger(Email);
+
     private static void Show(UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
-    private void Act(object sender, RoutedEventArgs e) => _ = connection.Step == ConnectStep.SignIn ? connection.SignIn() : connection.Check();
+    private void Act(object sender, RoutedEventArgs e)
+    {
+        if (Stranger) Changed?.Invoke(account with { Email = Email });
+        else _ = connection.Step == ConnectStep.SignIn ? connection.SignIn() : connection.Check();
+    }
 
     private void Cancel(object sender, RoutedEventArgs e) => connection.Cancel();
 
@@ -113,6 +120,7 @@ public partial class AccountRow : UserControl
             Name = name != "" || account.Main ? name : account.Name, OnCard = CardBox.IsChecked == true,
             Quick = QuickBox.IsChecked == true, Recharge = (Recharge)Math.Max(0, RechargeBox.SelectedIndex),
         };
+        if (changed.Name != account.Name) changed = changed with { Email = null }; // A new name is given to whoever is here now.
         if (changed != account) Changed?.Invoke(changed);
     }
 }

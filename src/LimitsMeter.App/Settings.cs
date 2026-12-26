@@ -106,6 +106,15 @@ public sealed record Settings
 
     public Settings Without(Account account) => this with { Accounts = [.. Accounts.Where(item => (item.Service, item.Id) != (account.Service, account.Id))] };
 
+    /// <summary>Remembers whom every name belongs to, from the first answer after it was given. Null when there is nothing new.</summary>
+    public Settings? Learn(Func<Account, Reading?> now)
+    {
+        var result = this;
+        foreach (var account in AllAccounts())
+            if (account is { Name: not "", Email: null } && now(account) is { State: ReadingState.Ok, Account: { } email }) result = result.With(account with { Email = email });
+        return result == this ? null : result;
+    }
+
     public string EaterOf(Service service) => Core.Pasta.Rules.EaterOf(Of(service).Eater, service);
 
 

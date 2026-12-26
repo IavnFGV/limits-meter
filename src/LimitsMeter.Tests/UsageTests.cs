@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LimitsMeter.Core;
+using LimitsMeter.Core.Costs;
 
 namespace LimitsMeter.Tests;
 
@@ -62,6 +63,7 @@ public sealed class UsageTests : IDisposable
         Environment.SetEnvironmentVariable("APPDATA", work);
         Environment.SetEnvironmentVariable("LOCALAPPDATA", work);
         Environment.SetEnvironmentVariable("PATH", bin);
+        foreach (var name in new[] { "CODEX_HOME", "CLAUDE_CONFIG_DIR" }) Environment.SetEnvironmentVariable(name, null);
         var usage = new Usage(Path.Combine(work, "data"));
 
         var rows = await Read("good");
@@ -120,6 +122,27 @@ public sealed class UsageTests : IDisposable
             return await usage.ReadAll(LimitModel.Services);
         }
         static (double?, long?, double?, long?, ReadingState, string?) Fields(Reading row) => (row.Weekly, row.WeeklyReset, row.Short, row.ShortReset, row.State, row.Account);
+    }
+
+    /// <summary>A launcher had chosen another account, and its limits were shown under the name of the main one.</summary>
+    [Fact]
+    public async Task The_choice_of_a_launcher_does_not_change_the_main_account()
+    {
+        var bin = Directory.CreateDirectory(Path.Combine(work, "bin")).FullName;
+        File.WriteAllText(Path.Combine(bin, "claude.cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
+        Environment.SetEnvironmentVariable("PATH", bin);
+        Environment.SetEnvironmentVariable("FAKE_MODE", "good");
+        Environment.SetEnvironmentVariable("FAKE_CALLS", Path.Combine(work, "calls.txt"));
+        var usage = new Usage(Path.Combine(work, "data"), new SignIns(work, Environment.GetEnvironmentVariable));
+
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(work, ".claude-accounts", "second"));
+        Assert.Equal("claude@example.com", (await usage.Read(Service.Claude)).Account);
+        Assert.Equal("claude@example.com", (await usage.ReadAccounts())[Service.Claude]);
+        var added = Account.New(Service.Claude, "Работа");
+        Assert.Equal($"{added.Id}@example.com", (await usage.Read(Service.Claude, home: added.HomeIn(work))).Account);
+        // Whoever has moved the only sign-in elsewhere is still asked there.
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(work, "moved"));
+        Assert.Equal("moved@example.com", (await usage.Read(Service.Claude)).Account);
     }
 
     [Fact]

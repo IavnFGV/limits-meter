@@ -210,6 +210,8 @@ public sealed partial class Meter
         // Another account may have come to the card in the meantime: these numbers are not its own.
         var moved = asked.Where(place => !OnCard(place)).Select(place => place.Account.Service).ToArray();
         foreach (var service in moved) answers.Remove(service);
+        foreach (var place in asked)
+            if (answers.TryGetValue(place.Account.Service, out var answer)) answers[place.Account.Service] = place.Account.Check(answer);
         if (answers.Values.Any(answer => answer.State == ReadingState.Ok)) updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         Accept(answers, clock(), moved);
         if (!again) return;

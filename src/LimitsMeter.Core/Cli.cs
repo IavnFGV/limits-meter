@@ -1,11 +1,13 @@
 using System.Diagnostics;
 using System.Text;
+using LimitsMeter.Core.Costs;
 
 namespace LimitsMeter.Core;
 
 /// <summary>Finds the programs of the services and talks to them without a window.</summary>
-public sealed class Cli(string dataFolder)
+public sealed class Cli(string dataFolder, SignIns? signIns = null)
 {
+    private readonly SignIns signIns = signIns ?? SignIns.Usual;
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     public static string? Find(Service service)
@@ -36,9 +38,15 @@ public sealed class Cli(string dataFolder)
         // The widget has no console, so this one gets a window of its own.
         var start = new ProcessStartInfo(SystemFile("cmd.exe"), $"/d /s /c \"\"{path}\" {command}\"")
             { UseShellExecute = false, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) };
-        home?.Apply(start.Environment);
+        Prepare(start, home, SignIns.Usual);
         using var process = Process.Start(start);
         if (process != null) await Finish(process, stop);
+    }
+
+    private static void Prepare(ProcessStartInfo start, Home? home, SignIns signIns)
+    {
+        if (home != null) home.Apply(start.Environment);
+        else if (signIns.ClaudeOwn) start.Environment.Remove("CLAUDE_CONFIG_DIR");
     }
 
     /// <summary>Runs the official installer of the program without a window. True when the program is there afterwards.</summary>
@@ -90,7 +98,7 @@ public sealed class Cli(string dataFolder)
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = Utf8, StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8, // No byte order mark: it breaks JSON.
         };
-        home?.Apply(start.Environment);
+        Prepare(start, home, signIns);
         return new Conversation(Process.Start(start) ?? throw new InvalidOperationException("The program did not start"));
     }
 

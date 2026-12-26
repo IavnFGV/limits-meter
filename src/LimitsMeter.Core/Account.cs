@@ -8,7 +8,8 @@ public enum Recharge { Spent, Always, Off }
 /// <param name="Name">Given by the user; may be empty only for the main one.</param>
 /// <param name="OnCard">This one is shown by the card with the animation: exactly one of each service.</param>
 /// <param name="Quick">Has a row in the quick view.</param>
-public sealed record Account(Service Service, string Id = "", string Name = "", bool OnCard = false, bool Quick = true, Recharge Recharge = Recharge.Spent)
+/// <param name="Email">Whom the name was given to; null until the service has told.</param>
+public sealed record Account(Service Service, string Id = "", string Name = "", bool OnCard = false, bool Quick = true, Recharge Recharge = Recharge.Spent, string? Email = null)
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Main => Id == "";
@@ -16,6 +17,14 @@ public sealed record Account(Service Service, string Id = "", string Name = "", 
     public string Label => Name != "" ? Name : "основной";
 
     public static Account New(Service service, string name) => new(service, Guid.NewGuid().ToString("N")[..8], name);
+
+    /// <summary>The name promises whose numbers these are. Without a name whoever is signed in is the right one.</summary>
+    public bool Stranger(string? email) => Name != "" && Email != null && email != null && !string.Equals(Email, email, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Numbers of somebody else are never shown under this name.</summary>
+    public Reading Check(Reading answer) => answer.State != ReadingState.Ok || Name == "" || Email == null ? answer
+        : answer.Account == null ? new Reading() // Not known whose they are: as if there was no answer.
+        : Stranger(answer.Account) ? new Reading(State: ReadingState.Stranger, Observed: answer.Observed, Account: answer.Account) : answer;
 
     /// <summary>It becomes a part of a path, so nothing else is let through.</summary>
     public static bool ValidId(string? id) => id == "" || id is { Length: 8 } && id.All(char.IsAsciiHexDigitLower);

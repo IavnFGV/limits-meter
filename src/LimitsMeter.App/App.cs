@@ -210,7 +210,7 @@ internal sealed class App : Application
         eaterWindow.Activate();
     }
 
-    private void Repair(Account account) => Open(account.Main ? Section.Connect : Section.Accounts);
+    private void Repair(Account account) => Open(account.Main && meter.LimitsOf(account)?.Shown.Now.State != ReadingState.Stranger ? Section.Connect : Section.Accounts);
 
     private IReadOnlyList<MenuItem> ItemsOf(Service service)
     {
@@ -301,13 +301,19 @@ internal sealed class App : Application
     private Connection Connect(Service service, Usage usage)
     {
         var connection = meter.Demo ? Rehearsal(service)
-            : new Connection(service, () => Task.Run(() => usage.ReadNamed(service)), stop => Cli.Install(service, stop), stop => Cli.SignIn(service, stop: stop));
+            : new Connection(service, () => Task.Run(() => usage.ReadNamed(service)), stop => Cli.Install(service, stop), stop => { Forget(service, ""); return Cli.SignIn(service, stop: stop); });
         connection.Changed += () =>
         {
             // The widget learns at once what has been connected here.
             if (!meter.Demo && connection.Step == ConnectStep.Ready && meter.Model[service].Now.State != ReadingState.Ok) meter.RefreshNow();
         };
         return connection;
+    }
+
+    /// <summary>Whoever signs in now is the right one.</summary>
+    private void Forget(Service service, string id)
+    {
+        if (settings.AccountsOf(service).FirstOrDefault(account => account.Id == id) is { Email: not null } known) Change(settings.With(known with { Email = null }));
     }
 
     /// <summary>Its sign-in goes on also when the window with the settings is closed.</summary>
@@ -321,6 +327,7 @@ internal sealed class App : Application
             : new Connection(account.Service, () => Task.Run(() => usage.Read(account.Service, home: home)), stop => Cli.Install(account.Service, stop), async stop =>
             {
                 usage.Forget(home);
+                Forget(account.Service, account.Id);
                 await Cli.SignIn(account.Service, home, stop);
             });
         connection.Changed += () =>
@@ -395,8 +402,9 @@ internal sealed class App : Application
     private void NoteLogins()
     {
         if (costs == null || meter.Busy) return;
+        if (settings.Learn(account => meter.LimitsOf(account)?.GroupOf(false).Now) is { } learned) Change(learned);
         foreach (var account in settings.AllAccounts().Where(account => account.Service != Service.Antigravity))
-            if (meter.LimitsOf(account)?.GroupOf(false).Now is { State: ReadingState.Ok, Account: { } email, Observed: { } at }) costs.Saw(account.HomeIn(folder)?.Folder ?? SignIns.Usual.Main(account.Service), email, at);
+            if (meter.LimitsOf(account)?.GroupOf(false).Now is { State: ReadingState.Ok or ReadingState.Stranger, Account: { } email, Observed: { } at }) costs.Saw(account.HomeIn(folder)?.Folder ?? SignIns.Usual.Main(account.Service), email, at);
     }
 
     private void Told()
@@ -417,7 +425,7 @@ internal sealed class App : Application
         Open(Section.Connect);
     }
 
-    internal static bool Unconnected(ReadingState state) => state is ReadingState.Missing or ReadingState.SignIn or ReadingState.Old;
+    internal static bool Unconnected(ReadingState state) => state is ReadingState.Missing or ReadingState.SignIn or ReadingState.Old or ReadingState.Stranger;
 
     private void Note(EventError? error, string operation) =>
         journal.Add(new JournalEvent(Guid.NewGuid().ToString(), error == null ? "succeeded" : "failed", operation, error));
