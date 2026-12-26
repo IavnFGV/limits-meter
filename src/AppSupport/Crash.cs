@@ -15,7 +15,7 @@ namespace AppSupport;
 /// </summary>
 public static partial class Crash
 {
-    public const string Operation = "crash";
+    public const string Operation = "crash", Argument = "--rescue";
     private const int Days = 14, Most = 20;
     private const string Clr = ".NET Runtime", Fault = "Application Error", Hang = "Application Hang";
 
@@ -29,6 +29,13 @@ public static partial class Crash
             if (crash.ExceptionObject is Exception error) journal.Add(new JournalEvent($"crash:{Guid.NewGuid()}", "failed", Operation, Describe(error)));
             if (Interlocked.Exchange(ref told, 1) == 0) then?.Invoke();
         };
+    }
+
+    /// <summary>Starts this program again with Argument. This process is about to end, so another one talks to the user.</summary>
+    public static void Restart()
+    {
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!, Argument) { UseShellExecute = false })?.Dispose(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { }
     }
 
     /// <summary>The kind of the first cause, the first place that is not of .NET, and all places without file names.</summary>

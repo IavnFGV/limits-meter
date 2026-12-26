@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -46,8 +45,8 @@ internal sealed class App : Application
         var info = Info(demo);
         var journal = new Journal(info);
         // --rescue: the widget has just failed, perhaps at its start. Only the update and the message to the developer are offered.
-        var rescue = arguments.Contains("--rescue");
-        Crash.Watch(journal, demo || rescue ? null : Rescue);
+        var rescue = arguments.Contains(Crash.Argument);
+        Crash.Watch(journal, demo || rescue ? null : Crash.Restart);
         AnswerHere();
         if (rescue) return RescueWindow.Run(UpdatesOf(info, journal, demo), FeedbackOf(info, journal));
         var only = demo ? @"Local\LimitsMeter.Demo" : @"Local\LimitsMeter";
@@ -86,13 +85,6 @@ internal sealed class App : Application
     {
         var root = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!;
         return new(info, new UpdateChecker(info), new UpdateDownload(info, journal), new UpdateInstall(info, journal, root, demo));
-    }
-
-    /// <summary>This process is about to end, so another one talks to the user.</summary>
-    private static void Rescue()
-    {
-        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--rescue") { UseShellExecute = false })?.Dispose(); }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { }
     }
 
     /// <summary>The look of all windows.</summary>
@@ -137,7 +129,7 @@ internal sealed class App : Application
             costsCheck.Tick += async (_, _) => { costsCheck.Interval = TimeSpan.FromMinutes(30); await costs.Refresh(looking: false); };
             costsCheck.Start();
         }
-        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Core.Activity.Ages),
+        meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
             history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder)))) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Use(settings.AllAccounts());
