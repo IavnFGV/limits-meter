@@ -153,7 +153,7 @@ internal sealed partial class HistoryWindow : Window
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            if (!closed) MessageBox.Show(this, $"Не удалось перенести замеры.\n{error.Message}", title, MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!closed) MessageBox.Show(this, "Не удалось перенести замеры: файл истории занят или закрыт для записи. Закройте программы, в которых он открыт, и попробуйте ещё раз.", title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally { if (!closed) AssignLegacy.IsEnabled = true; }
     }

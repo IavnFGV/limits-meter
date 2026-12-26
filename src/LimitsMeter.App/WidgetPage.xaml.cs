@@ -113,7 +113,7 @@ public partial class WidgetPage : UserControl
         try { Autostart.On = AutostartBox.IsChecked == true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            ProblemText.Text = "Windows не разрешила изменить автозапуск.";
+            ProblemText.Text = "Windows не разрешила изменить автозапуск. Возможно, это запретил администратор компьютера, спросите у него.";
         }
         drawing = true;
         AutostartBox.IsChecked = Autostart.On;

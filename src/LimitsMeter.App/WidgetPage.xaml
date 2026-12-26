@@ -21,7 +21,7 @@
             <TextBlock Text="Горячая клавиша быстрого просмотра" FontWeight="SemiBold" Margin="0,14,0,6"/>
             <ComboBox x:Name="PeekKeyBox" Width="180" HorizontalAlignment="Left" SelectionChanged="Edited" AutomationProperties.Name="Горячая клавиша быстрого просмотра"/>
             <TextBlock Text="Показывает простой вид рядом с часами на 5 секунд." TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
-            <TextBlock x:Name="PeekKeyWarning" Visibility="Collapsed" Text="Сочетание занято или недоступно. Выберите другое либо откройте быстрый просмотр из трея."
+            <TextBlock x:Name="PeekKeyWarning" Visibility="Collapsed" Text="Сочетание занято или недоступно. Выберите другое или откройте быстрый просмотр из меню значка у часов."
                        TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Warning}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
 
             <TextBlock Text="Размер" FontWeight="SemiBold" Margin="0,20,0,6"/>
