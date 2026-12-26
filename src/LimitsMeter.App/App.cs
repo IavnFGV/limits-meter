@@ -1,6 +1,5 @@
 using System.IO;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Threading;
 using AppSupport;
@@ -10,7 +9,7 @@ using LimitsMeter.Core.Costs;
 namespace LimitsMeter.App;
 
 /// <summary>Starts the widget and holds everything together.</summary>
-internal sealed partial class App : Application
+internal sealed class App : Application
 {
     private const string InstallId = "{B4C5A0D7-52A4-4B7E-8B5D-1B7D0F1C6E92}";
     private readonly string folder, settingsFile;
@@ -43,25 +42,76 @@ internal sealed partial class App : Application
         // --demo 3 starts with the third sample.
         var demo = arguments.Contains("--demo");
         var sample = demo && int.TryParse(arguments.ElementAtOrDefault(Array.IndexOf(arguments, "--demo") + 1), out var number) ? number : 1;
+        var info = Info(demo);
+        var journal = new Journal(info);
+        // --rescue: the widget has just failed, perhaps at its start. Only the update and the message to the developer are offered.
+        var rescue = arguments.Contains(Crash.Argument);
+        Crash.Watch(journal, demo || rescue ? null : Crash.Restart);
+        AnswerHere();
+        if (rescue) return RescueWindow.Run(UpdatesOf(info, journal, demo), FeedbackOf(info, journal));
         var only = demo ? @"Local\LimitsMeter.Demo" : @"Local\LimitsMeter";
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Show", out var first);
         if (!first)
         {
-            show.Set(); // The one that already runs comes forward.
-            return 0;
+            if (Comes(show, only + ".Shown")) return 0; // The one that already runs has come forward.
+            if (EventWaitHandle.TryOpenExisting(only + ".Shown", out var there))
+            {
+                there.Dispose();
+                journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "start", new EventError("NotResponding", null, null)));
+                return RescueWindow.Run(UpdatesOf(info, journal, demo), FeedbackOf(info, journal), hung: true);
+            }
+            // It was just leaving: this one takes its place.
         }
+        using var shown = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Shown");
         // The installer asks exactly this process to leave, also when the widget is hidden.
         using var leave = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\LimitsMeter.Exit.{Environment.ProcessId}");
-        var app = new App(demo ? sample : 0, arguments.Contains("--updated"));
-        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(app.ShowWidget), null, -1, executeOnlyOnce: false);
+        var app = new App(demo ? sample : 0, arguments.Contains("--updated"), info, journal);
+        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => { app.ShowWidget(); shown.Set(); }), null, -1, executeOnlyOnce: false);
         ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, executeOnlyOnce: true);
         return app.Run();
+    }
+
+    /// <summary>Asks the widget that already runs to come forward. False when its window does not answer.</summary>
+    private static bool Comes(EventWaitHandle show, string answer)
+    {
+        // Builds up to 0022 do not answer at all, so nothing can be said about them.
+        if (!EventWaitHandle.TryOpenExisting(answer, out var shown)) { show.Set(); return true; }
+        using (shown)
+        {
+            shown.Reset(); // A late answer to somebody before.
+            show.Set();
+            return shown.WaitOne(TimeSpan.FromSeconds(15)); // Perhaps it is still starting.
+        }
     }
 
     private static string DataFolder(bool demo)
     {
         var usual = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Path.GetTempPath(), "LimitsMeter");
         return demo ? Path.Combine(usual, "demo") : usual;
+    }
+
+    /// <summary>
+    /// From the very beginning answers come back to this thread. The message loop would arrange it only later,
+    /// and what is asked while the widget is being built would be drawn from another thread and end the program.
+    /// </summary>
+    internal static void AnswerHere() => SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+
+    private static AppInfo Info(bool demo) =>
+        AppInfo.From(Assembly.GetExecutingAssembly(), "limits-meter", "IavnFGV/limits-meter", "LimitsMeter", DataFolder(demo), InstallId);
+
+    private static Feedback FeedbackOf(AppInfo info, Journal journal) => new(info, journal, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+
+    private static Updates UpdatesOf(AppInfo info, Journal journal, bool demo)
+    {
+        var root = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!;
+        return new(info, new UpdateChecker(info), new UpdateDownload(info, journal), new UpdateInstall(info, journal, root, demo));
+    }
+
+    /// <summary>The look of all windows.</summary>
+    internal static void Dress(Application app)
+    {
+        foreach (var theme in new[] { "Dark", "Styles" })
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/LimitsMeter;component/Themes/{theme}.xaml") });
     }
 
     private static int Check(string file)
@@ -72,23 +122,19 @@ internal sealed partial class App : Application
     }
 
     /// <param name="sample">Number of the first demo sample, 0 for real data.</param>
-    private App(int sample, bool updated)
+    private App(int sample, bool updated, AppInfo info, Journal journal)
     {
         var demo = sample > 0;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        folder = DataFolder(demo);
+        this.journal = journal;
+        folder = info.DataFolder;
         settingsFile = Path.Combine(folder, "settings.json");
         settings = Settings.Load(settingsFile);
         var offer = settings.OfferPasta();
         if (offer != null) (settings = offer).Save(settingsFile);
-        foreach (var theme in new[] { "Dark", "Styles" })
-            Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/LimitsMeter;component/Themes/{theme}.xaml") });
-
-        var info = AppInfo.From(Assembly.GetExecutingAssembly(), "limits-meter", "IavnFGV/limits-meter", "LimitsMeter", folder, InstallId);
-        journal = new Journal(info);
-        feedback = new Feedback(info, journal, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
-        var root = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!;
-        updates = new Updates(info, new UpdateChecker(info), new UpdateDownload(info, journal), new UpdateInstall(info, journal, root, demo));
+        Dress(this);
+        feedback = FeedbackOf(info, journal);
+        updates = UpdatesOf(info, journal, demo);
         DispatcherUnhandledException += Failed;
 
         usage = new Usage(folder);
@@ -124,7 +170,6 @@ internal sealed partial class App : Application
         window.Closed += (_, _) => Shutdown();
         Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); };
         SessionEnding += (_, _) => Shutdown();
-        // Not here: before the message loop runs, answers would come back on another thread.
         Startup += (_, _) =>
         {
             if (settings.WidgetVisible) window.Show();
@@ -380,8 +425,7 @@ internal sealed partial class App : Application
     /// <summary>One failed action should not take the widget away. A stream of failures means it is of no use any more.</summary>
     private void Failed(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        var place = e.Exception.StackTrace?.Split('\n').Select(line => OwnFrame().Match(line)).FirstOrDefault(match => match.Success)?.Groups[1].Value;
-        Note(new EventError(e.Exception.GetType().Name, place, null), "window");
+        Note(Crash.Describe(e.Exception), "window");
         faults.Enqueue(DateTime.UtcNow);
         while (DateTime.UtcNow - faults.Peek() > TimeSpan.FromSeconds(30)) faults.Dequeue();
         if (faults.Count >= 10 || e.Exception is OutOfMemoryException or TypeLoadException)
@@ -391,7 +435,4 @@ internal sealed partial class App : Application
         }
         e.Handled = true;
     }
-
-    [GeneratedRegex(@"((?:LimitsMeter|AppSupport)\.[\w.<>`]+)\(")]
-    private static partial Regex OwnFrame();
 }

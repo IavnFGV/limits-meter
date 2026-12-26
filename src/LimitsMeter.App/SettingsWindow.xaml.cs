@@ -21,17 +21,33 @@ public partial class SettingsWindow : Window
         WidgetScreen.Use(current, apply, peekKeyAvailable, share);
         ConnectScreen.Use(connections);
         AccountsScreen.Use(current, apply, connect, remove);
+        Use(updates, feedback, exit);
+        Closed += (_, _) =>
+        {
+            ConnectScreen.Stop();
+            AccountsScreen.Stop();
+        };
+    }
+
+    /// <summary>Without the widget: only what helps when it does not work.</summary>
+    internal SettingsWindow(Updates updates, Feedback feedback, Action exit)
+    {
+        InitializeComponent();
+        foreach (var section in new[] { Section.Widget, Section.Connect, Section.Accounts }) ((UIElement)Navigation.Items[(int)section]).Visibility = Visibility.Collapsed;
+        rescue = true;
+        Use(updates, feedback, exit);
+    }
+
+    private readonly bool rescue;
+
+    private void Use(Updates updates, Feedback feedback, Action exit)
+    {
         UpdateScreen.Use(updates, exit);
         UpdateScreen.Changed += () => NewDot.Visibility = updates.Checker.State == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
         FeedbackScreen.Use(feedback);
         VersionText.Text = $"Версия {UpdatePage.Title(updates.App.Version)}";
         SourceInitialized += (_, _) => Native.DarkTitle(new WindowInteropHelper(this).Handle);
-        Closed += (_, _) =>
-        {
-            UpdateScreen.Stop();
-            ConnectScreen.Stop();
-            AccountsScreen.Stop();
-        };
+        Closed += (_, _) => UpdateScreen.Stop();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
 
@@ -46,6 +62,7 @@ public partial class SettingsWindow : Window
     /// <summary>The same choices are in the menu of the widget.</summary>
     internal void Redraw()
     {
+        if (rescue) return;
         WidgetScreen.Draw();
         AccountsScreen.Draw();
     }

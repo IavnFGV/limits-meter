@@ -40,6 +40,8 @@ function Wait-Window($Process, $What) {
     Check (-not $Process.HasExited -and $Process.MainWindowHandle -ne [IntPtr]::Zero) $What
 }
 function Start-Widget { $process = Start-Process $exe '--demo' -PassThru; $null = $process.Handle; Wait-Window $process 'the widget is on the screen'; $process }
+# No journal yet means that nothing has happened.
+function Find-Event($Folder, $Pattern) { (Test-Path "$Folder\events.jsonl") -and [bool](Select-String -Path "$Folder\events.jsonl" -Pattern $Pattern -Quiet) }
 function Read-Worker { $line = $worker.StandardOutput.ReadLineAsync(); if (-not $line.Wait(60000)) { throw 'The updater did not answer' }; $line.Result }
 
 [void](New-Item "$demoData\updates" -ItemType Directory -Force)
@@ -49,6 +51,16 @@ try {
     Check ((Get-ItemProperty $runKey).LimitsMeter -eq "`"$exe`"") 'it will start together with Windows'
     Check ((Run $exe @('--check', "`"$work\accounts.txt`"")) -eq 0 -and @(Get-Content "$work\accounts.txt").Count -eq 3) 'it can ask every service'
     Get-Content "$work\accounts.txt" | Out-Host
+
+    # A usual start, not the demo. Another account is on the card, so the first question is asked before the window is there.
+    $real = "$env:LOCALAPPDATA\LimitsMeter"
+    '{"Introduced":true,"PastaOffered":true,"Accounts":[{"Service":"Codex","Id":"","Name":"a"},{"Service":"Codex","Id":"0000000a","Name":"b","OnCard":true}]}' | Set-Content "$real\settings.json" -Encoding ASCII
+    $window = Start-Process $exe -PassThru
+    $null = $window.Handle
+    Wait-Window $window 'the widget starts with another account on its card'
+    Check (-not $window.WaitForExit(15000)) 'and stays after the first answers'
+    Check (-not (Find-Event $real '"operation":"(crash|window)"')) 'without an error in the journal'
+    Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'it closes by itself'
 
     '{"CodexName":"mine","Size":150}' | Set-Content "$demoData\settings.json" -Encoding ASCII
     'old' | Set-Content "$app\app\old-module.dll"
@@ -61,6 +73,23 @@ try {
     Check ((Guard '-Stop') -eq 64 -and -not $window.HasExited) 'nothing is stopped when the list has changed'
     [IO.File]::WriteAllLines($snapshot, [string[]]@($seen))
     Check ((Guard '-Stop') -eq 0 -and $window.WaitForExit(1000) -and $window.ExitCode -eq 0) 'after consent the widget leaves by itself'
+
+    # A second start: the running widget comes forward. When it hangs, the second one says so.
+    Add-Type -Namespace Test -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
+    $window = Start-Widget
+    Check ((Run $exe '--demo') -eq 0 -and -not (Find-Event $demoData 'NotResponding')) 'a second start calls the running widget'
+    [void][Test.Nt]::NtSuspendProcess($window.Handle)
+    try {
+        $second = Start-Process $exe '--demo' -PassThru
+        $null = $second.Handle
+        Wait-Window $second 'a second start speaks when the widget hangs'
+        Check (Find-Event $demoData 'NotResponding') 'and writes it to the journal'
+    }
+    finally {
+        if ($second -and -not $second.HasExited) { $second.Kill() }
+        [void][Test.Nt]::NtResumeProcess($window.Handle)
+    }
+    Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'the widget goes on and closes'
 
     # The way of the button in the updates window, without downloading.
     $window = Start-Widget
