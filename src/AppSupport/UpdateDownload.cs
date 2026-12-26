@@ -44,6 +44,7 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
         var part = target + ".part";
         var info = part + ".json";
         var operation = "update_download";
+        var watch = Stopwatch.StartNew();
         try
         {
             Directory.CreateDirectory(folder);
@@ -60,12 +61,15 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
             if (!File.Exists(target))
             {
                 operation = "update_download";
+                watch.Restart();
+                Log("begin", "succeeded", what: operation); // It takes long: a report must show where it has stopped.
                 var previous = ReadPartial(info);
                 var offset = File.Exists(part) ? new FileInfo(part).Length : 0;
                 if (previous?.Hash != hash || offset > Limit || offset > previous.Total)
                     offset = 0;
                 await Receive(version, file, part, info, hash, offset, previous, progress, cancel).ConfigureAwait(false);
-                Log(operation, "succeeded");
+                Log(operation, "succeeded", ms: watch.ElapsedMilliseconds);
+                watch.Restart();
             }
             operation = "update_verify";
             var candidate = File.Exists(target) ? target : part;
@@ -83,19 +87,19 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
             }
             if (candidate == part) File.Move(part, target);
             File.Delete(info);
-            Log(operation, "succeeded");
+            Log(operation, "succeeded", ms: watch.ElapsedMilliseconds);
             return new VerifiedUpdate(version, target, hash);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            Log(operation, "cancelled");
+            Log(operation, "cancelled", ms: watch.ElapsedMilliseconds);
             throw;
         }
         catch (Exception error) when (error is IOException or HttpRequestException or UnauthorizedAccessException or OperationCanceledException)
         {
             var failure = error as UpdateException ?? (error is HttpRequestException or HttpIOException or OperationCanceledException
                 ? Interrupted() : new UpdateException(error.GetType().Name, "Не удалось сохранить установщик. Проверьте место на диске и попробуйте ещё раз."));
-            Log(operation, "failed", failure.Kind);
+            Log(operation, "failed", failure.Kind, watch.ElapsedMilliseconds);
             throw failure;
         }
 
@@ -278,6 +282,7 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
     private static UpdateException NoSpace() => new("DiskSpace", "На диске не хватает места для установщика.");
     private static UpdateException BadSums() => new("Checksums", "В выпуске нет контрольной суммы для этого установщика.");
     private static UpdateException Interrupted() => new("Interrupted", "Скачивание прервалось. Нажмите «Продолжить».");
-    private void Log(string operation, string status, string? kind = null) =>
-        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), status, operation, kind == null ? null : new EventError(kind, null, null)));
+    private void Log(string operation, string status, string? kind = null, long? ms = null, string? what = null) =>
+        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), status, operation, kind == null ? null : new EventError(kind, null, null),
+            Attributes: ms != null ? new() { ["ms"] = JsonSerializer.SerializeToElement(ms) } : what != null ? new() { ["what"] = JsonSerializer.SerializeToElement(what) } : null));
 }

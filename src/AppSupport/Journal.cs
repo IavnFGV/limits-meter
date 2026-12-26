@@ -22,6 +22,8 @@ public sealed class Journal(AppInfo app)
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
     private const int Keep = 500;
+    /// <summary>Added to the attributes of every line, for example the number of this start of the program.</summary>
+    public IReadOnlyDictionary<string, object> Marks { get; init; } = new Dictionary<string, object>();
     private readonly object gate = new();
     private readonly string path = Path.Combine(app.DataFolder, "events.jsonl");
 
@@ -30,6 +32,8 @@ public sealed class Journal(AppInfo app)
         item = item with
         {
             Build = app.Version.Released ? app.Version.Build : null,
+            Attributes = Marks.Count == 0 ? item.Attributes : (item.Attributes ?? []).Concat(Marks.Select(mark => KeyValuePair.Create(mark.Key, JsonSerializer.SerializeToElement(mark.Value))))
+                .DistinctBy(field => field.Key).ToDictionary(field => field.Key, field => field.Value),
             UserMessage = Cut(item.UserMessage, 5000),
             Error = item.Error is { } failed
                 ? new EventError(Cut(failed.Type, 200), Cut(failed.Message, 10_000), Cut(failed.Traceback, 60_000)) : null,

@@ -48,7 +48,8 @@ public partial class UpdatePage : UserControl
     private async Task CheckAsync()
     {
         if (transfer != null || installing) return;
-        var check = updates!.Checker.CheckAsync();
+        var checker = updates!.Checker;
+        var check = updates.Calls.Follow("update_check", async () => { await checker.CheckAsync(); return checker.State; }, state => (state.ToString(), state != UpdateState.Failed, null));
         (verified, problem, progress) = (null, null, default);
         Draw();
         await check;

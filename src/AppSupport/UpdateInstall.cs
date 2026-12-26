@@ -56,6 +56,7 @@ public sealed class UpdateInstall(AppInfo app, Journal journal, string root, boo
         {
             if (!CanInstall) throw Failure("NotInstalled");
             CheckOtherCopies();
+            var watch = Stopwatch.StartNew();
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
@@ -79,7 +80,7 @@ public sealed class UpdateInstall(AppInfo app, Journal journal, string root, boo
             {
                 var reply = await Reply(process);
                 if (reply != "READY") throw Failure(reply);
-                Log("update_verify", null);
+                Log("update_verify", null, ms: watch.ElapsedMilliseconds);
                 return process;
             }
             catch
@@ -190,8 +191,9 @@ public sealed class UpdateInstall(AppInfo app, Journal journal, string root, boo
     /// <summary>Whether the window of the installation was shown. The update does not depend on it.</summary>
     public void WindowShown(string? error) => Log("update_window", error);
 
-    private void Log(string operation, string? error, string? message = null, string? story = null) => journal.Add(new JournalEvent(Guid.NewGuid().ToString(),
-        error == null ? "succeeded" : "failed", operation, error == null ? null : new EventError(error, message, story)));
+    private void Log(string operation, string? error, string? message = null, string? story = null, long? ms = null) => journal.Add(new JournalEvent(Guid.NewGuid().ToString(),
+        error == null ? "succeeded" : "failed", operation, error == null ? null : new EventError(error, message, story),
+        Attributes: ms == null ? null : new() { ["ms"] = System.Text.Json.JsonSerializer.SerializeToElement(ms) }));
 
     private static UpdateException Failure(string? kind) => kind?.Split(':')[0] switch
     {

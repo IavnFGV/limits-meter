@@ -14,6 +14,9 @@ public enum Scene { Engine, Pasta }
 /// <param name="Eater">Who eats in the pasta scene; empty is the usual one of the service.</param>
 public sealed record Look(string Name, string Color, bool Shown, Scene Scene, string Eater);
 
+/// <summary>Whether the file with the settings could be used. In all other cases they are the usual ones.</summary>
+public enum SettingsFile { Read, None, Broken, Locked }
+
 /// <summary>Where the widget stood, in pixels of the screen.</summary>
 public sealed record Place(int Left, int Top);
 
@@ -185,16 +188,29 @@ public sealed record Settings
         return Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value);
     }
 
-    public static Settings Load(string path)
+    public static Settings Load(string path) => Load(path, out _);
+
+    public static Settings Load(string path, out SettingsFile file)
     {
+        file = SettingsFile.Read;
         try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Json)?.Checked() ?? new(); }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            file = SettingsFile.None;
+            return new();
+        }
         catch (JsonException)
         {
+            file = SettingsFile.Broken;
             try { File.Move(path, path + ".broken", overwrite: true); } // Somebody may want to repair it.
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             return new();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return new(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            file = SettingsFile.Locked;
+            return new();
+        }
     }
 
     /// <summary>The old file stays whole until the new one is ready. False when nothing has been saved.</summary>

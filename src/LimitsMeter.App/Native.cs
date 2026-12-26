@@ -75,6 +75,19 @@ internal static class Native
         return string.Join(" | ", all.Order(StringComparer.Ordinal));
     }
 
+    /// <summary>Sizes and scales, without places: "2560x1440 150%, 1920x1080 100%".</summary>
+    public static string Screens()
+    {
+        var all = new List<string>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr _, ref Box box, IntPtr _) =>
+        {
+            var dots = GetDpiForMonitor(monitor, 0, out var across, out _) == 0 ? across : 96;
+            all.Add($"{box.Right - box.Left}x{box.Bottom - box.Top} {dots * 100 / 96}%");
+            return true;
+        }, IntPtr.Zero);
+        return string.Join(", ", all.Order(StringComparer.Ordinal));
+    }
+
     /// <summary>Is this point in the right half of its screen?</summary>
     public static bool OnRight(int x, int y)
     {
@@ -161,6 +174,7 @@ internal static class Native
     public static Dot Cursor() => GetCursorPos(out var dot) ? dot : default;
 
     private delegate bool MonitorFound(IntPtr monitor, IntPtr canvas, ref Box box, IntPtr data);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint across, out uint down);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int across, int down);
     [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr to, IntPtr one, IntPtr two, int mode);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr item);

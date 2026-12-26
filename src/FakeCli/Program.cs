@@ -1,7 +1,27 @@
 using System.Text.Json;
 
-// Stands in for codex, claude and agy in the tests.
-var mode = Environment.GetEnvironmentVariable("FAKE_MODE");
+// Stands in for codex, claude and agy in the tests and in scripts/bench.ps1.
+var service = Environment.GetEnvironmentVariable("FAKE_NAME") ?? args switch
+{
+    ["app-server", ..] => "codex",
+    ["usage", ..] or ["login", "--status"] => "agy",
+    _ => "claude",
+};
+var mode = Of("FAKE_MODE");
+if (args is ["--version"])
+{
+    Console.WriteLine($"{service} 1.2.3 (fake)");
+    return 0;
+}
+if (int.TryParse(Of("FAKE_DELAY"), out var delay)) Thread.Sleep(delay);
+if (mode == "hang") Thread.Sleep(Timeout.Infinite); // Whoever asked has to give up.
+if (mode == "error")
+{
+    Console.Error.WriteLine("Error: no answer");
+    return 1;
+}
+// One service may behave in its own way: FAKE_MODE_CLAUDE is stronger than FAKE_MODE.
+string? Of(string name) => Environment.GetEnvironmentVariable($"{name}_{service.ToUpperInvariant()}") ?? Environment.GetEnvironmentVariable(name);
 // Another account has a folder of its own, and its name is the name of the folder.
 var own = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR")
     ?? (Environment.GetEnvironmentVariable("AGY_CLI_FORCE_FILE_TOKEN_STORAGE") == "true" ? Environment.GetEnvironmentVariable("USERPROFILE") : null);
@@ -11,6 +31,7 @@ if (args is ["login", "--status"])
     Console.WriteLine($"Signed in as {name ?? "antigravity"}@example.com (Google OAuth).");
     return 0;
 }
+if (args[0] == "login") return 0; // The window for the sign-in closes at once.
 if (args[0] == "app-server")
 {
     string? deferredAccount = null;
@@ -79,7 +100,7 @@ if (args[0] == "auth")
     });
     return 0;
 }
-File.AppendAllText(Environment.GetEnvironmentVariable("FAKE_CALLS")!, string.Join(' ', args) + "\n");
+if (Environment.GetEnvironmentVariable("FAKE_CALLS") is { Length: > 0 } calls) File.AppendAllText(calls, string.Join(' ', args) + "\n");
 Console.WriteLine(mode switch
 {
     "login" => """{"is_error":true,"num_turns":0,"total_cost_usd":0,"result":"Not logged in"}""",

@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using AppSupport;
 using LimitsMeter.Core;
 using LimitsMeter.Core.Costs;
+using Microsoft.Win32;
 
 namespace LimitsMeter.App;
 
@@ -14,6 +15,9 @@ internal sealed class App : Application
     private const string InstallId = "{B4C5A0D7-52A4-4B7E-8B5D-1B7D0F1C6E92}";
     private readonly string folder, settingsFile;
     private readonly Journal journal;
+    private readonly RunLog log;
+    private readonly Calls calls;
+    private readonly SettingsFile settingsState;
     private readonly Feedback feedback;
     private readonly Updates updates;
     private readonly Meter meter;
@@ -43,32 +47,60 @@ internal sealed class App : Application
         var demo = arguments.Contains("--demo");
         var sample = demo && int.TryParse(arguments.ElementAtOrDefault(Array.IndexOf(arguments, "--demo") + 1), out var number) ? number : 1;
         var info = Info(demo);
-        var journal = new Journal(info);
+        // The demo writes there too: a report from it must tell what has happened to the real widget.
+        var journal = new Journal(info with { DataFolder = DataFolder(demo: false) }) { Marks = RunLog.Marks(demo) };
         // --rescue: the widget has just failed, perhaps at its start. Only the update and the message to the developer are offered.
         var rescue = arguments.Contains(Crash.Argument);
         Crash.Watch(journal, demo || rescue ? null : Crash.Restart);
+        var (log, updated) = (new RunLog(journal), arguments.Contains("--updated"));
+        log.Start(rescue ? "rescue" : demo ? "demo" : updated ? "updated" : "usual", rescue ? "program" : updated ? "update" : RunLog.WithWindows() ? "windows" : "person");
         AnswerHere();
-        if (rescue) return RescueWindow.Run(UpdatesOf(info, journal, demo), FeedbackOf(info, journal));
-        var only = demo ? @"Local\LimitsMeter.Demo" : @"Local\LimitsMeter";
+        var here = LockName(OwnFolder);
+        if (rescue) return Rescue(hung: false);
+        var only = demo ? here + ".Demo" : here;
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Show", out var first);
         if (!first)
         {
-            if (Comes(show, only + ".Shown")) return 0; // The one that already runs has come forward.
+            if (Comes(show, only + ".Shown")) // The one that already runs has come forward.
+            {
+                log.Leave("already_running");
+                log.Exit();
+                return 0;
+            }
             if (EventWaitHandle.TryOpenExisting(only + ".Shown", out var there))
             {
                 there.Dispose();
                 journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "start", new EventError("NotResponding", null, null)));
-                return RescueWindow.Run(UpdatesOf(info, journal, demo), FeedbackOf(info, journal), hung: true);
+                return Rescue(hung: true);
             }
             // It was just leaving: this one takes its place.
         }
         using var shown = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Shown");
         // The installer asks exactly this process to leave, also when the widget is hidden.
         using var leave = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\LimitsMeter.Exit.{Environment.ProcessId}");
-        var app = new App(demo ? sample : 0, arguments.Contains("--updated"), info, journal);
+        var app = new App(demo ? sample : 0, updated, info, journal, log);
         ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => { app.ShowWidget(); shown.Set(); }), null, -1, executeOnlyOnce: false);
-        ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, executeOnlyOnce: true);
+        ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(() => app.Leave("installer")), null, -1, executeOnlyOnce: true);
         return app.Run();
+
+        int Rescue(bool hung)
+        {
+            var code = RescueWindow.Run(UpdatesOf(info, journal, demo) with { Calls = new(log.Tell) }, FeedbackOf(info, journal), log, here, hung);
+            log.Exit();
+            return code;
+        }
+    }
+
+    /// <summary>For repeating a failure: another folder is another widget, which runs beside the usual one. See docs/bench.md.</summary>
+    private static string? OwnFolder => Environment.GetEnvironmentVariable("LIMITS_METER_DATA") is { Length: > 0 } folder ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) : null;
+
+    internal static string LockName(string? folder) => @"Local\LimitsMeter" + (folder == null ? ""
+        : "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(folder.ToUpperInvariant())))[..16]);
+
+    private void Leave(string why)
+    {
+        log.Leave(why);
+        Shutdown();
     }
 
     /// <summary>Asks the widget that already runs to come forward. False when its window does not answer.</summary>
@@ -86,7 +118,7 @@ internal sealed class App : Application
 
     private static string DataFolder(bool demo)
     {
-        var usual = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Path.GetTempPath(), "LimitsMeter");
+        var usual = OwnFolder ?? Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? Path.GetTempPath(), "LimitsMeter");
         return demo ? Path.Combine(usual, "demo") : usual;
     }
 
@@ -122,28 +154,29 @@ internal sealed class App : Application
     }
 
     /// <param name="sample">Number of the first demo sample, 0 for real data.</param>
-    private App(int sample, bool updated, AppInfo info, Journal journal)
+    private App(int sample, bool updated, AppInfo info, Journal journal, RunLog log)
     {
         var demo = sample > 0;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        this.journal = journal;
+        (this.journal, this.log, calls) = (journal, log, new Calls(log.Tell));
         folder = info.DataFolder;
         settingsFile = Path.Combine(folder, "settings.json");
-        settings = Settings.Load(settingsFile);
+        settings = Settings.Load(settingsFile, out settingsState);
         var offer = settings.OfferPasta();
         if (offer != null) (settings = offer).Save(settingsFile);
+        log.State(settings, settingsState);
         Dress(this);
         feedback = FeedbackOf(info, journal);
-        updates = UpdatesOf(info, journal, demo) with { Still = () => settings.Paused };
+        updates = UpdatesOf(info, journal, demo) with { Still = () => settings.Paused, Calls = calls };
         DispatcherUnhandledException += Failed;
 
-        usage = new Usage(folder);
+        usage = new Usage(folder, calls: calls);
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         if (!demo)
         {
             var spending = new Spending(Path.Combine(folder, "spending.csv"));
             costs = new Costs(spending, new Prices(Path.Combine(folder, "prices.json")),
-                () => CostFolders(spending), Costs.ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                () => CostFolders(spending), Costs.ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), calls);
             foreach (var service in new[] { Service.Codex, Service.Claude }) costs.Recall(SignIns.Usual.Main(service), history!.AllSamples(service), SecondAccount(service));
             // Not at once: the start of Windows is busy enough. Then it asks often, but works once a day.
             costsCheck.Tick += async (_, _) => { costsCheck.Interval = TimeSpan.FromMinutes(30); await costs.Refresh(looking: false); };
@@ -168,11 +201,17 @@ internal sealed class App : Application
         }
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
-        Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); };
-        SessionEnding += (_, _) => Shutdown();
+        Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); SystemEvents.PowerModeChanged -= Slept; SystemEvents.SessionSwitch -= Locked; SystemEvents.DisplaySettingsChanged -= ScreensChanged; log.Exit(); };
+        SessionEnding += (_, _) => Leave("windows");
+        SystemEvents.PowerModeChanged += Slept;
+        SystemEvents.SessionSwitch += Locked;
+        SystemEvents.DisplaySettingsChanged += ScreensChanged;
         Startup += (_, _) =>
         {
+            window.ContentRendered += (_, _) => log.Ready();
             if (settings.WidgetVisible) window.Show();
+            else log.Ready();
+            _ = Task.Run(async () => { log.Place(folder); if (!demo) foreach (var service in settings.Shown()) await usage.VersionOf(service); });
             if (!tray.SetPeekKey(settings.PeekKey) && !demo) KeyBusy(settings.PeekKey);
             // One notification: the second one would take the place of the first.
             var news = new List<string>();
@@ -305,7 +344,7 @@ internal sealed class App : Application
     private Connection Connect(Service service, Usage usage)
     {
         var connection = meter.Demo ? Rehearsal(service)
-            : new Connection(service, () => Task.Run(() => usage.ReadNamed(service)), stop => Cli.Install(service, stop), stop => { Forget(service, ""); return Cli.SignIn(service, stop: stop); });
+            : new Connection(service, () => Task.Run(() => usage.ReadNamed(service)), stop => Install(service, stop), stop => { Forget(service, ""); return SignIn(service, null, stop); });
         connection.Changed += () =>
         {
             // The widget learns at once what has been connected here.
@@ -313,6 +352,24 @@ internal sealed class App : Application
         };
         return connection;
     }
+
+    private Task<bool> Install(Service service, CancellationToken stop) =>
+        calls.Follow($"install_{RunLog.Name(service)}", () => Cli.Install(service, stop), done => (done ? "Ok" : "NotInstalled", done, null));
+
+    private Task SignIn(Service service, Home? home, CancellationToken stop) =>
+        calls.Follow($"sign_in_{RunLog.Name(service)}", async () => { await Cli.SignIn(service, home, stop); return true; }, _ => ("Closed", true, null), who: home?.Folder ?? "");
+
+    private void Slept(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.StatusChange) log.Session(e.Mode == PowerModes.Suspend ? "sleep" : "wake");
+    }
+
+    private void Locked(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock) log.Session(e.Reason == SessionSwitchReason.SessionLock ? "lock" : "unlock");
+    }
+
+    private void ScreensChanged(object? sender, EventArgs e) => log.ScreensChanged();
 
     /// <summary>Whoever signs in now is the right one.</summary>
     private void Forget(Service service, string id)
@@ -328,11 +385,11 @@ internal sealed class App : Application
         if (otherConnections.TryGetValue(key, out var known)) return known;
         var home = account.HomeIn(folder)!;
         var connection = meter.Demo ? Rehearsal(account.Service, ReadingState.SignIn, "work@example.com")
-            : new Connection(account.Service, () => Task.Run(() => usage.Read(account.Service, home: home)), stop => Cli.Install(account.Service, stop), async stop =>
+            : new Connection(account.Service, () => Task.Run(() => usage.Read(account.Service, home: home)), stop => Install(account.Service, stop), async stop =>
             {
                 usage.Forget(home);
                 Forget(account.Service, account.Id);
-                await Cli.SignIn(account.Service, home, stop);
+                await SignIn(account.Service, home, stop);
             });
         connection.Changed += () =>
         {
@@ -368,7 +425,7 @@ internal sealed class App : Application
         if (settingsWindow == null)
         {
             settingsWindow = new SettingsWindow(() => settings, Change, () => tray.ActivePeekKey == settings.PeekKey,
-                meter.MeasuredShare, connections, Connect, Remove, updates, feedback, Shutdown);
+                meter.MeasuredShare, connections, Connect, Remove, updates, feedback, () => Leave("update"));
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         return settingsWindow;
@@ -380,6 +437,7 @@ internal sealed class App : Application
         if (value.PeekKey != settings.PeekKey && !tray.SetPeekKey(value.PeekKey)) KeyBusy(value.PeekKey);
         if (value.Paused != settings.Paused) meter.Pause(value.Paused);
         settings = value;
+        log.State(value, settingsState);
         meter.UsualShare = value.BoilerShare / 100.0;
         meter.Use(value.AllAccounts());
         window.Use(value);
@@ -423,9 +481,10 @@ internal sealed class App : Application
             var row = meter.Model[service].Now;
             lines.Add($"{service}{(meter.GroupOf(service) is { } group ? $" ({group})" : "")}: неделя {CardText.Percent(row.Weekly)}, 5 ч {CardText.Percent(row.Short)}");
             if (meter.Demo || meter.Busy || row.State == states[(int)service]) continue;
-            // Only which program and what kind of answer. Never the numbers or the text of it.
+            // How the program has answered is written by Calls. That the answer was of another account is found out only by the meter.
+            var stranger = row.State == ReadingState.Stranger;
+            if (stranger || states[(int)service] == ReadingState.Stranger) Note(stranger ? new EventError(row.State.ToString(), null, null) : null, $"name_{RunLog.Name(service)}");
             states[(int)service] = row.State;
-            Note(row.State == ReadingState.Ok ? null : new EventError(row.State.ToString(), null, null), $"poll_{service}".ToLowerInvariant());
         }
         tray.Tip(string.Join("\n", lines));
         if (meter.Demo || settings.Introduced || !meter.Shown.All(service => Unconnected(meter.Model[service].Now.State))) return;

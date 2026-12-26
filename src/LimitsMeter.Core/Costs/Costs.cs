@@ -11,6 +11,7 @@ public sealed class Costs
     private readonly Func<IEnumerable<LogFolder>> folders;
     private readonly Func<Uri, Task<string?>> page;
     private readonly Func<long> clock;
+    private readonly Calls calls;
     private long scanned, asked;
 
     /// <summary>Raised where Refresh was called.</summary>
@@ -20,8 +21,8 @@ public sealed class Costs
     public bool Known => scanned > 0;
 
     /// <param name="page">Text of an official page with prices, null when it could not be read.</param>
-    public Costs(Spending spending, Prices prices, Func<IEnumerable<LogFolder>> folders, Func<Uri, Task<string?>> page, Func<long> clock) =>
-        (this.spending, this.prices, this.folders, this.page, this.clock) = (spending, prices, folders, page, clock);
+    public Costs(Spending spending, Prices prices, Func<IEnumerable<LogFolder>> folders, Func<Uri, Task<string?>> page, Func<long> clock, Calls? calls = null) =>
+        (this.spending, this.prices, this.folders, this.page, this.clock, this.calls) = (spending, prices, folders, page, clock, calls ?? Calls.Nobody);
 
     /// <summary>Once a day is enough while nobody looks: programs keep their logs for weeks.</summary>
     /// <param name="looking">Somebody looks at the sums now.</param>
@@ -39,14 +40,15 @@ public sealed class Costs
         {
             if (read)
             {
-                await Task.Run(() => spending.Scan(folders(), now));
+                await calls.Follow("costs_scan", () => Task.Run(() => { spending.Scan(folders(), now); return true; }), _ => ("Ok", true, null), often: true);
                 scanned = now;
                 Changed?.Invoke(); // The sums need not wait for the network.
             }
             if (old.Length > 0)
             {
                 asked = now;
-                var pages = await Task.WhenAll(old.Select(service => page(Prices.Pages[service])));
+                var pages = await Task.WhenAll(old.Select(service => calls.Follow($"prices_{Usage.Name(service)}", () => page(Prices.Pages[service]),
+                    text => text == null ? ("NoAnswer", false, null) : ("Ok", true, null))));
                 await Task.Run(() => { foreach (var (service, text) in old.Zip(pages)) if (text != null) prices.Learn(service, text, today); });
             }
         }
