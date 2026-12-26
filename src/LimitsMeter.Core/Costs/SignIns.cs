@@ -111,8 +111,16 @@ public sealed class ClaudeSessions
     private readonly Dictionary<string, List<(long At, ulong SignIn)>> entered = [];
     private readonly Dictionary<string, HashSet<ulong>> present = [];
 
-    public ClaudeSessions(IEnumerable<string> homes)
+    private readonly string[] homes;
+    private bool read;
+
+    public ClaudeSessions(IEnumerable<string> homes) => this.homes = [.. homes];
+
+    /// <summary>Not before somebody asks: while the logs have nothing new, these lists are not needed.</summary>
+    private void Read()
     {
+        if (read) return;
+        read = true;
         foreach (var home in homes)
         {
             var key = SignIns.KeyOf(home);
@@ -157,6 +165,7 @@ public sealed class ClaudeSessions
     public ulong Of(string? session, long at)
     {
         if (session == null) return 0;
+        Read();
         if (entered.TryGetValue(session, out var marks))
         {
             var last = marks.FindLastIndex(mark => mark.At <= at);

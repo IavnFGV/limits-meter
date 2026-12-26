@@ -20,6 +20,8 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private readonly Calls calls = calls ?? Calls.Nobody;
     private readonly Cli cli = new(dataFolder, signIns);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accounts = new();
+    private readonly SignIns signIns = signIns ?? SignIns.Usual;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime, long, string Name)> signedIn = new();
 
     public async Task<Dictionary<Service, Reading>> ReadAll(IReadOnlyList<Service> services, CancellationToken stop = default)
     {
@@ -177,7 +179,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
             {
                 using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 waiting.CancelAfter(AccountWait);
-                try { return row with { Account = await ClaudeAccount(path, home, waiting.Token) }; }
+                try { return row with { Account = await ClaudeAccountOnce(path, home, waiting.Token) }; }
                 catch (Exception error) when (CliFailure(error)) { }
                 return row;
             }
@@ -185,6 +187,22 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         var status = Parse(await cli.Run(path, "auth status", home, stop));
         var signedOut = status is { } known && known.TryGetProperty("loggedIn", out var signedIn) && signedIn.ValueKind == JsonValueKind.False;
         return new Reading(State: signedOut ? ReadingState.SignIn : ReadingState.Error);
+    }
+
+    /// <summary>
+    /// Every start of the program reads its whole file of hundreds of megabytes, so it is asked for the name again only when the file with the sign-in has changed.
+    /// Only the time and the size of that file are looked at.
+    /// </summary>
+    private async Task<string?> ClaudeAccountOnce(string path, Home? home, CancellationToken stop)
+    {
+        var folder = home?.Folder ?? signIns.Main(Service.Claude);
+        var file = new FileInfo(Path.Combine(folder, ".credentials.json"));
+        if (!file.Exists) return await ClaudeAccount(path, home, stop); // Signed in in some other way: there is nothing to tell a change by.
+        var stamp = (file.LastWriteTimeUtc, file.Length);
+        if (signedIn.TryGetValue(folder, out var known) && (known.Item1, known.Item2) == stamp) return known.Name;
+        if (await ClaudeAccount(path, home, stop) is not { } name) return null;
+        signedIn[folder] = (stamp.LastWriteTimeUtc, stamp.Length, name);
+        return name;
     }
 
     private async Task<string?> ClaudeAccount(string path, Home? home, CancellationToken stop) =>
@@ -269,7 +287,11 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     }
 
     /// <summary>After a sign-in it may be somebody else.</summary>
-    public void Forget(Home home) => accounts.TryRemove(home.Folder, out _);
+    public void Forget(Home home)
+    {
+        accounts.TryRemove(home.Folder, out _);
+        signedIn.TryRemove(home.Folder, out _);
+    }
 
     /// <summary>The limits of its own models, Gemini, and in Other those of the models of other companies, which are counted separately.</summary>
     public static Reading FromAntigravity(JsonElement answer)

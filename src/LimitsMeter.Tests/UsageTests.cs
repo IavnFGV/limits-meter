@@ -64,7 +64,7 @@ public sealed class UsageTests : IDisposable
         Environment.SetEnvironmentVariable("LOCALAPPDATA", work);
         Environment.SetEnvironmentVariable("PATH", bin);
         foreach (var name in new[] { "CODEX_HOME", "CLAUDE_CONFIG_DIR" }) Environment.SetEnvironmentVariable(name, null);
-        var usage = new Usage(Path.Combine(work, "data"));
+        var usage = new Usage(Path.Combine(work, "data"), new SignIns(work, Environment.GetEnvironmentVariable));
 
         var rows = await Read("good");
         Assert.Equal((55, 1798059660, 0, 1797534079, ReadingState.Ok, "codex@example.com"), Fields(rows[Service.Codex]));
@@ -143,6 +143,44 @@ public sealed class UsageTests : IDisposable
         // Whoever has moved the only sign-in elsewhere is still asked there.
         Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", Path.Combine(work, "moved"));
         Assert.Equal("moved@example.com", (await usage.Read(Service.Claude)).Account);
+    }
+
+    /// <summary>Every start of the real program reads hundreds of megabytes.</summary>
+    [Fact]
+    public async Task Who_is_signed_in_to_Claude_is_asked_again_only_after_a_change()
+    {
+        var bin = Directory.CreateDirectory(Path.Combine(work, "bin")).FullName;
+        File.WriteAllText(Path.Combine(bin, "claude.cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
+        Environment.SetEnvironmentVariable("PATH", bin);
+        Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", null);
+        Environment.SetEnvironmentVariable("FAKE_CALLS", Path.Combine(work, "calls.txt"));
+        var usage = new Usage(Path.Combine(work, "data"), new SignIns(work, Environment.GetEnvironmentVariable));
+        var keys = Path.Combine(Directory.CreateDirectory(Path.Combine(work, ".claude")).FullName, ".credentials.json");
+
+        Assert.Equal("claude@example.com", await Read("good"));
+        Assert.Null(await Read("unknown-account")); // Without the file there is nothing to see a change by.
+        File.WriteAllText(keys, "a");
+        Assert.Equal("claude@example.com", await Read("good"));
+        Assert.Equal("claude@example.com", await Read("unknown-account")); // Not asked.
+        File.WriteAllText(keys, "another");
+        Assert.Null(await Read("unknown-account"));
+        Assert.Equal("claude@example.com", await Read("good")); // An answer without a name is not kept.
+
+        var home = Account.New(Service.Claude, "Работа").HomeIn(work)!;
+        Directory.CreateDirectory(home.Folder);
+        File.WriteAllText(Path.Combine(home.Folder, ".credentials.json"), "a");
+        Assert.NotNull(await Read("good", home));
+        Assert.NotNull(await Read("unknown-account", home));
+        usage.Forget(home);
+        Assert.Null(await Read("unknown-account", home));
+
+        async Task<string?> Read(string mode, Home? home = null)
+        {
+            Environment.SetEnvironmentVariable("FAKE_MODE", mode);
+            var row = await usage.Read(Service.Claude, home: home);
+            Assert.Equal(ReadingState.Ok, row.State);
+            return row.Account;
+        }
     }
 
     [Fact]
