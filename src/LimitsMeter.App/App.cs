@@ -70,7 +70,7 @@ internal sealed class App : Application
             if (EventWaitHandle.TryOpenExisting(only + ".Shown", out var there))
             {
                 there.Dispose();
-                journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "start", new EventError("NotResponding", null, null)));
+                journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "second_start", new EventError("NotResponding", null, null)));
                 return Rescue(hung: true);
             }
             // It was just leaving: this one takes its place.
