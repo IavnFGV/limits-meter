@@ -53,15 +53,35 @@ internal sealed class App : Application
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Show", out var first);
         if (!first)
         {
-            show.Set(); // The one that already runs comes forward.
-            return 0;
+            if (Comes(show, only + ".Shown")) return 0; // The one that already runs has come forward.
+            if (EventWaitHandle.TryOpenExisting(only + ".Shown", out var there))
+            {
+                there.Dispose();
+                journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "start", new EventError("NotResponding", null, null)));
+                return RescueWindow.Run(UpdatesOf(info, journal, demo), FeedbackOf(info, journal), hung: true);
+            }
+            // It was just leaving: this one takes its place.
         }
+        using var shown = new EventWaitHandle(false, EventResetMode.AutoReset, only + ".Shown");
         // The installer asks exactly this process to leave, also when the widget is hidden.
         using var leave = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\LimitsMeter.Exit.{Environment.ProcessId}");
         var app = new App(demo ? sample : 0, arguments.Contains("--updated"), info, journal);
-        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(app.ShowWidget), null, -1, executeOnlyOnce: false);
+        ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => { app.ShowWidget(); shown.Set(); }), null, -1, executeOnlyOnce: false);
         ThreadPool.RegisterWaitForSingleObject(leave, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, executeOnlyOnce: true);
         return app.Run();
+    }
+
+    /// <summary>Asks the widget that already runs to come forward. False when its window does not answer.</summary>
+    private static bool Comes(EventWaitHandle show, string answer)
+    {
+        // Builds up to 0022 do not answer at all, so nothing can be said about them.
+        if (!EventWaitHandle.TryOpenExisting(answer, out var shown)) { show.Set(); return true; }
+        using (shown)
+        {
+            shown.Reset(); // A late answer to somebody before.
+            show.Set();
+            return shown.WaitOne(TimeSpan.FromSeconds(15)); // Perhaps it is still starting.
+        }
     }
 
     private static string DataFolder(bool demo)

@@ -72,6 +72,23 @@ try {
     [IO.File]::WriteAllLines($snapshot, [string[]]@($seen))
     Check ((Guard '-Stop') -eq 0 -and $window.WaitForExit(1000) -and $window.ExitCode -eq 0) 'after consent the widget leaves by itself'
 
+    # A second start: the running widget comes forward. When it hangs, the second one says so.
+    Add-Type -Namespace Test -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
+    $window = Start-Widget
+    Check ((Run $exe '--demo') -eq 0 -and -not (Select-String -Path "$demoData\events.jsonl" -Pattern 'NotResponding' -Quiet -ErrorAction SilentlyContinue)) 'a second start calls the running widget'
+    [void][Test.Nt]::NtSuspendProcess($window.Handle)
+    try {
+        $second = Start-Process $exe '--demo' -PassThru
+        $null = $second.Handle
+        Wait-Window $second 'a second start speaks when the widget hangs'
+        Check (Select-String -Path "$demoData\events.jsonl" -Pattern 'NotResponding' -Quiet) 'and writes it to the journal'
+    }
+    finally {
+        if ($second -and -not $second.HasExited) { $second.Kill() }
+        [void][Test.Nt]::NtResumeProcess($window.Handle)
+    }
+    Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'the widget goes on and closes'
+
     # The way of the button in the updates window, without downloading.
     $window = Start-Widget
     $file = "$work\update.exe"
