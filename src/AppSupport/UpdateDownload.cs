@@ -131,12 +131,12 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
             if (start == 0 && response.StatusCode != HttpStatusCode.OK)
                 throw Interrupted();
             if (start == 0 && response.Content.Headers.ContentRange != null)
-                throw new UpdateException("Size", "Сервер прислал неверный диапазон установщика.");
+                throw new UpdateException("Size", "GitHub прислал не тот файл. Попробуйте ещё раз или скачайте установщик в браузере.");
             if (response.Content.Headers.ContentEncoding.Count > 0)
-                throw new UpdateException("Encoding", "Сервер прислал установщик в неожиданном формате.");
+                throw new UpdateException("Encoding", "GitHub прислал не тот файл. Попробуйте ещё раз или скачайте установщик в браузере.");
             var total = start == 0 ? response.Content.Headers.ContentLength : ResumeTotal(response, start, previous!);
             if (total is <= 0 or > Limit)
-                throw new UpdateException("Size", "Сервер указал неверный размер установщика.");
+                throw new UpdateException("Size", "GitHub прислал не тот файл. Попробуйте ещё раз или скачайте установщик в браузере.");
             if (start == 0)
             {
                 File.Delete(info);
@@ -163,7 +163,7 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
                     var read = await Read(input, buffer, cancel).ConfigureAwait(false);
                     if (read == 0) break;
                     if (done + read > (total ?? Limit))
-                        throw new UpdateException("Size", "Сервер прислал лишние данные. Скачайте установщик ещё раз.");
+                        throw new UpdateException("Size", "GitHub прислал не тот файл. Попробуйте ещё раз или скачайте установщик в браузере.");
                     if (done + read - start > space) throw NoSpace();
                     await output.WriteAsync(buffer.AsMemory(0, read), cancel).ConfigureAwait(false);
                     done += read;
@@ -242,7 +242,7 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
                 url = next;
             }
         }
-        throw new UpdateException("Redirect", "GitHub перенаправил скачивание на неожиданный адрес.");
+        throw new UpdateException("Redirect", "GitHub направил скачивание на чужой адрес, поэтому оно остановлено. Скачайте установщик в браузере.");
     }
 
     private static async Task<int> Read(Stream input, byte[] buffer, CancellationToken cancel)
@@ -279,8 +279,8 @@ public sealed class UpdateDownload(AppInfo app, Journal journal, HttpMessageHand
     }
 
     private static long AvailableSpace(string folder) => new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace;
-    private static UpdateException NoSpace() => new("DiskSpace", "На диске не хватает места для установщика.");
-    private static UpdateException BadSums() => new("Checksums", "В выпуске нет контрольной суммы для этого установщика.");
+    private static UpdateException NoSpace() => new("DiskSpace", "На диске не хватает места для установщика. Освободите место и попробуйте ещё раз.");
+    private static UpdateException BadSums() => new("Checksums", "В этом выпуске нечем проверить установщик, поэтому он не скачан. Напишите об этом разработчику.");
     private static UpdateException Interrupted() => new("Interrupted", "Скачивание прервалось. Нажмите «Продолжить».");
     private void Log(string operation, string status, string? kind = null, long? ms = null, string? what = null) =>
         journal.Add(new JournalEvent(Guid.NewGuid().ToString(), status, operation, kind == null ? null : new EventError(kind, null, null),

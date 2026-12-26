@@ -447,7 +447,7 @@ internal sealed class App : Application
         return value.Save(settingsFile);
     }
 
-    private void KeyBusy(string letter) => tray.Tell("Limits Meter", $"Не удалось включить Ctrl+Alt+{letter}: сочетание занято или недоступно. Быстрый просмотр доступен из меню трея.");
+    private void KeyBusy(string letter) => tray.Tell("Limits Meter", $"Не удалось включить Ctrl+Alt+{letter}: сочетание занято или недоступно. Быстрый просмотр есть в меню значка у часов.");
 
     /// <summary>Runs beside the window. Who is signed in to the folders of launchers can be learned only from the folders.</summary>
     private IEnumerable<LogFolder> CostFolders(Spending spending)
