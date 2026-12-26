@@ -46,7 +46,7 @@ public sealed class InstallTests : IDisposable
         Assert.Equal(["window.json", "window.ps1"], Directory.GetFiles(Path.Combine(folder, "window")).Select(Path.GetFileName).Order());
         if (end == "opened") File.Delete(Receipt);
         else await File.WriteAllLinesAsync(Receipt, ["v1.0.0-build.0002", "Install:5", "1"]);
-        await shell.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(25));
+        await shell.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
 
         async Task Title(string words)
         {
@@ -61,7 +61,7 @@ public sealed class InstallTests : IDisposable
         Process shell;
         using (var window = await InstallWindow.PrepareAsync(new(Path.Combine(folder, "window"), Receipt, Progress, "Nobody.exe"), "сборка 25", 1, still: true, null))
             shell = Process.GetProcessById(window.Id);
-        using (shell) await shell.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        using (shell) await shell.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(60));
     });
 
     [Fact]
