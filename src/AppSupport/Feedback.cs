@@ -25,11 +25,14 @@ public sealed class Feedback
     private readonly HttpClient http;
     private readonly Uri? address;
     private readonly string? key;
+    // Asked once: a new failure of this program would end it.
+    private readonly Lazy<IReadOnlyList<JournalEvent>> windows;
 
     public Feedback(AppInfo app, Journal journal, string? settings, HttpMessageHandler? handler = null)
     {
         (this.app, this.journal) = (app, journal);
         http = Support.Http(app, handler, TimeSpan.FromMinutes(2));
+        windows = new(() => Failures(app.Asset + ".exe"));
         try
         {
             if (settings == null || !File.Exists(settings)) return;
@@ -44,11 +47,14 @@ public sealed class Feedback
                                           or KeyNotFoundException or InvalidOperationException or UriFormatException or ArgumentNullException) { }
     }
 
+    /// <summary>What Windows has written down about this program; replaced in tests.</summary>
+    internal Func<string, IReadOnlyList<JournalEvent>> Failures { get; init; } = Crash.FromWindows;
+
     public bool CanSend => address != null;
 
     public static bool Fits(byte[] report) => report.Length <= MaxReport;
 
-    /// <summary>The whole report: the user's words and pictures, versions and outcomes from the journal. Nothing else is added.</summary>
+    /// <summary>The whole report: the user's words and pictures, versions, outcomes from the journal and failures of this program known to Windows. Nothing else is added.</summary>
     /// <param name="pictures">PNG, JPEG or WebP, in the order of the screen. Names of the files are never sent.</param>
     public byte[] Build(bool problem, string text, string? contact, IReadOnlyList<byte[]>? pictures = null)
     {
@@ -70,7 +76,7 @@ public sealed class Feedback
         using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
         {
             Write("report-hub/envelope.json", JsonSerializer.Serialize(envelope, Readable));
-            Write("report-hub/events.jsonl", journal.Read());
+            Write("report-hub/events.jsonl", Crash.Join(journal.Read(), windows.Value));
             for (var i = 0; i < pictures.Count; i++)
             {
                 using var entry = zip.CreateEntry($"{PictureFolder}{i + 1:00}.{Extension(pictures[i])}", CompressionLevel.NoCompression).Open();

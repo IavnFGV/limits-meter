@@ -50,6 +50,16 @@ try {
     Check ((Run $exe @('--check', "`"$work\accounts.txt`"")) -eq 0 -and @(Get-Content "$work\accounts.txt").Count -eq 3) 'it can ask every service'
     Get-Content "$work\accounts.txt" | Out-Host
 
+    # A usual start, not the demo. Another account is on the card, so the first question is asked before the window is there.
+    $real = "$env:LOCALAPPDATA\LimitsMeter"
+    '{"Introduced":true,"PastaOffered":true,"Accounts":[{"Service":"Codex","Id":"","Name":"a"},{"Service":"Codex","Id":"0000000a","Name":"b","OnCard":true}]}' | Set-Content "$real\settings.json" -Encoding ASCII
+    $window = Start-Process $exe -PassThru
+    $null = $window.Handle
+    Wait-Window $window 'the widget starts with another account on its card'
+    Check (-not $window.WaitForExit(15000)) 'and stays after the first answers'
+    Check (-not (Select-String -Path "$real\events.jsonl" -Pattern '"operation":"(crash|window)"' -Quiet -ErrorAction SilentlyContinue)) 'without an error in the journal'
+    Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'it closes by itself'
+
     '{"CodexName":"mine","Size":150}' | Set-Content "$demoData\settings.json" -Encoding ASCII
     'old' | Set-Content "$app\app\old-module.dll"
     $window = Start-Widget
