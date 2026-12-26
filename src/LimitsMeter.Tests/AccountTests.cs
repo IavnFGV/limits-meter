@@ -51,6 +51,41 @@ public sealed class AccountTests
     }
 
     [Fact]
+    public void Numbers_of_somebody_else_are_not_shown_under_a_name()
+    {
+        Answer("main", 87, 17, "other@example.com");
+        Answer("работа", 90, 80, "WORK@example.com");
+        var meter = Create();
+        var (named, work) = (Main with { OnCard = true, Email = "ira@example.com" }, Work with { Email = "work@example.com" });
+        meter.Use([named, work]);
+        meter.Tick();
+        var row = meter.Model[Service.Codex].Now;
+        Assert.Equal((ReadingState.Stranger, null, null), (row.State, row.Weekly, row.Short));
+        Assert.Contains("аккаунт сменился", meter.TextOf(Service.Codex, "Codex").Note);
+        Assert.Equal(90, meter.LimitsOf(work)!.Shown.Now.Weekly); // Letters of an e-mail may be of any size.
+
+        meter.Use([named with { Email = "other@example.com" }, work]); // Confirmed: asked at once.
+        Assert.Equal(87, meter.Model[Service.Codex].Now.Weekly);
+
+        Answer("работа", 11, 12, "other@example.com");
+        now += 700;
+        meter.Tick();
+        Assert.Equal(ReadingState.Stranger, meter.LimitsOf(work)!.Shown.Now.State);
+        Assert.Equal(ReadingState.Error, named.Check(new(5, State: ReadingState.Ok)).State); // Nobody knows whose they are.
+        Assert.Equal(5, (named with { Name = "" }).Check(new(5, State: ReadingState.Ok, Account: "x")).Weekly);
+    }
+
+    [Fact]
+    public void A_name_is_remembered_with_its_first_account()
+    {
+        var settings = new Settings().With(Main);
+        Assert.Null(settings.Learn(_ => new(State: ReadingState.SignIn)));
+        settings = settings.Learn(account => account.Service == Service.Codex ? new(5, State: ReadingState.Ok, Account: "a@example.com") : null)!;
+        Assert.Equal("a@example.com", settings.AccountsOf(Service.Codex)[0].Email);
+        Assert.Null(settings.Learn(_ => new(5, State: ReadingState.Ok, Account: "b@example.com")));
+    }
+
+    [Fact]
     public async Task An_answer_that_comes_late_does_not_get_to_another_account()
     {
         Answer("main", 50, 40);

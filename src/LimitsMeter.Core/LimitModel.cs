@@ -2,8 +2,8 @@ namespace LimitsMeter.Core;
 
 public enum Service { Codex, Claude, Antigravity }
 
-/// <summary>Why there are numbers or not.</summary>
-public enum ReadingState { Ok, Missing, SignIn, Old, Error }
+/// <summary>Why there are numbers or not. Stranger: another account has answered than the one the name was given to.</summary>
+public enum ReadingState { Ok, Missing, SignIn, Old, Error, Stranger }
 
 /// <summary>What one service has answered: percent left and time of the reset, in seconds since 1970.</summary>
 /// <param name="Account">Identity of the logged-in account the limits belong to, or null when unknown.</param>

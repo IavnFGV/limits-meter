@@ -20,9 +20,34 @@ public sealed class SignIns(string user, Func<string, string?> variable)
     public string Main(Service service) => service switch
     {
         Service.Codex => Set("CODEX_HOME") ?? Path.Combine(user, ".codex"),
-        Service.Claude => Set("CLAUDE_CONFIG_DIR") ?? Path.Combine(user, ".claude"),
+        Service.Claude => ClaudeOwn ? Path.Combine(user, ".claude") : Set("CLAUDE_CONFIG_DIR") ?? Path.Combine(user, ".claude"),
         _ => user,
     };
+
+    /// <summary>
+    /// The variable is set, but only to choose what Claude starts with: launchers with several accounts change it, and the first account stays in .claude.
+    /// The main account of the widget must not turn into another one with every such choice, so the variable is left out for it.
+    /// </summary>
+    public bool ClaudeOwn => Set("CLAUDE_CONFIG_DIR") is { } chosen && !Same(chosen, Path.Combine(user, ".claude"))
+        && (Same(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(chosen)) ?? "", Path.Combine(user, ".claude-accounts"))
+            || File.Exists(Path.Combine(user, ".claude", ".credentials.json")) && EmailIn(Path.Combine(user, ".claude.json")) != null);
+
+    private static bool Same(string one, string two)
+    {
+        try { return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(one)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(two)), StringComparison.OrdinalIgnoreCase); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException) { return false; }
+    }
+
+    private static string? EmailIn(string settings)
+    {
+        try
+        {
+            using var file = JsonDocument.Parse(File.ReadAllBytes(settings));
+            return file.RootElement.TryGetProperty("oauthAccount", out var account) && account.ValueKind == JsonValueKind.Object
+                && account.TryGetProperty("emailAddress", out var address) && address.ValueKind == JsonValueKind.String && address.GetString()?.Trim() is { Length: > 0 } email ? email : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
+    }
 
     private string? Set(string name) => variable(name) is { Length: > 0 } value ? value : null;
 
@@ -52,16 +77,9 @@ public sealed class SignIns(string user, Func<string, string?> variable)
     {
         foreach (var home in ClaudeHomes(homes.Where(home => home.Service == Service.Claude).Select(home => home.Folder), more))
         {
-            var usual = string.Equals(home, Path.Combine(user, ".claude"), StringComparison.OrdinalIgnoreCase) && Set("CLAUDE_CONFIG_DIR") == null;
-            string? email = null;
-            try
-            {
-                using var file = JsonDocument.Parse(File.ReadAllBytes(usual ? Path.Combine(user, ".claude.json") : Path.Combine(home, ".claude.json")));
-                if (file.RootElement.TryGetProperty("oauthAccount", out var account) && account.ValueKind == JsonValueKind.Object
-                    && account.TryGetProperty("emailAddress", out var address) && address.ValueKind == JsonValueKind.String) email = address.GetString();
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
-            if (!string.IsNullOrWhiteSpace(email)) yield return (KeyOf(home), email.Trim());
+            // Without the variable the settings of the usual folder lie beside it, with it inside.
+            var usual = Same(home, Path.Combine(user, ".claude")) && !(Set("CLAUDE_CONFIG_DIR") is { } chosen && Same(chosen, home));
+            if (EmailIn(Path.Combine(usual ? user : home, ".claude.json")) is { } email) yield return (KeyOf(home), email);
         }
     }
 

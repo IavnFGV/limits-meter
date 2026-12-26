@@ -33,6 +33,7 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
             ReadingState.SignIn => $"{service}: войдите, нажмите здесь",
             ReadingState.Old => $"{service}: обновите программу",
             ReadingState.Error => $"{service}: нет данных",
+            ReadingState.Stranger => $"{service}: аккаунт сменился",
             _ => null,
         };
         // One program is enough, so a missing one is not an alarm.

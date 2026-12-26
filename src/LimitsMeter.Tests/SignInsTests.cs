@@ -81,6 +81,25 @@ public sealed class SignInsTests : IDisposable
     }
 
     [Fact]
+    public void The_main_folder_of_claude_stays_when_a_launcher_chooses_another()
+    {
+        var own = Path.Combine(user, ".claude");
+        string Main(string? chosen) => new SignIns(user, name => name == "CLAUDE_CONFIG_DIR" ? chosen : null).Main(Service.Claude);
+        Assert.Equal(own, Main(null));
+        Assert.Equal(own, Main(own));
+        Assert.Equal(own, Main(Path.Combine(user, ".claude-accounts", "a")));
+        var moved = Path.Combine(user, "moved");
+        Assert.Equal(moved, Main(moved));
+        SignIn(".claude", "main@example.com", ".claude.json");
+        Assert.Equal(moved, Main(moved)); // The name alone may be left from a sign-in that is gone.
+        Write(".claude/.credentials.json", "{}");
+        Assert.Equal(own, Main(moved));
+        SignIn(".claude-accounts/a", "a@example.com");
+        var emails = new SignIns(user, name => name == "CLAUDE_CONFIG_DIR" ? Path.Combine(user, ".claude-accounts", "a") : null).ClaudeEmails([]).Select(item => item.Email);
+        Assert.Equal(["a@example.com", "main@example.com"], emails.Order());
+    }
+
+    [Fact]
     public void Separate_logs_belong_to_their_folder_and_others_can_be_named_by_hand()
     {
         SignIn(".claude", "main@example.com", ".claude.json");

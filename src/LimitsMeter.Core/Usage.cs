@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LimitsMeter.Core.Costs;
 
 namespace LimitsMeter.Core;
 
@@ -9,14 +10,14 @@ namespace LimitsMeter.Core;
 /// Codex: app-server, request account/rateLimits/read. Claude: -p /usage, a built-in command that does not call the model.
 /// Antigravity: agy usage, also without a model.
 /// </summary>
-public sealed class Usage(string dataFolder)
+public sealed class Usage(string dataFolder, SignIns? signIns = null)
 {
     public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Every flag keeps the question free: no session, no tools, no user settings, and no money to spend.</summary>
     public const string ClaudeArguments = "-p /usage --output-format json --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly TimeSpan AccountWait = TimeSpan.FromSeconds(3);
-    private readonly Cli cli = new(dataFolder);
+    private readonly Cli cli = new(dataFolder, signIns);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accounts = new();
 
     public async Task<Dictionary<Service, Reading>> ReadAll(IReadOnlyList<Service> services, CancellationToken stop = default)
@@ -330,8 +331,8 @@ public static class Activity
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var folders = new Dictionary<Service, string>
         {
-            [Service.Codex] = Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(home, ".codex"), "sessions"),
-            [Service.Claude] = Path.Combine(Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Path.Combine(home, ".claude"), "projects"),
+            [Service.Codex] = Path.Combine(SignIns.Usual.Main(Service.Codex), "sessions"),
+            [Service.Claude] = Path.Combine(SignIns.Usual.Main(Service.Claude), "projects"),
             [Service.Antigravity] = Path.Combine(home, ".gemini", "antigravity-cli", "conversations"),
         };
         var ages = new Dictionary<Service, long>();

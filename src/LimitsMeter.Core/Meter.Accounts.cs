@@ -34,9 +34,14 @@ public sealed partial class Meter
     public void Use(IReadOnlyList<Account> accounts)
     {
         var turned = false;
+        var agreed = new List<Account>();
         foreach (var account in accounts)
         {
-            if (places.TryGetValue((account.Service, account.Id), out var known)) known.Account = account;
+            if (places.TryGetValue((account.Service, account.Id), out var known))
+            {
+                if (known.Account.Email != account.Email && known.Limits.GroupOf(false).Now.State == ReadingState.Stranger) agreed.Add(account);
+                known.Account = account;
+            }
             else
             {
                 places[(account.Service, account.Id)] = known = new Place(account, new AccountLimits());
@@ -56,6 +61,7 @@ public sealed partial class Meter
             else if (!Demo) Ask();
             Aim();
         }
+        foreach (var account in agreed) Refresh(account);
         ReadingsChanged?.Invoke();
         Changed?.Invoke();
     }
@@ -104,7 +110,7 @@ public sealed partial class Meter
             place.Next = place.Asked + Seldom; // Also when it leaves the card before the answer.
             var answer = await askAccount!(place.Account);
             if (OnCard(place) || !places.ContainsValue(place)) continue; // It is asked with the cards now, or removed.
-            Accept(place, answer, clock());
+            Accept(place, place.Account.Check(answer), clock());
             ReadingsChanged?.Invoke();
             Changed?.Invoke();
         }

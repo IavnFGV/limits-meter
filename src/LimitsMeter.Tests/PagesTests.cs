@@ -77,6 +77,15 @@ public sealed class PagesTests
                 Assert.Equal("home@example.com", Find<TextBlock>(both[1], "EmailText").Text);
                 Assert.Equal((Visibility.Collapsed, Visibility.Visible), (Find<TextBlock>(both[0], "TwinText").Visibility, Find<TextBlock>(both[1], "TwinText").Visibility));
 
+                // Somebody else is signed in under a name: it is told, and one button agrees.
+                settings = settings.With(settings.AccountsOf(Service.Codex)[0] with { Name = "Ира", Email = "ira@example.com" });
+                accounts.Draw();
+                Assert.Equal(("Всё верно", Visibility.Visible), (Find<Button>(both[0], "MainButton").Content, Find<FrameworkElement>(both[0], "Buttons").Visibility));
+                Assert.DoesNotContain("62", Find<TextBlock>(both[0], "StateText").Text);
+                Find<Button>(both[0], "MainButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Equal("home@example.com", settings.AccountsOf(Service.Codex)[0].Email);
+                Assert.Contains("62", Find<TextBlock>(both[0], "StateText").Text);
+
                 if (Environment.GetEnvironmentVariable("PAGES_FOLDER") is not { Length: > 0 } folder) return;
                 Keep(page, 520, 900, Path.Combine(folder, "page.png"));
                 Keep(accounts, 520, 900, Path.Combine(folder, "accounts.png"));

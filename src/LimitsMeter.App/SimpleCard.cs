@@ -22,6 +22,7 @@ internal sealed record SimpleCard(string Name, string Status, SimpleStatus Tone,
             {
                 ReadingState.Missing => ("Не подключён", SimpleStatus.Quiet),
                 ReadingState.SignIn => ("Требуется вход", SimpleStatus.Alarm),
+                ReadingState.Stranger => ("Аккаунт сменился", SimpleStatus.Alarm),
                 ReadingState.Old => ("Требуется обновление", SimpleStatus.Alarm),
                 _ => ("Нет данных", SimpleStatus.Alarm),
             };
