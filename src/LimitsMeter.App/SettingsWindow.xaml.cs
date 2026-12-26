@@ -10,7 +10,11 @@ namespace LimitsMeter.App;
 internal enum Section { Widget, Connect, Accounts, Update, Feedback }
 
 /// <summary>Who the program is, what is new and how to get it.</summary>
-internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownload Download, UpdateInstall Installer);
+internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownload Download, UpdateInstall Installer)
+{
+    /// <summary>The user has switched the animation off.</summary>
+    public Func<bool>? Still { get; init; }
+}
 
 public partial class SettingsWindow : Window
 {
@@ -44,6 +48,11 @@ public partial class SettingsWindow : Window
     {
         UpdateScreen.Use(updates, exit);
         UpdateScreen.Changed += () => NewDot.Visibility = updates.Checker.State == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
+        UpdateScreen.Reported += words =>
+        {
+            FeedbackScreen.Problem(words);
+            Navigation.SelectedIndex = (int)Section.Feedback;
+        };
         FeedbackScreen.Use(feedback);
         VersionText.Text = $"Версия {UpdatePage.Title(updates.App.Version)}";
         SourceInitialized += (_, _) => Native.DarkTitle(new WindowInteropHelper(this).Handle);
@@ -57,6 +66,13 @@ public partial class SettingsWindow : Window
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+    }
+
+    /// <summary>The update that the user has started did not come through.</summary>
+    internal void UpdateFailed(string message)
+    {
+        UpdateScreen.Failed(message);
+        Open(Section.Update);
     }
 
     /// <summary>The same choices are in the menu of the widget.</summary>

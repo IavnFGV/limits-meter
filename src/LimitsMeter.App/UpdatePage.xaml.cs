@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using AppSupport;
 
 namespace LimitsMeter.App;
@@ -14,12 +15,14 @@ public partial class UpdatePage : UserControl
     private CancellationTokenSource? transfer;
     private VerifiedUpdate? verified;
     private DownloadProgress progress;
-    private string? problem;
+    private string? problem, failure;
     private bool canInstall, installing;
 
     public UpdatePage() => InitializeComponent();
 
     internal event Action? Changed;
+    /// <summary>The update has failed and the user wants to tell the developer; with the first words of the message.</summary>
+    internal event Action<string>? Reported;
 
     /// <param name="exit">Closes the program: the new files come only after that.</param>
     internal void Use(Updates value, Action exit)
@@ -29,6 +32,13 @@ public partial class UpdatePage : UserControl
     }
 
     internal void Stop() => transfer?.Cancel();
+
+    /// <summary>The program is open again, but it is still the old one.</summary>
+    internal void Failed(string message)
+    {
+        failure = message;
+        Draw();
+    }
 
     public void Begin()
     {
@@ -51,7 +61,7 @@ public partial class UpdatePage : UserControl
         var (checker, version) = (updates!.Checker, updates.App.Version);
         var newest = checker.Newest;
         var available = checker.State == UpdateState.Available;
-        StateText.Text = installing ? "Готовимся к установке" : verified != null ? "Обновление готово"
+        StateText.Text = installing ? "Готовимся к установке" : failure != null ? "Обновление не установилось" : verified != null ? "Обновление готово"
             : progress.Checking ? "Проверяем установщик" : transfer != null ? "Скачиваем обновление" : checker.State switch
         {
             UpdateState.Available => newest!.Version.Product == version.Product ? $"Есть сборка {newest.Version.Build}" : $"Вышла версия {Title(newest.Version)}",
@@ -60,7 +70,7 @@ public partial class UpdatePage : UserControl
             UpdateState.Failed => "Не удалось проверить обновления",
             _ => "Проверяем…",
         };
-        StateText.SetResourceReference(TextBlock.ForegroundProperty, checker.State == UpdateState.Failed ? "Warning" : "Ink");
+        StateText.SetResourceReference(TextBlock.ForegroundProperty, failure != null || checker.State == UpdateState.Failed ? "Warning" : "Ink");
         InstalledText.Text = $"Установлена {Title(version)}";
         if (available && newest!.Published is { } date) InstalledText.Text += $". Новая вышла {date.LocalDateTime:d MMMM}";
         NotesText.Text = Plain(newest?.Notes ?? "");
@@ -70,15 +80,16 @@ public partial class UpdatePage : UserControl
         DownloadButton.Content = !canInstall ? "Скачать в браузере" : verified != null ? "Установить" : progress.Done > 0 ? "Продолжить" : "Обновить";
         Show(CancelButton, transfer != null);
         Show(ManualButton, canInstall && available);
+        Show(ReportButton, !active && failure != null);
         Show(ProgressPanel, progress.Done > 0);
         Bar.Value = progress.Total is > 0 and var total ? (double)progress.Done / total : 0;
         Amounts.Text = progress.Total is > 0 and var all ? $"{Size(progress.Done)} из {Size(all)}" : $"Скачано {Size(progress.Done)}";
         CheckButton.IsEnabled = !active && checker.State != UpdateState.Checking;
-        HowText.Text = problem ?? (installing ? "Виджет закроется и откроется снова после установки."
+        HowText.Text = problem ?? failure ?? (installing ? "Виджет закроется и откроется снова после установки."
             : canInstall && available ? "Виджет сам скачает установщик, проверит его и поставит. Настройки сохранятся."
             : available ? "Скачайте установщик и запустите его. Настройки сохранятся."
             : "Программа спрашивает у GitHub только список версий. О вас ничего не отправляется.");
-        HowText.SetResourceReference(TextBlock.ForegroundProperty, problem == null ? "Muted" : "Warning");
+        HowText.SetResourceReference(TextBlock.ForegroundProperty, problem == null && failure == null ? "Muted" : "Warning");
     }
 
     internal static string Title(BuildVersion version) => version.Released ? $"{version.Product}, сборка {version.Build}" : $"{version.Product}, собрана вручную";
@@ -100,6 +111,7 @@ public partial class UpdatePage : UserControl
             Manual(sender, e);
             return;
         }
+        failure = null;
         if (verified == null && !await DownloadAsync(updates!.Checker.Newest!.Version)) return;
         await InstallAsync();
     }
@@ -140,7 +152,9 @@ public partial class UpdatePage : UserControl
             using var prepared = await updates!.Installer.PrepareAsync(verified!);
             try
             {
+                using var picture = await PictureAsync();
                 await updates.Installer.ArmAsync(prepared);
+                await ShowAsync(picture);
                 updates.Installer.Commit(prepared);
                 exit!();
             }
@@ -152,7 +166,7 @@ public partial class UpdatePage : UserControl
         }
         catch (UpdateException error)
         {
-            problem = error.Message;
+            failure = error.Message;
             if (error.Kind == "VerifyBeforeLaunch") (verified, progress) = (null, default);
         }
         finally
@@ -161,6 +175,39 @@ public partial class UpdatePage : UserControl
             Draw();
         }
     }
+
+    /// <summary>Null when it could not be made: the update goes on without it.</summary>
+    private async Task<InstallWindow?> PictureAsync()
+    {
+        var installer = updates!.Installer;
+        try
+        {
+            var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            return await InstallWindow.PrepareAsync(new(Path.Combine(updates.App.DataFolder, "updates", "window"), installer.Receipt, installer.Progress, installer.Exe),
+                $"сборка {verified!.Version.Build}", scale, updates.Still?.Invoke() == true || !SystemParameters.ClientAreaAnimation, InstallWindow.MiddleOf(Window.GetWindow(this), scale));
+        }
+        catch (Exception error) when (NoPicture(error))
+        {
+            installer.WindowShown(error.GetType().Name);
+            return null;
+        }
+    }
+
+    private async Task ShowAsync(InstallWindow? picture)
+    {
+        if (picture == null) return;
+        try
+        {
+            await picture.ShowAsync();
+            updates!.Installer.WindowShown(null);
+        }
+        catch (Exception error) when (NoPicture(error)) { updates!.Installer.WindowShown(error.GetType().Name); }
+    }
+
+    private static bool NoPicture(Exception error) => error is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException
+        or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or OutOfMemoryException;
+
+    private void Report(object sender, RoutedEventArgs e) => Reported?.Invoke($"Обновление не установилось: {failure}");
 
     private void Cancel(object sender, RoutedEventArgs e) => transfer?.Cancel();
 

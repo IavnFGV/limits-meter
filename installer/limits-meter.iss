@@ -138,3 +138,5 @@ begin
     (CompareText(Command, '"' + ExpandConstant('{app}\app\LimitsMeter.exe') + '"') = 0) then
     RegDeleteValue(HKCU, RunKey, 'LimitsMeter');
 end;
+
+#include "progress.iss"

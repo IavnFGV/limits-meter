@@ -103,7 +103,7 @@ try {
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
     $values = @{ FILE = $file; HASH = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash; ROOT = $app; PARENT = "$($window.Id)"; PARENT_EXE = $exe
-        RECEIPT = $receipt; TAG = "v$(Get-Version $next)"; DEMO = '1' }
+        RECEIPT = $receipt; TAG = "v$(Get-Version $next)"; DEMO = '1'; EXTRA = "/PROGRESS=`"$work\percent.txt`" /LOG=`"$work\update.log`"" }
     foreach ($name in $values.Keys) { $start.EnvironmentVariables["APP_UPDATE_$name"] = $values[$name] }
     $worker = [Diagnostics.Process]::Start($start)
     Check ((Read-Worker) -eq 'READY') 'the updater has checked the installer'
@@ -115,7 +115,20 @@ try {
     Check (-not $worker.HasExited -and (Test-Path "$app\app\old-module.dll")) 'it waits for the widget to leave'
     $oldId = $window.Id
     Check ($window.CloseMainWindow() -and $window.WaitForExit(15000)) 'the widget closes'
-    Check ($worker.WaitForExit(180000)) 'the update finishes'
+    # Nobody sees the installer: how far it has come is in a file, for the picture of the widget.
+    $percents = @()
+    $seen = $false
+    $deadline = (Get-Date).AddSeconds(180)
+    while (-not $worker.HasExited -and (Get-Date) -lt $deadline) {
+        try { $percents += [IO.File]::ReadAllText("$work\percent.txt") } catch { }
+        if (Get-Process -Name 'update*' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle }) { $seen = $true }
+        Start-Sleep -Milliseconds 50
+    }
+    Check ($worker.HasExited) 'the update finishes'
+    Check (-not $seen) 'the window of the installer is not seen'
+    $steps = @($percents | Where-Object { $_ } | Select-Object -Unique)
+    Check ($steps.Count -gt 3 -and $steps[-1] -eq '100') "it tells how far it has come: $($steps.Count) steps"
+    Check (Select-String -LiteralPath "$work\update.log" -Pattern 'Installation process succeeded' -Quiet) 'it keeps its log for a report'
     foreach ($i in 1..80) {
         $new = Get-CimInstance Win32_Process -Filter "Name='LimitsMeter.exe'" | Where-Object { $_.ExecutablePath -eq $exe -and $_.ProcessId -ne $oldId } | Select-Object -First 1
         if ($new) { break }

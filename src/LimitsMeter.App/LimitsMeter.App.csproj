@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="app.ico" />
+    <EmbeddedResource Include="install-window.ps1" LogicalName="install-window.ps1" />
     <InternalsVisibleTo Include="LimitsMeter.Tests" />
     <ProjectReference Include="..\AppSupport\AppSupport.csproj" />
     <ProjectReference Include="..\LimitsMeter.Core\LimitsMeter.Core.csproj" />

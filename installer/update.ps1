@@ -1,8 +1,10 @@
-# Started by the widget. It waits until exactly that process has left, then runs the checked installer.
+# The same as in Busy Garden v0.12.0: change both alike.
+# Started by UpdateInstall. It waits until exactly that process has left, then runs the checked installer, which is not seen.
+# The window sends GO only after its last check for work in progress.
 $ErrorActionPreference = 'Stop'
 $file = $env:APP_UPDATE_FILE
 $root = $env:APP_UPDATE_ROOT
-$exe = Join-Path $root 'app\LimitsMeter.exe'
+$exe = $env:APP_UPDATE_PARENT_EXE
 $receipt = $env:APP_UPDATE_RECEIPT
 $tag = $env:APP_UPDATE_TAG
 $demo = $env:APP_UPDATE_DEMO -eq '1'
@@ -15,6 +17,8 @@ function Receipt($state) {
     [IO.File]::WriteAllLines("$receipt.new", [string[]]@($tag, $state, "$PID"))
     Move-Item -LiteralPath "$receipt.new" -Destination $receipt -Force
 }
+
+function Running { [bool](Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) }
 
 function Launch($path, $arguments) {
     $start = New-Object Diagnostics.ProcessStartInfo
@@ -55,14 +59,17 @@ try {
     if (-not $parent.WaitForExit(90000)) { throw 'Still running' }
     $parentExited = $true
     $failure = 'Launch'
-    $arguments = '/SILENT /SUPPRESSMSGBOXES /NORESTART /SP- /RELAUNCH=1 /DIR="' + $root + '"'
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /RELAUNCH=1 /DIR="' + $root + '" ' + $env:APP_UPDATE_EXTRA
     if ($demo) { $arguments += ' /DEMO=1' }
     $setup = Launch $file $arguments
     $failure = 'Install'
     try {
         $setup.WaitForExit()
-        if ($setup.ExitCode -eq 7) { $failure = 'OtherCopy' }
+        $failure = if ($setup.ExitCode -eq 7) { 'OtherCopy' } else { "Install:$($setup.ExitCode)" }
         if ($setup.ExitCode -ne 0) { throw 'Setup' }
+        # Setup says 0 also when it has stumbled at its very end. Then nobody has opened the program, and nobody has taken the receipt.
+        for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $receipt) -and -not (Running); $i++) { Start-Sleep -Milliseconds 250 }
+        if ((Test-Path -LiteralPath $receipt) -and -not (Running)) { throw 'Not opened' }
     }
     finally { $setup.Dispose() }
     $lease.Dispose()
@@ -73,7 +80,7 @@ catch {
     if ($committed) {
         Receipt $failure
         if ($parentExited -and (Test-Path -LiteralPath $exe) -and
-            -not (Get-Process LimitsMeter -ErrorAction SilentlyContinue | Where-Object Path -eq $exe)) {
+            -not (Running)) {
             $again = Launch $exe $(if ($demo) { '--demo' } else { '' })
             $again.Dispose()
         }
