@@ -128,7 +128,7 @@ The switch **«Лимиты / Цены»** (Limits / Prices) at the top of the h
 - **Grey glass** means no data. If a poll fails, the last numbers stay for up to half an hour, get paler, and you see how many minutes old they are.
 - **The wheel, the fire and the steam**: the engine runs while the program of the service works on this computer or while the rest goes down. The speed of the wheel shows the average spending of 15 minutes: the services tell only whole percent, so two polls in a row usually show no difference. At `0%` for the week or for 5 hours the fire goes out and the engine stands. The water splashes even when the engine rests.
 - **The warning** is one Windows notification when 10% or less is left.
-- **Polls** go once a minute during work and less often without it, up to 10 minutes. The widget notices the beginning of work within half a minute by the time the session files changed, and does not read them for that.
+- **Polls**: each service has its own schedule. Only the one that works is asked once a minute, the others less often, up to 10 minutes. The widget notices the beginning of work within half a minute by the time the session files changed, and does not read them for that.
 
 ### Pasta
 

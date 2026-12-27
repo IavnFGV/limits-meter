@@ -13,6 +13,8 @@ namespace LimitsMeter.Core;
 public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null)
 {
     public const string AntigravityArguments = "usage --output-format json";
+    /// <summary>Otherwise every start leaves one more log in the folder of the program.</summary>
+    private const string WithoutLog = "--log-file NUL ";
     /// <summary>Every flag keeps the question free: no session, no tools, no user settings, and no money to spend.</summary>
     private const string ClaudeFree = " --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
     public const string ClaudeArguments = "-p --input-format stream-json --output-format stream-json --verbose" + ClaudeFree;
@@ -310,7 +312,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private async Task<Reading> ReadAntigravity(string path, Home? home, CancellationToken stop)
     {
         if (await Spends(Service.Antigravity, path, stop)) return new Reading(State: ReadingState.Old);
-        var (output, errors) = await cli.RunBoth(path, AntigravityArguments, home, stop);
+        var (output, errors) = await RunAntigravity(path, AntigravityArguments, home, stop);
         if (Parse(output) is { } answer)
         {
             if (Number(answer, "num_turns") > 0) return await NeverAgain(Service.Antigravity, path);
@@ -323,6 +325,12 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         return new Reading(State: Regex.IsMatch(errors, "unknown (command|flag)|flag provided but not defined", RegexOptions.IgnoreCase) ? ReadingState.Old : ReadingState.Error);
     }
 
+    private async Task<(string Output, string Errors)> RunAntigravity(string path, string arguments, Home? home, CancellationToken stop)
+    {
+        var answer = await cli.RunBoth(path, WithoutLog + arguments, home, stop);
+        return answer.Errors.Contains("log-file", StringComparison.OrdinalIgnoreCase) ? await cli.RunBoth(path, arguments, home, stop) : answer; // A version without this flag.
+    }
+
     /// <summary>"Signed in as name@example.com (Google OAuth)." The account of a folder does not change by itself, so one answer is enough.</summary>
     private async Task<string?> AntigravityAccount(string path, Home home, CancellationToken stop)
     {
@@ -332,7 +340,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
 
     private async Task<string?> AntigravityLogin(string path, Home? home, CancellationToken stop)
     {
-        var (output, errors) = await cli.RunBoth(path, "login --status", home, stop);
+        var (output, errors) = await RunAntigravity(path, "login --status", home, stop);
         return Regex.Match(output + errors, @"[^\s<(]+@[^\s>)]+") is { Success: true, Value: var name } ? name : null;
     }
 
