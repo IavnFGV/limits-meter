@@ -9,8 +9,11 @@ namespace LimitsMeter.Core;
 /// </summary>
 public sealed class Board(string path, Func<long>? clock = null)
 {
-    /// <summary>It writes every minute, so after three it is gone. A number is taken for a little longer than its slowest round.</summary>
-    internal const long Alive = 180, Fresh = 660;
+    /// <summary>
+    /// It writes every minute, so after three it is gone. While nobody works it asks once in twelve hours, and its number is still true.
+    /// When the widget has a reason to ask, only a recent number will do instead of an answer.
+    /// </summary>
+    internal const long Alive = 180, Kept = 13 * 3600, Recent = 330;
     private const long Ahead = 60, Largest = 1 << 20;
 
     private sealed record Row(Service Service, string? Account, string? Group, Reading Reading);
@@ -27,12 +30,12 @@ public sealed class Board(string path, Func<long>? clock = null)
 
     /// <param name="account">The e-mail, only for Claude: of the other services there is only the usual sign-in.</param>
     /// <returns>Null: nothing about this account that can be used now. Observed tells when it was measured.</returns>
-    public Reading? Of(Service service, string? account = null)
+    public Reading? Of(Service service, string? account = null, long within = Kept)
     {
         var now = clock();
         if (Read() is not { } whole || !Between(whole.Written, now - Alive, now + Ahead)) return null;
         var rows = whole.Rows.Where(row => row.Service == service && string.Equals(row.Account, account, StringComparison.OrdinalIgnoreCase)
-            && Between(row.Reading.Observed!.Value, now - Fresh, now + Ahead)).ToArray();
+            && Between(row.Reading.Observed!.Value, now - within, now + Ahead)).ToArray();
         var other = service == Service.Antigravity ? rows.FirstOrDefault(row => row.Group == LimitModel.OtherGroup)?.Reading : null;
         return rows.FirstOrDefault(row => row.Group == (service == Service.Antigravity ? LimitModel.OwnGroup : null))?.Reading is { } own
             ? own with { Other = other, Observed = Math.Min(now, own.Observed!.Value) } : null;

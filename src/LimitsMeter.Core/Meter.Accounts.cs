@@ -29,7 +29,7 @@ public sealed partial class Meter
 
     /// <summary>Bytes of the network that the questions and the pages have cost today.</summary>
     public Func<long>? SpentToday { get; init; }
-    private const long Again = 600, AfterFull = 15;
+    private const long Again = 600, AfterFull = 15, Patience = 60;
     private readonly Func<Account, Task<Reading>>? askAccount;
     private readonly Dictionary<(Service Service, string Id), Place> places = [];
     private bool asking;
@@ -49,13 +49,14 @@ public sealed partial class Meter
         if (place.Moved) return 0;
         if (own.Now.State == ReadingState.Missing) return place.Asked + Again; // Only a look whether it is there: nothing is started.
         if (place.Failures is > 0 and <= 3) return place.Asked + (own.Working(clock()) ? Math.Min(Again, Every(service)) : Again);
+        var patience = own.Now.Shared ? Patience : 0; // Busy Eyebright asks at the same moments: let it be the first.
         var last = Math.Max(place.Asked, own.Failed ? 0 : own.GoodAt);
         var due = place.Active <= (service == Service.Codex ? place.Asked : last) ? long.MaxValue
-            : (service == Service.Codex && !own.Working(clock()) ? place.Asked : last) + Every(service);
+            : (service == Service.Codex && !own.Working(clock()) ? place.Asked : last) + Every(service) + patience;
         // A full quota has nothing to get back.
         foreach (var row in new[] { own.Now, place.Limits.GroupOf(true).Now })
             foreach (var (left, reset) in new[] { (row.Weekly, row.WeeklyReset), (row.Short, row.ShortReset) })
-                if (left < 100 && reset + AfterFull > last) due = Math.Min(due, Math.Max(reset!.Value + AfterFull, service == Service.Codex ? place.Asked + Every(service) : 0));
+                if (left < 100 && reset + AfterFull + patience > last) due = Math.Min(due, Math.Max(reset!.Value + AfterFull + patience, service == Service.Codex ? place.Asked + Every(service) : 0));
         return due;
     }
 
