@@ -183,7 +183,7 @@ internal sealed class App : Application
             costsCheck.Start();
         }
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
-            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), account => usage.FromBoard(account.Service, account.HomeIn(folder))?.Observed) { UsualShare = settings.BoilerShare / 100.0 };
+            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), account => usage.FromBoard(account.Service, account.HomeIn(folder))?.Observed, account => usage.StampOf(account.Service, account.HomeIn(folder))) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Use(settings.AllAccounts());
         meter.Show(settings.Shown());
@@ -201,7 +201,8 @@ internal sealed class App : Application
         }
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
-        Exit += (_, _) => { peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); SystemEvents.PowerModeChanged -= Slept; SystemEvents.SessionSwitch -= Locked; SystemEvents.DisplaySettingsChanged -= ScreensChanged; log.Exit(); };
+        if (!demo) meter.Changed += () => usage.Keep(meter.Paused, meter.CodexWorks);
+        Exit += (_, _) => { usage.Dispose(); peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); SystemEvents.PowerModeChanged -= Slept; SystemEvents.SessionSwitch -= Locked; SystemEvents.DisplaySettingsChanged -= ScreensChanged; log.Exit(); };
         SessionEnding += (_, _) => Leave("windows");
         SystemEvents.PowerModeChanged += Slept;
         SystemEvents.SessionSwitch += Locked;

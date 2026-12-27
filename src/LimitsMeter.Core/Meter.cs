@@ -25,6 +25,8 @@ public sealed partial class Meter
     ];
     /// <summary>When another program has measured an account, if it does that now.</summary>
     private readonly Func<Account, long?>? measured;
+    /// <summary>Changes when somebody signs in or out.</summary>
+    private readonly Func<Account, string?>? signIn;
     private const long LookEvery = 30, Shortest = 60;
     private readonly Func<long> clock;
     private readonly Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask;
@@ -36,12 +38,13 @@ public sealed partial class Meter
     private readonly long[] nextPoll = new long[3], started = new long[3];
     private IReadOnlyList<Service> questioned = [];
     private int sample;
-    private bool busy, looking, again;
+    private bool busy, looking, again, codexWorked;
     private string updated = "--";
 
     public Meter(bool demo, Func<long> clock, Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null,
-        Func<Account, Task<Reading>>? askAccount = null, Func<Account, long?>? measured = null)
+        Func<Account, Task<Reading>>? askAccount = null, Func<Account, long?>? measured = null, Func<Account, string?>? signIn = null)
     {
+        this.signIn = signIn;
         this.measured = measured;
         (Demo, this.clock, this.ask, this.look, this.askAccount) = (demo, clock, ask, look, askAccount);
         foreach (var service in LimitModel.Services) places[(service, "")] = new Place(new Account(service, OnCard: true), Model.Of(service));
@@ -125,6 +128,20 @@ public sealed partial class Meter
         return (Pasta.Portion.Of(limits, Now, share), CardText.For(title, Service.Antigravity, limits, Now, share));
     }
 
+    /// <summary>Codex works here, so it is asked every minute; its open program answers.</summary>
+    public bool CodexWorks => !Demo && Shown.Contains(Service.Codex) && Model[Service.Codex].Working(clock());
+
+    private long IntervalOf(Service service) => service != Service.Codex ? Model.IntervalOf(service) : CodexWorks ? Shortest : Rest(Card(service));
+
+    /// <summary>A failure is asked about again soon, but not all day long.</summary>
+    private static long Rest(Place place) => place.Failures is > 0 and <= 3 || place.Limits.GroupOf(false).Now.State == ReadingState.Missing ? Seldom : LimitModel.CodexRest;
+
+    private void Note(Place place)
+    {
+        place.Failures = place.Limits.GroupOf(false).Failed ? place.Failures + 1 : 0;
+        place.SignIn = signIn?.Invoke(place.Account);
+    }
+
     private long NextPoll => Shown.Min(service => nextPoll[(int)service]);
 
     /// <summary>When the next background check is due; a static widget needs no display heartbeat.</summary>
@@ -180,7 +197,7 @@ public sealed partial class Meter
     public void RefreshOthers(long older = 0)
     {
         if (Demo) return;
-        foreach (var place in places.Values.Where(place => clock() - place.Asked >= older)) place.Next = 0;
+        foreach (var place in places.Values.Where(place => clock() - place.Asked >= (older > 0 && place.Account.Service == Service.Codex ? LimitModel.CodexRest : older))) place.Next = 0;
         AskOthers();
     }
 
@@ -211,6 +228,7 @@ public sealed partial class Meter
     private async void Ask(IReadOnlyList<Service>? services = null)
     {
         (busy, questioned) = (true, services ?? Shown);
+        foreach (var service in questioned) Card(service).Asked = clock();
         foreach (var service in questioned) (started[(int)service], nextPoll[(int)service]) = (clock(), clock() + Shortest);
         Changed?.Invoke();
         var asked = questioned.Select(service => Card(service)).ToArray();
@@ -237,8 +255,12 @@ public sealed partial class Meter
         looking = false;
         // Work in a service that is off is no reason to hurry.
         if (Model.Activity(ages.Where(item => Shown.Contains(item.Key) && Local(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()))
-            foreach (var service in Shown) nextPoll[(int)service] = Math.Min(nextPoll[(int)service], Math.Max(clock(), started[(int)service] + Model.IntervalOf(service)));
-        foreach (var place in places.Values.Where(place => Shown.Contains(place.Account.Service) && measured?.Invoke(place.Account) > place.Limits.GroupOf(false).GoodAt))
+            foreach (var service in Shown) nextPoll[(int)service] = Math.Min(nextPoll[(int)service], Math.Max(clock(), started[(int)service] + IntervalOf(service)));
+        // Working lasts three minutes after the last record, so the end of the work has already been asked about.
+        if (codexWorked && !CodexWorks) nextPoll[(int)Service.Codex] = Next(null, started[(int)Service.Codex], IntervalOf(Service.Codex), Model.Of(Service.Codex), clock());
+        codexWorked = CodexWorks;
+        foreach (var place in places.Values.Where(place => Shown.Contains(place.Account.Service) && (measured?.Invoke(place.Account) > place.Limits.GroupOf(false).GoodAt
+            || place.Account.Service == Service.Codex && place.Asked > 0 && signIn?.Invoke(place.Account) != place.SignIn))) // The next usual question may be hours away.
             if (OnCard(place)) nextPoll[(int)place.Account.Service] = clock();
             else place.Next = clock();
         Aim();
@@ -255,8 +277,9 @@ public sealed partial class Meter
     private void Accept(Dictionary<Service, Reading> answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
         var (_, alerts) = Model.Accept(answers, now, skip);
+        if (skip?.Contains(Service.Codex) != true) Note(Card(Service.Codex));
         foreach (var service in Shown.Where(service => skip?.Contains(service) != true))
-            nextPoll[(int)service] = Next(answers.GetValueOrDefault(service), started[(int)service], Model.IntervalOf(service), Model.Of(service), now);
+            nextPoll[(int)service] = Next(answers.GetValueOrDefault(service), started[(int)service], IntervalOf(service), Model.Of(service), now);
         var heard = LimitModel.Services.Where(service => skip?.Contains(service) != true).Select(Card).ToArray();
         foreach (var place in heard) Record(place, now);
         if (!Paused)

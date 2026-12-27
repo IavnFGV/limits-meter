@@ -56,7 +56,7 @@ public sealed class MeterScheduleTests
         Pass(20);
         asked.Clear();
         for (var i = 0; i < 10; i++) { left--; Pass(1); }
-        Assert.Equal((1, 10, 1), Asked());
+        Assert.Equal((0, 10, 1), Asked()); // Codex rests: the next question is hours away.
         for (var i = 0; i < 10; i++) { left--; Pass(1); }
         Assert.Equal(1, meter.Model[Service.Claude].Pace(now)!.Value, 1); // The spending is measured as before.
         Assert.False(meter.Model[Service.Codex].Failed); // Not asked is not a failure.
@@ -67,7 +67,7 @@ public sealed class MeterScheduleTests
         asked.Clear();
         Pass(10);
         Assert.InRange(asked[Service.Antigravity], 10, 11);
-        Assert.InRange(asked.GetValueOrDefault(Service.Codex), 0, 1);
+        Assert.Equal(0, asked.GetValueOrDefault(Service.Codex));
         Assert.Equal(60, meter.Model.IntervalOf(Service.Antigravity));
 
         // And stops: rare again, although Claude goes on.
@@ -75,12 +75,64 @@ public sealed class MeterScheduleTests
         Pass(20);
         asked.Clear();
         Pass(10);
-        Assert.Equal((1, 10, 1), Asked());
+        Assert.Equal((0, 10, 1), Asked());
 
         (int, int, int) Asked() => (asked.GetValueOrDefault(Service.Codex), asked.GetValueOrDefault(Service.Claude), asked.GetValueOrDefault(Service.Antigravity));
         void Pass(int minutes)
         {
             for (var end = now + minutes * 60; now < end; now++) meter.Tick();
+        }
+    }
+
+    /// <summary>A start of codex reads about 20 MB, so at rest it is asked only when something may have changed.</summary>
+    [Fact]
+    public void Resting_codex_is_asked_rarely_and_working_codex_at_once()
+    {
+        long now = 1_800_000_000;
+        var asked = 0;
+        var state = ReadingState.Ok;
+        var signIn = "a";
+        var reset = now + 5 * 3600;
+        var ages = new Dictionary<Service, long>();
+        var meter = new Meter(false, () => now, _ =>
+        {
+            asked++;
+            return Task.FromResult(new Dictionary<Service, Reading> { [Service.Codex] = new(50, now + 400000, 50, reset, now, state) });
+        }, () => Task.FromResult(new Dictionary<Service, long>(ages)), signIn: _ => signIn);
+        meter.Show([Service.Codex]);
+        Assert.Equal(1, Pass(60));
+        Assert.Equal(0, Pass(3 * 3600 - 120));
+        Assert.Null(meter.Model[Service.Codex].Age(now)); // Rare, but not old.
+        Assert.Equal(1, Pass(120));
+
+        ages[Service.Codex] = 0;
+        Assert.InRange(Pass(60), 1, 2); // Noticed in half a minute.
+        Assert.InRange(Pass(600), 10, 10);
+        Assert.True(meter.CodexWorks);
+        ages.Clear();
+        Assert.InRange(Pass(60), 0, 1);
+        Assert.False(meter.CodexWorks);
+        Assert.Equal(0, Pass(1200));
+
+        now = reset - 10; // The computer slept, for example.
+        meter.Tick();
+        Pass(5);
+        reset += 5 * 3600;
+        Assert.Equal(1, Pass(600));
+        signIn = "b"; // Somebody else: his numbers are not waited for for hours.
+        Assert.Equal(1, Pass(60));
+        meter.RefreshNow(); // The person asks.
+        Assert.Equal(2, asked);
+
+        state = ReadingState.Error;
+        meter.RefreshNow();
+        Assert.Equal(3, Pass(3600)); // A few more tries, and then again rarely.
+
+        int Pass(int seconds)
+        {
+            asked = 0;
+            for (var end = now + seconds; now < end; now++) meter.Tick();
+            return asked;
         }
     }
 

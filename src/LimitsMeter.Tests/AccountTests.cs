@@ -68,7 +68,7 @@ public sealed class AccountTests
         Assert.Equal(87, meter.Model[Service.Codex].Now.Weekly);
 
         Answer("работа", 11, 12, "other@example.com");
-        now += 700;
+        now += 3 * 3600;
         meter.Tick();
         Assert.Equal(ReadingState.Stranger, meter.LimitsOf(work)!.Shown.Now.State);
         Assert.Equal(ReadingState.Error, named.Check(new(5, State: ReadingState.Ok)).State); // Nobody knows whose they are.

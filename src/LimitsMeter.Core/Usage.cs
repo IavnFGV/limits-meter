@@ -11,7 +11,7 @@ namespace LimitsMeter.Core;
 /// Antigravity: agy usage, also without a model.
 /// </summary>
 /// <param name="board">Null: nobody else asks, so the programs are always started here.</param>
-public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null, Board? board = null)
+public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null, Board? board = null) : IDisposable
 {
     public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Otherwise every start leaves one more log in the folder of the program.</summary>
@@ -31,6 +31,22 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(Service, string Folder), (string Stamp, string Name)> owners = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(Service, string Folder), Reading> own = new();
     private string? heavy;
+    private OpenPrograms? programs;
+    private OpenPrograms Programs => LazyInitializer.EnsureInitialized(ref programs, () => new(cli, key => !paused && (key.Service != Service.Codex || codexWorks)));
+    private volatile bool paused = true, codexWorks;
+
+    /// <summary>What may stay open: nothing on pause, and codex only while it works, because npm cannot update an open program.</summary>
+    public void Keep(bool pause, bool codex)
+    {
+        (paused, codexWorks) = (pause, codex);
+        Programs.Look();
+    }
+
+    public void Dispose() => cli.Leave();
+
+    /// <summary>Changes with the sign-in and with the program. npm leaves the script as it is and changes the package.</summary>
+    private static string? StampOf(string path, string? signIn, string package) => signIn == null ? null
+        : string.Join('|', signIn, VersionOf(path), new FileInfo(Path.Combine(Path.GetDirectoryName(path)!, "node_modules", package, "package.json")) is { Exists: true } file ? VersionOf(file.FullName) : "");
     internal static readonly TimeSpan Rarely = TimeSpan.FromMinutes(30);
     internal TimeSpan ClaudeWait { get; init; } = TimeSpan.FromSeconds(20);
     internal Func<TimeSpan> Clock { get; init; } = () => TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -55,7 +71,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
             try
             {
-                return await calls.Follow($"account_{Name(service)}", async () => service == Service.Codex ? (await ReadCodex(path, null, timeout.Token, accountOnly: true)).Account
+                return await calls.Follow($"account_{Name(service)}", async () => service == Service.Codex ? await CodexAccount(path, timeout.Token)
                     : await ClaudeAccount(path, null, timeout.Token), Known);
             }
             catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return null; }
@@ -70,7 +86,11 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     /// <returns>Why: the kind of the failure, when the program has not answered at all.</returns>
     private async Task<(Reading Row, string? Why)> Ask(Service service, CancellationToken stop, Home? home)
     {
-        if (FromBoard(service, home) is { } ready) return (ready, null);
+        if (FromBoard(service, home) is { } ready)
+        {
+            _ = Programs.Leave(KeyOf(service, home));
+            return (ready, null);
+        }
         if (Cli.Find(service) is not { } path) return (new Reading(State: ReadingState.Missing), null);
         var stamp = StampOf(service, home);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -79,8 +99,8 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         {
             var row = service switch
             {
-                Service.Codex => await ReadCodex(path, home, limit.Token),
-                Service.Claude => await ReadClaude(path, home, limit.Token),
+                Service.Codex => await ReadCodex(path, home, stamp, limit.Token),
+                Service.Claude => await ReadClaude(path, home, stamp, limit.Token),
                 _ => await ReadAntigravity(path, home, limit.Token),
             };
             stop.ThrowIfCancellationRequested();
@@ -115,7 +135,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private (Service, string) KeyOf(Service service, Home? home) => (service, home?.Folder ?? signIns.Main(service));
 
     /// <summary>Changes with every sign-in. Only the time and the size are looked at.</summary>
-    private string? StampOf(Service service, Home? home) =>
+    public string? StampOf(Service service, Home? home) =>
         new FileInfo(Path.Combine(KeyOf(service, home).Item2, service == Service.Codex ? "auth.json" : ".credentials.json")) is { Exists: true } file ? VersionOf(file.FullName) : null;
 
     /// <summary>What the program says about its version. It is only for the journal.</summary>
@@ -137,10 +157,22 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private static (string, bool, string?) Known(string? account) => (account == null ? "Unknown" : "Ok", true, null);
 
     // ------------------------------------------------------------------ Codex
-    private async Task<Reading> ReadCodex(string path, Home? home, CancellationToken stop, bool accountOnly = false)
+    private Task<Reading> ReadCodex(string path, Home? home, string? signIn, CancellationToken stop) =>
+        Programs.Ask(KeyOf(Service.Codex, home), path, "app-server", home, StampOf(path, signIn, @"@openai\codex"), Timeout.InfiniteTimeSpan, (session, until) => AskCodex(session, accountOnly: false, until), stop);
+
+    private async Task<string?> CodexAccount(string path, CancellationToken stop)
     {
-        await using var talk = cli.Start(path, "app-server", home);
-        await talk.Say("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"limits-meter","version":"1"}}}""");
+        await using var talk = cli.Start(path, "app-server");
+        return (await AskCodex(new(talk, null), accountOnly: true, stop)).Row.Account;
+    }
+
+    private static async Task<(Reading Row, After After)> AskCodex(OpenPrograms.Session session, bool accountOnly, CancellationToken stop)
+    {
+        var talk = session.Talk;
+        var first = session.Number;
+        session.Number += 3;
+        if (session.Begun) await Questions();
+        else await talk.Say($$$$"""{"id":{{{{first}}}},"method":"initialize","params":{"clientInfo":{"name":"limits-meter","version":"1"}}}""");
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
         string? account = null;
         var accountAnswered = false;
@@ -152,30 +184,30 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
                 if (Parse(line) is not { } message || message.TryGetProperty("method", out _)
                     || !message.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var request)) continue;
                 var failed = message.TryGetProperty("error", out var error);
-                switch (request)
+                switch (request - first)
                 {
-                    case 1:
-                        if (failed) return new Reading();
+                    case 0:
+                        if (failed) return (new Reading(), After.Close);
                         await talk.Say("""{"method":"initialized"}""");
-                        await talk.Say("""{"id":2,"method":"account/read","params":{"refreshToken":false}}""");
-                        if (!accountOnly) await talk.Say("""{"id":3,"method":"account/rateLimits/read"}""");
+                        session.Begun = true;
+                        await Questions();
                         break;
-                    case 2:
+                    case 1:
                         accountAnswered = true;
                         if (!failed && Property(message, "result") is { } result && Property(result, "account") is { } profile)
                             account = Identity(profile, "email");
-                        if (accountOnly) return new Reading(Account: account);
+                        if (accountOnly) return (new Reading(Account: account), After.Close);
                         break;
-                    case 3:
+                    case 2:
                         if (failed)
                         {
                             var signIn = Regex.IsMatch(Property(error, "message")?.ToString() ?? "", "auth|log ?in", RegexOptions.IgnoreCase);
-                            return new Reading(State: signIn ? ReadingState.SignIn : ReadingState.Error);
+                            return (new Reading(State: signIn ? ReadingState.SignIn : ReadingState.Error), After.Close);
                         }
                         if (Property(message, "result") is not { } reply || Property(reply, "rateLimits") is not { ValueKind: JsonValueKind.Object } rateLimits)
-                            return new Reading();
+                            return (new Reading(), After.Close);
                         limits = FromCodex(rateLimits);
-                        if (limits.State != ReadingState.Ok) return limits;
+                        if (limits.State != ReadingState.Ok) return (limits, After.Close);
                         // Replies can arrive in either order. Once the limits are in, the optional lookup gets a short deadline.
                         waiting.CancelAfter(AccountWait);
                         break;
@@ -184,7 +216,13 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
             }
         }
         catch (Exception error) when (limits != null && CliFailure(error)) { } // Keep valid limits if the optional lookup fails.
-        return limits is { } row ? row with { Account = account } : new Reading();
+        return limits is { } row ? (row with { Account = account }, accountAnswered ? After.Keep : After.Close) : (new Reading(), After.AskNew);
+
+        async Task Questions()
+        {
+            await talk.Say($$$"""{"id":{{{first + 1}}},"method":"account/read","params":{"refreshToken":false}}""");
+            if (!accountOnly) await talk.Say($$$"""{"id":{{{first + 2}}},"method":"account/rateLimits/read"}""");
+        }
     }
 
     public static Reading FromCodex(JsonElement limits)
@@ -210,59 +248,61 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     }
 
     // ------------------------------------------------------------------ Claude
-    private async Task<Reading> ReadClaude(string path, Home? home, CancellationToken stop)
+    private async Task<Reading> ReadClaude(string path, Home? home, string? signIn, CancellationToken stop)
     {
         // If some version takes the question for ordinary work, it would spend the quota on every poll.
         // One such answer is enough: that version is not asked again.
         if (await Spends(Service.Claude, path, stop)) return new Reading(State: ReadingState.Old);
-        if (heavy != VersionOf(path) && await AskClaude(path, home, stop) is { } row)
+        if (heavy != VersionOf(path) && await AskClaude(path, home, signIn, stop) is { } row)
             return row.State == ReadingState.Error && await ClaudeStatus(path, home, stop) is (false, _) ? new Reading(State: ReadingState.SignIn) : row;
         return await AskOldClaude(path, home, stop);
     }
 
     /// <summary>
-    /// One program, two control requests and never a message of a user, so there is nothing for the model to answer.
+    /// One program, only control requests and never a message of a user, so there is nothing for the model to answer.
     /// It is an inner question of the program, not described for its users.
     /// </summary>
     /// <returns>Null: this version does not know the question or has not answered.</returns>
-    private async Task<Reading?> AskClaude(string path, Home? home, CancellationToken stop)
+    private async Task<Reading?> AskClaude(string path, Home? home, string? signIn, CancellationToken stop)
     {
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        waiting.CancelAfter(ClaudeWait);
-        try
+        try { return await Programs.Ask(KeyOf(Service.Claude, home), path, ClaudeArguments, home, StampOf(path, signIn, @"@anthropic-ai\claude-code"), ClaudeWait, Ask, stop); }
+        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return null; }
+
+        async Task<(Reading? Row, After After)> Ask(OpenPrograms.Session session, CancellationToken until)
         {
-            await using var talk = cli.Start(path, ClaudeArguments, home);
-            await talk.Say("""{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}""");
-            string? account = null;
-            while (await talk.Process.StandardOutput.ReadLineAsync(waiting.Token) is { } line)
+            if (session.Begun) await Question();
+            else await Say("""{"subtype":"initialize"}""");
+            while (await session.Talk.Process.StandardOutput.ReadLineAsync(until) is { } line)
             {
                 if (Parse(line) is not { } message) continue;
                 var type = Identity(message, "type");
                 if (type == "assistant" || type == "result" && (Number(message, "num_turns") > 0 || Number(message, "total_cost_usd") > 0))
-                    return await NeverAgain(Service.Claude, path);
-                if (type != "control_response" || Property(message, "response") is not { } reply) continue;
-                if (Identity(reply, "subtype") != "success" || Property(reply, "response") is not { } body) return null;
-                if (Identity(reply, "request_id") == "1")
+                    return (await NeverAgain(Service.Claude, path), After.Close);
+                if (type != "control_response" || Property(message, "response") is not { } reply || Identity(reply, "request_id") != session.Number.ToString(CultureInfo.InvariantCulture)) continue;
+                if (Identity(reply, "subtype") != "success" || Property(reply, "response") is not { } body) return (null, After.AskNew);
+                if (!session.Begun)
                 {
-                    account = Property(body, "account") is { } profile ? Identity(profile, "email") : null;
-                    await talk.Say("""{"type":"control_request","request_id":"2","request":{"subtype":"get_usage","skip_behaviors":true}}""");
+                    (session.Begun, session.Account) = (true, Property(body, "account") is { } profile ? Identity(profile, "email") : null);
+                    await Question();
                     continue;
                 }
-                if (Property(body, "session") is { ValueKind: JsonValueKind.Object } session && Number(session, "total_cost_usd") > 0) return await NeverAgain(Service.Claude, path);
-                if (Property(body, "rate_limits") is not { ValueKind: JsonValueKind.Object } limits) return new Reading(); // Signed out, a key instead of a plan, or no network.
-                if (FromClaude(limits) is not { State: ReadingState.Ok } row) return null;
-                row = row with { Account = account };
-                if (Property(body, "behaviors") is { ValueKind: JsonValueKind.Object })
-                {
-                    // It has not understood skip_behaviors and has read all the sessions, just as /usage does.
-                    heavy = VersionOf(path);
-                    rare[(home?.Folder ?? "", account)] = (Clock(), row);
-                }
-                return row;
+                if (Property(body, "session") is { ValueKind: JsonValueKind.Object } spent && Number(spent, "total_cost_usd") > 0) return (await NeverAgain(Service.Claude, path), After.Close);
+                // Without a network the program is still good. Signed out or with a key instead of a plan it is of no use.
+                if (Property(body, "rate_limits") is not { ValueKind: JsonValueKind.Object } limits)
+                    return (new Reading(), Property(body, "rate_limits_available") is { ValueKind: JsonValueKind.True } ? After.Keep : After.Close);
+                if (FromClaude(limits) is not { State: ReadingState.Ok } row) return (null, After.AskNew);
+                row = row with { Account = session.Account };
+                if (Property(body, "behaviors") is not { ValueKind: JsonValueKind.Object }) return (row, After.Keep);
+                // It has not understood skip_behaviors and has read all the sessions, just as /usage does.
+                heavy = VersionOf(path);
+                rare[(home?.Folder ?? "", session.Account)] = (Clock(), row);
+                return (row, After.Close);
             }
+            return (null, After.AskNew);
+
+            Task Question() => Say("""{"subtype":"get_usage","skip_behaviors":true}""");
+            Task Say(string request) => session.Talk.Say($$$"""{"type":"control_request","request_id":"{{{++session.Number}}}","request":{{{request}}}}""");
         }
-        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { }
-        return null;
     }
 
     /// <summary>Between two such questions the last answer is given again, with the time when it was received.</summary>
@@ -397,6 +437,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     /// <summary>After a sign-in it may be somebody else.</summary>
     public void Forget(Home home)
     {
+        Task.Run(() => Programs.Leave(KeyOf(home.Service, home))).Wait(TimeSpan.FromSeconds(4)); // Its files are going to be removed.
         accounts.TryRemove(home.Folder, out _);
         owners.TryRemove(KeyOf(home.Service, home), out _);
         own.TryRemove(KeyOf(home.Service, home), out _);
@@ -451,7 +492,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         return FormattableString.Invariant($"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
     }
 
-    private static bool CliFailure(Exception error) => error is OperationCanceledException or IOException or JsonException
+    internal static bool CliFailure(Exception error) => error is OperationCanceledException or IOException or JsonException
         or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
 
     private static JsonElement? Property(JsonElement item, string name) =>

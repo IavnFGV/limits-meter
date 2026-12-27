@@ -8,6 +8,9 @@ public sealed partial class Meter
         public Account Account = account;
         public readonly AccountLimits Limits = limits;
         public long Next, Asked;
+        /// <summary>In a row.</summary>
+        public int Failures;
+        public string? SignIn;
     }
 
     /// <summary>Nobody watches these numbers turn, so they are asked less often.</summary>
@@ -121,7 +124,8 @@ public sealed partial class Meter
     {
         var alerts = new List<LimitAlert>();
         var spent = LimitModel.Accept(place.Limits, place.Account.Service, answer, now, alerts);
-        place.Next = Next(answer, now, spent ? Often : Seldom, place.Limits, now);
+        Note(place);
+        place.Next = Next(answer, now, place.Account.Service == Service.Codex ? Rest(place) : spent ? Often : Seldom, place.Limits, now);
         Record(place, now);
         Tell(alerts.Where(_ => place.Account.Recharge != Recharge.Off && !Double(place)).Select(alert => LowText(place, alert)).Concat(RechargeTexts(place)));
     }

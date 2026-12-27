@@ -149,15 +149,15 @@ public class ModelTests
     [Fact]
     public void The_same_answer_once_more_does_not_look_fresh()
     {
-        var row = Row(50, 40, now + 90000, now + 9000) with { Observed = now };
+        var row = Row(50, 40, now + 90000, now + 15000) with { Observed = now };
         Accept(row);
-        now += 540;
+        now += 10740;
         Accept(row);
         Assert.Equal((50, 40), (Codex.Now.Weekly, Codex.Now.Short));
         Assert.Null(Codex.Age(now)); // The slowest schedule is not an old number.
         now += 60;
         Accept(row);
-        Assert.Equal(780, Codex.Age(now));
+        Assert.Equal(10980, Codex.Age(now));
         Accept(row with { Observed = now });
         Assert.Null(Codex.Age(now));
     }

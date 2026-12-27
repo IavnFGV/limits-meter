@@ -128,7 +128,7 @@ The switch **«Лимиты / Цены»** (Limits / Prices) at the top of the h
 - **Grey glass** means no data. If a poll fails, the last numbers stay for up to half an hour, get paler, and you see how many minutes old they are.
 - **The wheel, the fire and the steam**: the engine runs while the program of the service works on this computer or while the rest goes down. The speed of the wheel shows the average spending of 15 minutes: the services tell only whole percent, so two polls in a row usually show no difference. At `0%` for the week or for 5 hours the fire goes out and the engine stands. The water splashes even when the engine rests.
 - **The warning** is one Windows notification when 10% or less is left.
-- **Polls**: each service has its own schedule. Only the one that works is asked once a minute, the others less often, up to 10 minutes. The widget notices the beginning of work within half a minute by the time the session files changed, and does not read them for that.
+- **Polls**: each service has its own schedule. Only the one that works is asked once a minute, the others less often, up to 10 minutes. Codex at rest is asked only after a reset of its limit and at most once in 3 hours: every start of it reads more than 20 MB from the disk. The widget notices the beginning of work within half a minute by the time the session files changed, and does not read them for that. «Обновить данные» (Refresh) in the menu asks everybody at once.
 
 ### Pasta
 
@@ -149,11 +149,11 @@ After a failure the widget offers a window with two sections: install a new vers
 
 | Service | Request |
 | --- | --- |
-| Codex | `codex app-server`, method `account/rateLimits/read` |
-| Claude | `claude -p`, the control request `get_usage`, which does not ask the model. If a version does not know it, the command `/usage`, at most once in 30 minutes: it reads all chats of the last week again |
+| Codex | `codex app-server`, method `account/rateLimits/read`. It is open only while Codex works: npm cannot update an open program |
+| Claude | `claude -p`, the control request `get_usage`, which does not ask the model. One open program for each account, with about 150 MB of memory of its own. If a version does not know it, the command `/usage`, at most once in 30 minutes: it reads all chats of the last week again |
 | Antigravity | `agy usage`, limits of Gemini and of Claude + GPT apart, does not ask the model |
 
-**The numbers may come from [Busy Eyebright](https://github.com/IavnFGV/busy-eyebright).** It is a board of AI agents that asks the same programs. While it is open, the widget takes what is left from its file `%LOCALAPPDATA%\busy-eyebright\limits.json` and does not start the programs itself. Only once after its own start and after a new sign-in it asks Codex and Claude itself, to learn whose account it is. When Busy Eyebright is closed, the widget asks by itself again after three minutes. The e-mail in the file is only compared with the one the widget knows.
+**The numbers may come from [Busy Eyebright](https://github.com/IavnFGV/busy-eyebright).** It is a board of AI agents that asks the same programs. While it is open, the widget takes what is left from its file `%LOCALAPPDATA%\busy-eyebright\limits.json` and does not start the programs itself. The programs it kept open are closed. Only once after its own start and after a new sign-in it asks Codex and Claude itself, to learn whose account it is. When Busy Eyebright is closed, the widget asks by itself again after three minutes. The e-mail in the file is only compared with the one the widget knows.
 
 The whole available history is kept in `%LOCALAPPDATA%\LimitsMeter\history.csv`. It is not sent anywhere and is not part of a message to the developer. Old versions deleted records older than 30 days; those do not come back by themselves. Polls without changes are not recorded, so a gap between dots does not tell whether nothing was spent or the widget was closed.
 

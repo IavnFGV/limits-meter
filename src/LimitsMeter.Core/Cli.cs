@@ -8,6 +8,8 @@ namespace LimitsMeter.Core;
 public sealed class Cli(string dataFolder, SignIns? signIns = null)
 {
     private readonly SignIns signIns = signIns ?? SignIns.Usual;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Conversation, bool> talks = new();
+    private volatile bool leaving;
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     public static string? Find(Service service)
@@ -99,7 +101,20 @@ public sealed class Cli(string dataFolder, SignIns? signIns = null)
             StandardInputEncoding = Utf8, StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8, // No byte order mark: it breaks JSON.
         };
         Prepare(start, home, signIns);
-        return new Conversation(Process.Start(start) ?? throw new InvalidOperationException("The program did not start"));
+        if (leaving) throw new InvalidOperationException("The widget leaves");
+        var process = Process.Start(start) ?? throw new InvalidOperationException("The program did not start");
+        Job.Take(process);
+        return new Conversation(process, talks);
+    }
+
+    /// <summary>The widget leaves. A program whose input is closed ends by itself; one that does not is stopped.</summary>
+    public void Leave()
+    {
+        leaving = true;
+        var left = talks.Keys.ToArray();
+        foreach (var talk in left) talk.Close();
+        var end = Environment.TickCount64 + 2000;
+        foreach (var talk in left) talk.End((int)Math.Max(0, end - Environment.TickCount64));
     }
 
     /// <summary>Runs to the end and returns everything printed.</summary>
@@ -122,13 +137,18 @@ public sealed class Cli(string dataFolder, SignIns? signIns = null)
     {
         private const int ErrorsKept = 4000;
         private readonly StringBuilder errors = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Conversation, bool> all;
 
         public Process Process { get; }
         public string Errors { get { lock (errors) return errors.ToString(); } }
 
-        internal Conversation(Process process)
+        /// <summary>It has ended by itself.</summary>
+        public bool Gone => Process.HasExited;
+
+        internal Conversation(Process process, System.Collections.Concurrent.ConcurrentDictionary<Conversation, bool> all)
         {
-            Process = process;
+            (Process, this.all) = (process, all);
+            all[this] = true;
             process.ErrorDataReceived += (_, line) => // Always read to the end, or a full pipe would stop the program.
             {
                 lock (errors)
@@ -143,10 +163,21 @@ public sealed class Cli(string dataFolder, SignIns? signIns = null)
             await Process.StandardInput.FlushAsync();
         }
 
-        public async ValueTask DisposeAsync()
+        internal void Close()
         {
             try { Process.StandardInput.Close(); }
-            catch (IOException) { } // It has already gone.
+            catch (Exception error) when (error is IOException or InvalidOperationException) { } // It has already gone.
+        }
+
+        internal void End(int wait)
+        {
+            try { if (!Process.WaitForExit(wait)) Process.Kill(entireProcessTree: true); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Close();
             try
             {
                 using var limit = new CancellationTokenSource(2000);
@@ -157,6 +188,7 @@ public sealed class Cli(string dataFolder, SignIns? signIns = null)
                 try { Process.Kill(entireProcessTree: true); }
                 catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
             }
+            all.TryRemove(this, out _);
             Process.Dispose();
         }
     }

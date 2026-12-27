@@ -38,6 +38,8 @@ public sealed class ServiceLimits
     internal bool HasAccountReading;
     internal long GoodAt;
     internal bool Failed;
+    /// <summary>After how many seconds a number is old even if no poll has failed: longer than the slowest schedule of the service.</summary>
+    internal long OldAfter = 720;
 
     /// <summary>Empty until the first answer, and that is not an error.</summary>
     public Reading Now { get; internal set; } = new(State: ReadingState.Ok);
@@ -58,7 +60,7 @@ public sealed class ServiceLimits
     public bool Working(long now) => ActiveUntil is { } until && now <= until;
 
     /// <summary>Seconds since the last good answer when later polls have failed or brought nothing new; null while that is not worth telling.</summary>
-    public long? Age(long now) => Now.State == ReadingState.Ok && GoodAt > 0 && now - GoodAt >= (Failed ? 120 : LimitModel.Old) ? now - GoodAt : null;
+    public long? Age(long now) => Now.State == ReadingState.Ok && GoodAt > 0 && now - GoodAt >= (Failed ? 120 : OldAfter) ? now - GoodAt : null;
 
     /// <summary>When the week runs out at the average speed since its beginning; null when it lasts until the reset or it is too early to tell.</summary>
     public long? WeekEnds(long now) => Average(Now.Weekly, Now.WeeklyReset, now, LimitModel.Week, 12 * 3600, 3600);
@@ -120,8 +122,8 @@ public sealed class LimitModel
     /// <summary>The boiler is drawn lower than its number only when the difference can be seen.</summary>
     public const double Visible = 3;
     internal const long Shortest = 180;
-    /// <summary>Longer than the slowest schedule: such numbers are old even if no poll has failed.</summary>
-    internal const long Old = 720;
+    /// <summary>Every start of codex reads about 20 MB, and while it rests its limits change only with a reset.</summary>
+    internal const long CodexRest = 3 * 3600;
     private const long Span = 900, Trusted = 1800;
     /// <summary>The same reset is reported a little differently each time; a real one moves by hours.</summary>
     internal const long Jitter = 600;
@@ -205,6 +207,7 @@ public sealed class LimitModel
                     State = ReadingState.Ok, Observed = row.Observed, Account = row.Account == null ? OtherGroup : $"{row.Account} · {OtherGroup}",
                 };
             }
+            if (service == Service.Codex) item.OldAfter = CodexRest + 120;
             item.Dropped = 0;
             item.recharged.Clear();
             var before = item.Previous;
