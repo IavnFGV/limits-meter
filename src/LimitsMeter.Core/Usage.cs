@@ -7,21 +7,27 @@ namespace LimitsMeter.Core;
 
 /// <summary>
 /// Asks the official programs how much is left. They use their own sign-in; tokens are never read here.
-/// Codex: app-server, request account/rateLimits/read. Claude: -p /usage, a built-in command that does not call the model.
+/// Codex: app-server, request account/rateLimits/read. Claude: control request get_usage, which does not call the model.
 /// Antigravity: agy usage, also without a model.
 /// </summary>
 public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null)
 {
     public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Every flag keeps the question free: no session, no tools, no user settings, and no money to spend.</summary>
-    public const string ClaudeArguments = "-p /usage --output-format json --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
+    private const string ClaudeFree = " --no-session-persistence --safe-mode --tools \"\" --max-budget-usd 0.0001";
+    public const string ClaudeArguments = "-p --input-format stream-json --output-format stream-json --verbose" + ClaudeFree;
+    /// <summary>For a version that does not know the control request. This command reads all sessions of the last week, which may be gigabytes.</summary>
+    public const string ClaudeOldArguments = "-p /usage --output-format json" + ClaudeFree;
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
     private static readonly TimeSpan AccountWait = TimeSpan.FromSeconds(3);
     private readonly Calls calls = calls ?? Calls.Nobody;
     private readonly Cli cli = new(dataFolder, signIns);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accounts = new();
-    private readonly SignIns signIns = signIns ?? SignIns.Usual;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime, long, string Name)> signedIn = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Folder, string? Account), (TimeSpan At, Reading Row)> rare = new();
+    private string? heavy;
+    internal static readonly TimeSpan Rarely = TimeSpan.FromMinutes(30);
+    internal TimeSpan ClaudeWait { get; init; } = TimeSpan.FromSeconds(20);
+    internal Func<TimeSpan> Clock { get; init; } = () => TimeSpan.FromMilliseconds(Environment.TickCount64);
 
     public async Task<Dictionary<Service, Reading>> ReadAll(IReadOnlyList<Service> services, CancellationToken stop = default)
     {
@@ -169,45 +175,102 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     // ------------------------------------------------------------------ Claude
     private async Task<Reading> ReadClaude(string path, Home? home, CancellationToken stop)
     {
-        // If some version takes /usage for an ordinary question, it would spend the quota on every poll.
+        // If some version takes the question for ordinary work, it would spend the quota on every poll.
         // One such answer is enough: that version is not asked again.
         if (await Spends(Service.Claude, path, stop)) return new Reading(State: ReadingState.Old);
-        if (Parse(await cli.Run(path, ClaudeArguments, home, stop)) is { } answer)
-        {
-            if (Number(answer, "num_turns") > 0 || Number(answer, "total_cost_usd") > 0) return await NeverAgain(Service.Claude, path);
-            if (answer.TryGetProperty("result", out var text) && FromClaude(text.ToString(), DateTime.Now) is { State: ReadingState.Ok } row)
-            {
-                using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                waiting.CancelAfter(AccountWait);
-                try { return row with { Account = await ClaudeAccountOnce(path, home, waiting.Token) }; }
-                catch (Exception error) when (CliFailure(error)) { }
-                return row;
-            }
-        }
-        var status = Parse(await cli.Run(path, "auth status", home, stop));
-        var signedOut = status is { } known && known.TryGetProperty("loggedIn", out var signedIn) && signedIn.ValueKind == JsonValueKind.False;
-        return new Reading(State: signedOut ? ReadingState.SignIn : ReadingState.Error);
+        if (heavy != VersionOf(path) && await AskClaude(path, home, stop) is { } row)
+            return row.State == ReadingState.Error && await ClaudeStatus(path, home, stop) is (false, _) ? new Reading(State: ReadingState.SignIn) : row;
+        return await AskOldClaude(path, home, stop);
     }
 
     /// <summary>
-    /// Every start of the program reads its whole file of hundreds of megabytes, so it is asked for the name again only when the file with the sign-in has changed.
-    /// Only the time and the size of that file are looked at.
+    /// One program, two control requests and never a message of a user, so there is nothing for the model to answer.
+    /// It is an inner question of the program, not described for its users.
     /// </summary>
-    private async Task<string?> ClaudeAccountOnce(string path, Home? home, CancellationToken stop)
+    /// <returns>Null: this version does not know the question or has not answered.</returns>
+    private async Task<Reading?> AskClaude(string path, Home? home, CancellationToken stop)
     {
-        var folder = home?.Folder ?? signIns.Main(Service.Claude);
-        var file = new FileInfo(Path.Combine(folder, ".credentials.json"));
-        if (!file.Exists) return await ClaudeAccount(path, home, stop); // Signed in in some other way: there is nothing to tell a change by.
-        var stamp = (file.LastWriteTimeUtc, file.Length);
-        if (signedIn.TryGetValue(folder, out var known) && (known.Item1, known.Item2) == stamp) return known.Name;
-        if (await ClaudeAccount(path, home, stop) is not { } name) return null;
-        signedIn[folder] = (stamp.LastWriteTimeUtc, stamp.Length, name);
-        return name;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        waiting.CancelAfter(ClaudeWait);
+        try
+        {
+            await using var talk = cli.Start(path, ClaudeArguments, home);
+            await talk.Say("""{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}""");
+            string? account = null;
+            while (await talk.Process.StandardOutput.ReadLineAsync(waiting.Token) is { } line)
+            {
+                if (Parse(line) is not { } message) continue;
+                var type = Identity(message, "type");
+                if (type == "assistant" || type == "result" && (Number(message, "num_turns") > 0 || Number(message, "total_cost_usd") > 0))
+                    return await NeverAgain(Service.Claude, path);
+                if (type != "control_response" || Property(message, "response") is not { } reply) continue;
+                if (Identity(reply, "subtype") != "success" || Property(reply, "response") is not { } body) return null;
+                if (Identity(reply, "request_id") == "1")
+                {
+                    account = Property(body, "account") is { } profile ? Identity(profile, "email") : null;
+                    await talk.Say("""{"type":"control_request","request_id":"2","request":{"subtype":"get_usage","skip_behaviors":true}}""");
+                    continue;
+                }
+                if (Property(body, "session") is { ValueKind: JsonValueKind.Object } session && Number(session, "total_cost_usd") > 0) return await NeverAgain(Service.Claude, path);
+                if (Property(body, "rate_limits") is not { ValueKind: JsonValueKind.Object } limits) return new Reading(); // Signed out, a key instead of a plan, or no network.
+                if (FromClaude(limits) is not { State: ReadingState.Ok } row) return null;
+                row = row with { Account = account };
+                if (Property(body, "behaviors") is { ValueKind: JsonValueKind.Object })
+                {
+                    // It has not understood skip_behaviors and has read all the sessions, just as /usage does.
+                    heavy = VersionOf(path);
+                    rare[(home?.Folder ?? "", account)] = (Clock(), row);
+                }
+                return row;
+            }
+        }
+        catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { }
+        return null;
+    }
+
+    /// <summary>Between two such questions the last answer is given again, with the time when it was received.</summary>
+    private async Task<Reading> AskOldClaude(string path, Home? home, CancellationToken stop)
+    {
+        var (signedIn, account) = await ClaudeStatus(path, home, stop);
+        if (signedIn == false) return new Reading(State: ReadingState.SignIn);
+        var key = (home?.Folder ?? "", account);
+        if (rare.TryGetValue(key, out var last) && Clock() - last.At < Rarely) return last.Row;
+        var asked = Clock();
+        rare[key] = (asked, new Reading()); // A failure waits too.
+        if (Parse(await cli.Run(path, ClaudeOldArguments, home, stop)) is not { } answer) return new Reading();
+        if (Number(answer, "num_turns") > 0 || Number(answer, "total_cost_usd") > 0) return await NeverAgain(Service.Claude, path);
+        var row = answer.TryGetProperty("result", out var text) ? FromClaude(text.ToString(), DateTime.Now) : new Reading();
+        if (row.State == ReadingState.Ok) row = row with { Account = account };
+        rare[key] = (asked, row);
+        return row;
     }
 
     private async Task<string?> ClaudeAccount(string path, Home? home, CancellationToken stop) =>
-        Parse(await cli.Run(path, "auth status", home, stop)) is { } status && Property(status, "loggedIn") is { ValueKind: JsonValueKind.True }
-            ? Identity(status, "email") : null;
+        (await ClaudeStatus(path, home, stop)).Account;
+
+    /// <returns>SignedIn is null when the program has not told.</returns>
+    private async Task<(bool? SignedIn, string? Account)> ClaudeStatus(string path, Home? home, CancellationToken stop) =>
+        Parse(await cli.Run(path, "auth status", home, stop)) is not { } status ? default : Property(status, "loggedIn") switch
+        {
+            { ValueKind: JsonValueKind.True } => (true, Identity(status, "email")),
+            { ValueKind: JsonValueKind.False } => (false, null),
+            _ => default,
+        };
+
+    /// <summary>The same numbers as /usage prints: whole percents and whole minutes, or the rows of the history would not go on evenly.</summary>
+    public static Reading FromClaude(JsonElement limits)
+    {
+        var (shorter, shortReset) = Window("five_hour");
+        var (weekly, weeklyReset) = Window("seven_day");
+        return Done(new Reading(weekly, weeklyReset, shorter, shortReset));
+
+        (double?, long?) Window(string name)
+        {
+            if (Property(limits, name) is not { ValueKind: JsonValueKind.Object } window || Number(window, "utilization") is not { } used) return (null, null);
+            return (Left(Math.Ceiling(used)), DateTimeOffset.TryParse(Identity(window, "resets_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+                ? (time.ToUnixTimeSeconds() + 30) / 60 * 60 : null);
+        }
+    }
 
     public static Reading FromClaude(string text, DateTime now)
     {
@@ -290,7 +353,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     public void Forget(Home home)
     {
         accounts.TryRemove(home.Folder, out _);
-        signedIn.TryRemove(home.Folder, out _);
+        foreach (var key in rare.Keys.Where(key => key.Folder == home.Folder)) rare.TryRemove(key, out _);
     }
 
     /// <summary>The limits of its own models, Gemini, and in Other those of the models of other companies, which are counted separately.</summary>

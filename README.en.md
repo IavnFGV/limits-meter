@@ -150,7 +150,7 @@ After a failure the widget offers a window with two sections: install a new vers
 | Service | Request |
 | --- | --- |
 | Codex | `codex app-server`, method `account/rateLimits/read` |
-| Claude | `claude -p /usage`, a built-in command that does not ask the model |
+| Claude | `claude -p`, the control request `get_usage`, which does not ask the model. If a version does not know it, the command `/usage`, at most once in 30 minutes: it reads all chats of the last week again |
 | Antigravity | `agy usage`, limits of Gemini and of Claude + GPT apart, does not ask the model |
 
 The whole available history is kept in `%LOCALAPPDATA%\LimitsMeter\history.csv`. It is not sent anywhere and is not part of a message to the developer. Old versions deleted records older than 30 days; those do not come back by themselves. Polls without changes are not recorded, so a gap between dots does not tell whether nothing was spent or the widget was closed.

@@ -197,7 +197,8 @@ public sealed class LimitModel
             var before = item.Previous;
             if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
             item.RefilledFrom = null;
-            item.Failed = row.State == ReadingState.Error;
+            // The same answer once more is not news either: its age has to be seen.
+            item.Failed = row.State == ReadingState.Error || row is { State: ReadingState.Ok, Observed: { } seen } && seen == before?.Observed;
             if (item.Failed && item.Now.State == ReadingState.Ok && item.GoodAt > 0 && now - item.GoodAt <= Trusted)
             {
                 Keep(item, now);

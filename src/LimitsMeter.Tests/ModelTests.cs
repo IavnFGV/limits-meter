@@ -147,6 +147,19 @@ public class ModelTests
     }
 
     [Fact]
+    public void The_same_answer_once_more_does_not_look_fresh()
+    {
+        var row = Row(50, 40, now + 90000, now + 9000) with { Observed = now };
+        Accept(row);
+        now += 600;
+        Accept(row);
+        Assert.Equal((50, 40), (Codex.Now.Weekly, Codex.Now.Short));
+        Assert.True(Codex.Age(now) >= 600);
+        Accept(row with { Observed = now });
+        Assert.Null(Codex.Age(now));
+    }
+
+    [Fact]
     public void The_tank_holds_what_is_not_in_the_boiler()
     {
         Assert.Equal(75, LimitModel.Boiler(49, 75, .2));
