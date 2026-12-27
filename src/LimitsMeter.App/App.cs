@@ -170,7 +170,7 @@ internal sealed class App : Application
         updates = UpdatesOf(info, journal, demo) with { Still = () => settings.Paused, Calls = calls };
         DispatcherUnhandledException += Failed;
 
-        usage = new Usage(folder, calls: calls);
+        usage = new Usage(folder, calls: calls, board: demo ? null : new Board(Board.UsualPath));
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         if (!demo)
         {
@@ -183,7 +183,7 @@ internal sealed class App : Application
             costsCheck.Start();
         }
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
-            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder)))) { UsualShare = settings.BoilerShare / 100.0 };
+            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), account => usage.FromBoard(account.Service, account.HomeIn(folder))?.Observed) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Use(settings.AllAccounts());
         meter.Show(settings.Shown());

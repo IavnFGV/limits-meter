@@ -10,7 +10,8 @@ namespace LimitsMeter.Core;
 /// Codex: app-server, request account/rateLimits/read. Claude: control request get_usage, which does not call the model.
 /// Antigravity: agy usage, also without a model.
 /// </summary>
-public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null)
+/// <param name="board">Null: nobody else asks, so the programs are always started here.</param>
+public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null, Board? board = null)
 {
     public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Otherwise every start leaves one more log in the folder of the program.</summary>
@@ -26,6 +27,9 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private readonly Cli cli = new(dataFolder, signIns);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accounts = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Folder, string? Account), (TimeSpan At, Reading Row)> rare = new();
+    private readonly SignIns signIns = signIns ?? SignIns.Usual;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Service, string Folder), (string Stamp, string Name)> owners = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Service, string Folder), Reading> own = new();
     private string? heavy;
     internal static readonly TimeSpan Rarely = TimeSpan.FromMinutes(30);
     internal TimeSpan ClaudeWait { get; init; } = TimeSpan.FromSeconds(20);
@@ -61,12 +65,14 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     /// <param name="home">Where another account is signed in; null is the usual sign-in of the program.</param>
     public async Task<Reading> Read(Service service, CancellationToken stop = default, Home? home = null) =>
         (await calls.Follow($"poll_{Name(service)}", () => Ask(service, stop, home),
-            answer => (answer.Row.State.ToString(), answer.Row.State == ReadingState.Ok, answer.Why), often: true, home?.Folder ?? "")).Row;
+            answer => (answer.Row.Shared ? "Board" : answer.Row.State.ToString(), answer.Row.State == ReadingState.Ok, answer.Why), often: true, home?.Folder ?? "")).Row;
 
     /// <returns>Why: the kind of the failure, when the program has not answered at all.</returns>
     private async Task<(Reading Row, string? Why)> Ask(Service service, CancellationToken stop, Home? home)
     {
+        if (FromBoard(service, home) is { } ready) return (ready, null);
         if (Cli.Find(service) is not { } path) return (new Reading(State: ReadingState.Missing), null);
+        var stamp = StampOf(service, home);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(40));
         try
@@ -78,10 +84,39 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
                 _ => await ReadAntigravity(path, home, limit.Token),
             };
             stop.ThrowIfCancellationRequested();
+            if (row.State == ReadingState.Ok)
+            {
+                own[KeyOf(service, home)] = row;
+                if (row.Account != null && stamp != null) owners[KeyOf(service, home)] = (stamp, row.Account);
+            }
             return (row, null);
         }
         catch (Exception error) when (!stop.IsCancellationRequested && CliFailure(error)) { return (new Reading(), error is OperationCanceledException ? "Timeout" : error.GetType().Name); }
     }
+
+    /// <summary>
+    /// What Busy Eyebright has measured for this very account. Whose sign-in it is, the program itself has to tell once,
+    /// and again after the file with the sign-in has changed: the numbers of somebody else must not get into this history.
+    /// </summary>
+    public Reading? FromBoard(Service service, Home? home)
+    {
+        if (board == null || home != null && service != Service.Claude) return null;
+        string? account = null;
+        if (service != Service.Antigravity) // It has never told the account of the usual sign-in.
+        {
+            if (!owners.TryGetValue(KeyOf(service, home), out var owner) || owner.Stamp != StampOf(service, home)) return null;
+            account = owner.Name;
+        }
+        if (board.Of(service, service == Service.Claude ? account : null) is not { } row) return null;
+        if (own.TryGetValue(KeyOf(service, home), out var last) && last.Observed > row.Observed && last.Account == account) row = last; // Never back to an older number.
+        return row with { Account = account, Shared = true };
+    }
+
+    private (Service, string) KeyOf(Service service, Home? home) => (service, home?.Folder ?? signIns.Main(service));
+
+    /// <summary>Changes with every sign-in. Only the time and the size are looked at.</summary>
+    private string? StampOf(Service service, Home? home) =>
+        new FileInfo(Path.Combine(KeyOf(service, home).Item2, service == Service.Codex ? "auth.json" : ".credentials.json")) is { Exists: true } file ? VersionOf(file.FullName) : null;
 
     /// <summary>What the program says about its version. It is only for the journal.</summary>
     public async Task<string?> VersionOf(Service service)
@@ -270,9 +305,11 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         {
             if (Property(limits, name) is not { ValueKind: JsonValueKind.Object } window || Number(window, "utilization") is not { } used) return (null, null);
             return (Left(Math.Ceiling(used)), DateTimeOffset.TryParse(Identity(window, "resets_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
-                ? (time.ToUnixTimeSeconds() + 30) / 60 * 60 : null);
+                ? WholeMinute(time.ToUnixTimeSeconds()) : null);
         }
     }
+
+    internal static long? WholeMinute(long? time) => (time + 30) / 60 * 60;
 
     public static Reading FromClaude(string text, DateTime now)
     {
@@ -361,6 +398,8 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     public void Forget(Home home)
     {
         accounts.TryRemove(home.Folder, out _);
+        owners.TryRemove(KeyOf(home.Service, home), out _);
+        own.TryRemove(KeyOf(home.Service, home), out _);
         foreach (var key in rare.Keys.Where(key => key.Folder == home.Folder)) rare.TryRemove(key, out _);
     }
 

@@ -14,6 +14,8 @@ public sealed record Reading(double? Weekly = null, long? WeeklyReset = null, do
     public Reading? Other { get; init; }
     /// <summary>Paid credits left, only Codex has them.</summary>
     public double? Credits { get; init; }
+    /// <summary>Measured by another program, at the time of Observed.</summary>
+    public bool Shared { get; init; }
 }
 
 public sealed record LimitAlert(Service Service, bool Weekly, double Value, bool Other = false);
@@ -55,8 +57,8 @@ public sealed class ServiceLimits
 
     public bool Working(long now) => ActiveUntil is { } until && now <= until;
 
-    /// <summary>Seconds since the last good answer when later polls have failed; null while that is not worth telling.</summary>
-    public long? Age(long now) => Failed && Now.State == ReadingState.Ok && now - GoodAt >= 120 ? now - GoodAt : null;
+    /// <summary>Seconds since the last good answer when later polls have failed or brought nothing new; null while that is not worth telling.</summary>
+    public long? Age(long now) => Now.State == ReadingState.Ok && GoodAt > 0 && now - GoodAt >= (Failed ? 120 : LimitModel.Old) ? now - GoodAt : null;
 
     /// <summary>When the week runs out at the average speed since its beginning; null when it lasts until the reset or it is too early to tell.</summary>
     public long? WeekEnds(long now) => Average(Now.Weekly, Now.WeeklyReset, now, LimitModel.Week, 12 * 3600, 3600);
@@ -118,6 +120,8 @@ public sealed class LimitModel
     /// <summary>The boiler is drawn lower than its number only when the difference can be seen.</summary>
     public const double Visible = 3;
     internal const long Shortest = 180;
+    /// <summary>Longer than the slowest schedule: such numbers are old even if no poll has failed.</summary>
+    internal const long Old = 720;
     private const long Span = 900, Trusted = 1800;
     /// <summary>The same reset is reported a little differently each time; a real one moves by hours.</summary>
     internal const long Jitter = 600;
@@ -206,15 +210,22 @@ public sealed class LimitModel
             var before = item.Previous;
             if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
             item.RefilledFrom = null;
-            // The same answer once more is not news either: its age has to be seen.
-            item.Failed = row.State == ReadingState.Error || row is { State: ReadingState.Ok, Observed: { } seen } && seen == before?.Observed;
+            item.Failed = row.State == ReadingState.Error;
+            if (row is { State: ReadingState.Ok, Observed: { } seen } && seen == before?.Observed)
+            {
+                // The same measurement once more tells nothing about the pace.
+                (item.Now, item.Blocked) = (row, row.Weekly == 0);
+                if (item.Working(now)) activity = true;
+                continue;
+            }
+            var at = Math.Min(now, row.Observed ?? now);
             if (item.Failed && item.Now.State == ReadingState.Ok && item.GoodAt > 0 && now - item.GoodAt <= Trusted)
             {
                 Keep(item, now);
                 if (item.Working(now)) activity = true;
                 continue;
             }
-            if (!item.Failed) item.GoodAt = now;
+            if (!item.Failed) item.GoodAt = at;
             if (row.State == ReadingState.Ok)
             {
                 if (item.HasAccountReading && row.Account != item.LastAccount)
@@ -232,8 +243,8 @@ public sealed class LimitModel
                 (item.HasAccountReading, item.LastAccount) = (true, row.Account);
             }
             item.Now = row;
-            var weekly = Take(item, service, other, before, row, weekly: true, now, alerts, ref activity);
-            var shorter = Take(item, service, other, before, row, weekly: false, now, alerts, ref activity);
+            var weekly = Take(item, service, other, before, row, weekly: true, at, alerts, ref activity);
+            var shorter = Take(item, service, other, before, row, weekly: false, at, alerts, ref activity);
             item.Previous = row;
             item.Blocked = row.Weekly == 0;
             item.Measured = shorter ?? weekly ?? 0;
@@ -251,22 +262,22 @@ public sealed class LimitModel
         item.Blocked = item.Now.Weekly == 0;
     }
 
-    private static double? Take(ServiceLimits item, Service service, bool other, Reading? before, Reading row, bool weekly, long now,
+    private static double? Take(ServiceLimits item, Service service, bool other, Reading? before, Reading row, bool weekly, long at,
         List<LimitAlert> alerts, ref bool activity)
     {
         var window = weekly ? item.WeeklyWindow : item.ShortWindow;
         var (value, reset) = weekly ? (row.Weekly, row.WeeklyReset) : (row.Short, row.ShortReset);
         if (value is not { } left) return null;
         var (old, oldReset) = weekly ? (before?.Weekly, before?.WeeklyReset) : (before?.Short, before?.ShortReset);
-        var renewed = old is { } was && (reset > oldReset + Jitter || (row.Observed ?? now) >= oldReset || left > was);
+        var renewed = old is { } was && (reset > oldReset + Jitter || at >= oldReset || left > was);
         if (renewed) window.Samples.Clear();
-        window.Samples.Add((now, left));
-        while (window.Samples.Count > 2 && window.Samples[1].At <= now - Span) window.Samples.RemoveAt(0);
+        window.Samples.Add((at, left));
+        while (window.Samples.Count > 2 && window.Samples[1].At <= at - Span) window.Samples.RemoveAt(0);
         var first = window.Samples[0];
-        var pace = Math.Max(0, first.Value - left) * 60 / Math.Max(Shortest, now - first.At);
+        var pace = Math.Max(0, first.Value - left) * 60 / Math.Max(Shortest, at - first.At);
         if (old is { } previous)
         {
-            if (!renewed && left < previous) (activity, item.DroppedAt, item.Dropped) = (true, now, item.Dropped + previous - left);
+            if (!renewed && left < previous) (activity, item.DroppedAt, item.Dropped) = (true, at, item.Dropped + previous - left);
             else if (renewed && !weekly && left > previous) item.RefilledFrom = previous;
         }
         // A little more than before is only a correction. With the week at zero, full 5 hours are of no use.

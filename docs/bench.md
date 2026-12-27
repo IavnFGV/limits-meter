@@ -41,6 +41,7 @@ scripts\bench.ps1 -Claude hang -Codex ok -DelayMs 3000
 | Old | У Antigravity `old`, у неё же и у Claude `spends`: программа стала тратить лимит на вопрос. Виджет запоминает это файлом `data\*-not-supported.txt` и больше не спрашивает, пока программу не обновят |
 | Вид ошибки Timeout | `hang`: ответа нет, виджет сдаётся через 40 секунд |
 | `account_*` Unknown | `unknown-account` или `bad-account` |
+| Board | Числа взяты у Очанки. Положите её `limits.json` со свежим `written_utc` в папку `board` стенда, она задана в `LIMITS_METER_BOARD` |
 | `ms` | `-DelayMs`, для одной программы `-ClaudeDelayMs` |
 | `account` added | Спрашивали добавленный аккаунт, а не основной |
 

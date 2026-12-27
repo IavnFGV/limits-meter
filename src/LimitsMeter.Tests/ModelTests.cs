@@ -151,10 +151,13 @@ public class ModelTests
     {
         var row = Row(50, 40, now + 90000, now + 9000) with { Observed = now };
         Accept(row);
-        now += 600;
+        now += 540;
         Accept(row);
         Assert.Equal((50, 40), (Codex.Now.Weekly, Codex.Now.Short));
-        Assert.True(Codex.Age(now) >= 600);
+        Assert.Null(Codex.Age(now)); // The slowest schedule is not an old number.
+        now += 60;
+        Accept(row);
+        Assert.Equal(780, Codex.Age(now));
         Accept(row with { Observed = now });
         Assert.Null(Codex.Age(now));
     }

@@ -23,6 +23,8 @@ public sealed partial class Meter
         new(null, null, null, null, ReadingState.Error, ReadingState.Error, After: 720), // The last good numbers stay for a while.
         new(null, null, null, null, ReadingState.Error, ReadingState.SignIn, After: 1500),
     ];
+    /// <summary>When another program has measured an account, if it does that now.</summary>
+    private readonly Func<Account, long?>? measured;
     private const long LookEvery = 30, Shortest = 60;
     private readonly Func<long> clock;
     private readonly Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask;
@@ -38,8 +40,9 @@ public sealed partial class Meter
     private string updated = "--";
 
     public Meter(bool demo, Func<long> clock, Func<IReadOnlyList<Service>, Task<Dictionary<Service, Reading>>> ask, Func<Task<Dictionary<Service, long>>> look, History? history = null,
-        Func<Account, Task<Reading>>? askAccount = null)
+        Func<Account, Task<Reading>>? askAccount = null, Func<Account, long?>? measured = null)
     {
+        this.measured = measured;
         (Demo, this.clock, this.ask, this.look, this.askAccount) = (demo, clock, ask, look, askAccount);
         foreach (var service in LimitModel.Services) places[(service, "")] = new Place(new Account(service, OnCard: true), Model.Of(service));
         this.history = history ?? new History(null, 0);
@@ -218,7 +221,7 @@ public sealed partial class Meter
         foreach (var service in moved) answers.Remove(service);
         foreach (var place in asked)
             if (answers.TryGetValue(place.Account.Service, out var answer)) answers[place.Account.Service] = place.Account.Check(answer);
-        if (answers.Values.Any(answer => answer.State == ReadingState.Ok)) updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        if (answers.Values.Where(answer => answer.State == ReadingState.Ok).Max(answer => answer.Shared ? answer.Observed : clock()) is { } last) updated = DateTimeOffset.FromUnixTimeSeconds(last).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
         // One that was not asked has not failed. One that is off loses its numbers in time, as before.
         Accept(answers, clock(), [.. moved, .. Shown.Where(service => asked.All(place => place.Account.Service != service))]);
         if (!again) return;
@@ -235,15 +238,25 @@ public sealed partial class Meter
         // Work in a service that is off is no reason to hurry.
         if (Model.Activity(ages.Where(item => Shown.Contains(item.Key) && Local(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()))
             foreach (var service in Shown) nextPoll[(int)service] = Math.Min(nextPoll[(int)service], Math.Max(clock(), started[(int)service] + Model.IntervalOf(service)));
+        foreach (var place in places.Values.Where(place => Shown.Contains(place.Account.Service) && measured?.Invoke(place.Account) > place.Limits.GroupOf(false).GoodAt))
+            if (OnCard(place)) nextPoll[(int)place.Account.Service] = clock();
+            else place.Next = clock();
         Aim();
         Changed?.Invoke();
+    }
+
+    /// <summary>A ready number counts from its own time, or it would be twice as old before anybody asks.</summary>
+    private static long Next(Reading? answer, long started, long interval, AccountLimits limits, long now)
+    {
+        var due = answer is { Shared: true, Observed: { } at } ? at + interval > now ? at + interval : now + LookEvery : started + interval;
+        return Math.Max(now + 1, Math.Min(due, AfterReset(limits, now)));
     }
 
     private void Accept(Dictionary<Service, Reading> answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
         var (_, alerts) = Model.Accept(answers, now, skip);
         foreach (var service in Shown.Where(service => skip?.Contains(service) != true))
-            nextPoll[(int)service] = Math.Max(now + 1, Math.Min(started[(int)service] + Model.IntervalOf(service), AfterReset(Model.Of(service), now)));
+            nextPoll[(int)service] = Next(answers.GetValueOrDefault(service), started[(int)service], Model.IntervalOf(service), Model.Of(service), now);
         var heard = LimitModel.Services.Where(service => skip?.Contains(service) != true).Select(Card).ToArray();
         foreach (var place in heard) Record(place, now);
         if (!Paused)
