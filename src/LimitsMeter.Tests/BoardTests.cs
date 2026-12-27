@@ -70,8 +70,10 @@ public sealed class BoardTests : IDisposable
         Write(now, Row("codex", null, now, 50, 50));
         Assert.NotNull(board.Of(Service.Codex));
         File.WriteAllText(Place, text.Replace("NOW", Utc(now)).Replace("ROW", JsonSerializer.Serialize(Row("codex", null, now, 50, 50))));
+        File.SetLastWriteTimeUtc(Place, DateTime.UtcNow.AddSeconds(1)); // Written a minute later in life, here within one tick of the clock.
         Assert.Null(board.Of(Service.Codex));
         Write(now, Row("codex", null, now, 49, 50));
+        File.SetLastWriteTimeUtc(Place, DateTime.UtcNow.AddSeconds(2));
         Assert.Equal(49, board.Of(Service.Codex)!.Short); // And it is taken again when it is whole.
     }
 
