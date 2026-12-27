@@ -49,7 +49,8 @@ public sealed class BoardTests : IDisposable
         Assert.Equal((48, 77, 85.3, 60), (antigravity.Weekly, antigravity.Short, antigravity.Other!.Weekly, antigravity.Other.Short));
 
         now += 61;
-        Assert.Null(board.Of(Service.Codex)); // Measured more than 11 minutes ago.
+        Assert.NotNull(board.Of(Service.Codex)); // Nobody works with it, so an old number is still true.
+        Assert.Null(board.Of(Service.Codex, within: Board.Recent)); // But it is not an answer to a question.
         Assert.NotNull(board.Of(Service.Claude, "anna@example.com"));
         now += 100;
         Assert.Null(board.Of(Service.Claude, "anna@example.com")); // Not written for three minutes: nobody is there.
@@ -176,6 +177,20 @@ public sealed class BoardTests : IDisposable
             Assert.Equal(ready.Observed, meter.Model[Service.Claude].GoodAt); // Noticed in half a minute.
         }
         Assert.Equal((0, points), (started, history.AllSamples(Service.Claude).Count));
+
+        // Somebody works, and the limit renews: the widget lets the board be the first, and asks itself when the board is late.
+        (ages[Service.Claude], reset) = (0, now + 330);
+        ready = Measure();
+        Pass(300);
+        ready = Measure();
+        Pass(50);
+        (reset, left) = (now + 9000, 100);
+        ready = Measure();
+        Pass(330);
+        Assert.Equal(0, started);
+        ready = null;
+        Pass(60);
+        Assert.Equal(1, started);
 
         Reading Measure() => new(50, week, left, reset, now, ReadingState.Ok);
         void Work(int minutes, bool board)

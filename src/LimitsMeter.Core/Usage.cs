@@ -74,7 +74,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     /// <returns>Why: the kind of the failure, when the program has not answered at all.</returns>
     private async Task<(Reading Row, string? Why)> Ask(Service service, CancellationToken stop, Home? home)
     {
-        if (FromBoard(service, home) is { } ready) return (ready, null);
+        if (FromBoard(service, home, Board.Recent) is { } ready) return (ready, null);
         if (Cli.Find(service) is not { } path) return (new Reading(State: ReadingState.Missing), null);
         expense?.Asked(service);
         var stamp = StampOf(service, home);
@@ -103,7 +103,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     /// What Busy Eyebright has measured for this very account. Whose sign-in it is, the program itself has to tell once,
     /// and again after the file with the sign-in has changed: the numbers of somebody else must not get into this history.
     /// </summary>
-    public Reading? FromBoard(Service service, Home? home)
+    public Reading? FromBoard(Service service, Home? home, long within = Board.Kept)
     {
         if (board == null || home != null && service != Service.Claude) return null;
         string? account = null;
@@ -112,7 +112,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
             if (!owners.TryGetValue(KeyOf(service, home), out var owner) || owner.Stamp != StampOf(service, home)) return null;
             account = owner.Name;
         }
-        if (board.Of(service, service == Service.Claude ? account : null) is not { } row) return null;
+        if (board.Of(service, service == Service.Claude ? account : null, within) is not { } row) return null;
         if (own.TryGetValue(KeyOf(service, home), out var last) && last.Observed > row.Observed && last.Account == account) row = last; // Never back to an older number.
         return row with { Account = account, Shared = true };
     }
