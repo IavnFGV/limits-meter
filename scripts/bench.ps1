@@ -24,7 +24,7 @@ foreach ($file in $exe, $fake) { if (-not (Test-Path $file)) { throw "Build it f
 $mark = "$Folder\bench.txt" # Only a folder made here is ever emptied.
 if ((Test-Path $Folder) -and -not (Test-Path $mark) -and (Get-ChildItem $Folder -Force)) { throw "This folder is not empty and is not a bench: $Folder" }
 if ($New -and (Test-Path $mark)) { Remove-Item $Folder -Recurse -Force }
-foreach ($name in 'data', 'home', 'bin') { [void](New-Item "$Folder\$name" -ItemType Directory -Force) }
+foreach ($name in 'data', 'home', 'bin', 'board') { [void](New-Item "$Folder\$name" -ItemType Directory -Force) }
 Set-Content $mark 'Limits Meter bench' -Encoding ASCII
 # Without the key: Ctrl+Alt+L belongs to the usual widget.
 if (-not (Test-Path "$Folder\data\settings.json")) { '{ "Introduced": true, "PastaOffered": true, "AntigravityShown": true, "PeekKey": "" }' | Set-Content "$Folder\data\settings.json" -Encoding ASCII }
@@ -44,6 +44,7 @@ foreach ($one in @(@('codex', $Codex, $CodexDelayMs), @('claude', $Claude, $Clau
 }
 $set['LIMITS_METER_DATA'] = "$Folder\data"
 $set['LIMITS_METER_HOME'] = "$Folder\home"
+$set['LIMITS_METER_BOARD'] = "$Folder\board"
 foreach ($name in 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA') { $set[$name] = "$Folder\home" } # The programs are looked for there too.
 $set['PATH'] = "$Folder\bin;$env:SystemRoot\System32"
 $process = [Diagnostics.Process]::Start($start)

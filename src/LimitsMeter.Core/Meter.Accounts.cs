@@ -121,7 +121,7 @@ public sealed partial class Meter
     {
         var alerts = new List<LimitAlert>();
         var spent = LimitModel.Accept(place.Limits, place.Account.Service, answer, now, alerts);
-        place.Next = Math.Min(now + (spent ? Often : Seldom), AfterReset(place.Limits, now));
+        place.Next = Next(answer, now, spent ? Often : Seldom, place.Limits, now);
         Record(place, now);
         Tell(alerts.Where(_ => place.Account.Recharge != Recharge.Off && !Double(place)).Select(alert => LowText(place, alert)).Concat(RechargeTexts(place)));
     }
@@ -134,7 +134,7 @@ public sealed partial class Meter
     {
         if (Demo) return;
         foreach (var other in place.Account.Service == Service.Antigravity ? new[] { false, true } : [false])
-            if (place.Limits.GroupOf(other) is { Failed: false, Now.State: ReadingState.Ok } limits) history.Add(place.Account.Service, limits.Now, now);
+            if (place.Limits.GroupOf(other) is { Failed: false, Now.State: ReadingState.Ok } limits) history.Add(place.Account.Service, limits.Now, Math.Min(now, limits.GoodAt));
     }
 
     private void Tell(IEnumerable<string> lines)
