@@ -36,6 +36,41 @@ public sealed class UsageTests : IDisposable
         Assert.Null(Usage.ResetTime("soon", Now));
     }
 
+    /// <summary>The old way of asking printed whole percents and whole minutes. A row begun with it has to go on with the new one.</summary>
+    [Fact]
+    public void The_history_of_claude_goes_on_after_the_new_way_of_asking()
+    {
+        var reset = DateTimeOffset.FromUnixTimeSeconds(Seconds("2026-12-17T21:50:00"));
+        var week = DateTimeOffset.FromUnixTimeSeconds(Seconds("2026-12-22T21:00:00"));
+        var before = Usage.FromClaude("Current session: 69% used · resets Dec 17, 9:50pm (X)\nCurrent week (all models): 12% used · resets Dec 22, 9pm (X)", Now) with { Account = "a@example.com" };
+        var after = New(69, 68.3, reset.AddSeconds(-.4));
+        Assert.Equal(before with { Observed = null }, after with { Observed = null });
+
+        var (path, old) = (Path.Combine(work, "history.csv"), Path.Combine(work, "old.csv"));
+        var at = Seconds("2026-12-17T19:00:00");
+        new History(path, at).Add(Service.Claude, before, at);
+        var line = File.ReadAllText(path);
+        var history = new History(path, at + 60);
+        history.Add(Service.Claude, after, at + 60);
+        history.Add(Service.Claude, New(69, 68.9, reset.AddSeconds(.7)), at + 120);
+        Assert.Equal(line, File.ReadAllText(path)); // The same numbers are not a new record.
+        history.Add(Service.Claude, New(70, 69.1, reset.AddSeconds(.2)), at + 180);
+        Assert.Equal(["a@example.com"], history.Accounts(Service.Claude));
+        Assert.Equal([31, 30], history.AllSamples(Service.Claude).Select(row => row.Reading.Short!.Value));
+
+        // And the file is the same, letter by letter, as the old way would have made it.
+        var usual = new History(old, at);
+        usual.Add(Service.Claude, before, at);
+        usual.Add(Service.Claude, before with { Short = 30 }, at + 180);
+        Assert.Equal(File.ReadAllText(old), File.ReadAllText(path));
+
+        Reading New(int used, double precise, DateTimeOffset end) => Usage.FromClaude(JsonSerializer.SerializeToElement(new
+        {
+            five_hour = new { utilization = used, utilization_precise = precise, resets_at = end.ToString("O") },
+            seven_day = new { utilization = 12, utilization_precise = 11.3, resets_at = week.ToString("O") },
+        })) with { Account = "a@example.com" };
+    }
+
     [Fact]
     public void Codex_windows_are_told_by_their_length()
     {
@@ -145,42 +180,70 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("moved@example.com", (await usage.Read(Service.Claude)).Account);
     }
 
-    /// <summary>Every start of the real program reads hundreds of megabytes.</summary>
+    /// <summary>/usage reads all sessions of a week each time, so it is only for a version that does not know the cheap question.</summary>
+    [Theory]
+    [InlineData("no-question")]
+    [InlineData("closes")]
+    [InlineData("mute")]
+    [InlineData("heavy")]
+    public async Task An_old_Claude_is_asked_the_expensive_question_once_in_half_an_hour(string mode)
+    {
+        var calls = FakeClaude(mode);
+        var clock = TimeSpan.Zero;
+        var usage = new Usage(Path.Combine(work, "data"), new SignIns(work, Environment.GetEnvironmentVariable)) { Clock = () => clock, ClaudeWait = TimeSpan.FromSeconds(mode == "mute" ? 2 : 20) };
+        // The very first answer of a heavy version has already read everything.
+        var first = mode == "heavy" ? 0 : 1;
+
+        var row = await usage.Read(Service.Claude);
+        Assert.Equal((80, 90, ReadingState.Ok, "claude@example.com"), (row.Weekly, row.Short, row.State, row.Account));
+        Assert.Equal(first, Expensive());
+        clock += TimeSpan.FromMinutes(29);
+        Assert.Equal(row, await usage.Read(Service.Claude)); // With the time of the first answer.
+        Assert.Equal(first, Expensive());
+        var home = Account.New(Service.Claude, "Работа").HomeIn(work)!;
+        Assert.Equal(ReadingState.Ok, (await usage.Read(Service.Claude, home: home)).State); // Another account waits for itself.
+        Assert.Equal(first + 1, Expensive());
+        clock += TimeSpan.FromMinutes(2);
+        Assert.Equal(ReadingState.Ok, (await usage.Read(Service.Claude)).State);
+        Assert.Equal(first + 2, Expensive());
+        Environment.SetEnvironmentVariable("FAKE_MODE", "login");
+        Assert.Equal(ReadingState.SignIn, (await usage.Read(Service.Claude)).State);
+        Assert.Equal(first + 2, Expensive());
+
+        int Expensive() => File.ReadAllLines(calls).Count(line => line.StartsWith("-p /usage"));
+    }
+
     [Fact]
-    public async Task Who_is_signed_in_to_Claude_is_asked_again_only_after_a_change()
+    public async Task Claude_gets_two_free_questions_and_nothing_else()
+    {
+        var calls = FakeClaude("good");
+        var usage = new Usage(Path.Combine(work, "data"), new SignIns(work, Environment.GetEnvironmentVariable));
+        Assert.Equal(ReadingState.Ok, (await usage.Read(Service.Claude)).State);
+        var lines = File.ReadAllLines(calls);
+        Assert.Equal(3, lines.Length); // The program was started once.
+        Assert.All(lines[1..], line => Assert.StartsWith("""{"type":"control_request",""", line));
+        Assert.Contains("\"skip_behaviors\":true", lines[2]);
+
+        // A key instead of a plan: signed in, but there are no limits. The expensive question would not know them either.
+        Environment.SetEnvironmentVariable("FAKE_MODE", "no-limits");
+        Assert.Equal(ReadingState.Error, (await usage.Read(Service.Claude)).State);
+        Assert.DoesNotContain(File.ReadAllLines(calls), line => line.StartsWith("-p /usage"));
+
+        Environment.SetEnvironmentVariable("FAKE_MODE", "hang");
+        using var stop = new CancellationTokenSource(1000);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => usage.Read(Service.Claude, stop.Token));
+    }
+
+    private string FakeClaude(string mode)
     {
         var bin = Directory.CreateDirectory(Path.Combine(work, "bin")).FullName;
         File.WriteAllText(Path.Combine(bin, "claude.cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
+        var calls = Path.Combine(work, "calls.txt");
         Environment.SetEnvironmentVariable("PATH", bin);
         Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", null);
-        Environment.SetEnvironmentVariable("FAKE_CALLS", Path.Combine(work, "calls.txt"));
-        var usage = new Usage(Path.Combine(work, "data"), new SignIns(work, Environment.GetEnvironmentVariable));
-        var keys = Path.Combine(Directory.CreateDirectory(Path.Combine(work, ".claude")).FullName, ".credentials.json");
-
-        Assert.Equal("claude@example.com", await Read("good"));
-        Assert.Null(await Read("unknown-account")); // Without the file there is nothing to see a change by.
-        File.WriteAllText(keys, "a");
-        Assert.Equal("claude@example.com", await Read("good"));
-        Assert.Equal("claude@example.com", await Read("unknown-account")); // Not asked.
-        File.WriteAllText(keys, "another");
-        Assert.Null(await Read("unknown-account"));
-        Assert.Equal("claude@example.com", await Read("good")); // An answer without a name is not kept.
-
-        var home = Account.New(Service.Claude, "Работа").HomeIn(work)!;
-        Directory.CreateDirectory(home.Folder);
-        File.WriteAllText(Path.Combine(home.Folder, ".credentials.json"), "a");
-        Assert.NotNull(await Read("good", home));
-        Assert.NotNull(await Read("unknown-account", home));
-        usage.Forget(home);
-        Assert.Null(await Read("unknown-account", home));
-
-        async Task<string?> Read(string mode, Home? home = null)
-        {
-            Environment.SetEnvironmentVariable("FAKE_MODE", mode);
-            var row = await usage.Read(Service.Claude, home: home);
-            Assert.Equal(ReadingState.Ok, row.State);
-            return row.Account;
-        }
+        Environment.SetEnvironmentVariable("FAKE_CALLS", calls);
+        Environment.SetEnvironmentVariable("FAKE_MODE", mode);
+        return calls;
     }
 
     [Fact]

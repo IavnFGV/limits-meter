@@ -6,7 +6,7 @@ The sign-ins, the history and the settings of the usual widget are not touched. 
 #>
 param(
     [ValidateSet('ok', 'login', 'error', 'hang', 'spends', 'unknown-account', 'bad-account', 'missing')][string]$Codex = 'ok',
-    [ValidateSet('ok', 'login', 'error', 'hang', 'spends', 'unknown-account', 'bad-account', 'missing')][string]$Claude = 'ok',
+    [ValidateSet('ok', 'login', 'error', 'hang', 'spends', 'unknown-account', 'bad-account', 'no-limits', 'no-question', 'mute', 'heavy', 'missing')][string]$Claude = 'ok',
     [ValidateSet('ok', 'login', 'error', 'hang', 'spends', 'old', 'missing')][string]$Antigravity = 'ok',
     [int]$DelayMs = 0, # Before every answer.
     [int]$CodexDelayMs = -1, [int]$ClaudeDelayMs = -1, [int]$AntigravityDelayMs = -1, # -1: as DelayMs.

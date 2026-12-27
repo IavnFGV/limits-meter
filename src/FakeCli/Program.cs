@@ -100,7 +100,38 @@ if (args[0] == "auth")
     });
     return 0;
 }
-if (Environment.GetEnvironmentVariable("FAKE_CALLS") is { Length: > 0 } calls) File.AppendAllText(calls, string.Join(' ', args) + "\n");
+var calls = Environment.GetEnvironmentVariable("FAKE_CALLS") is { Length: > 0 } file ? file : null;
+if (calls != null) File.AppendAllText(calls, string.Join(' ', args) + "\n");
+if (args.Contains("--input-format"))
+{
+    if (mode == "closes") return 1;
+    Console.WriteLine("""{"type":"system","subtype":"ui_invalidate"}""");
+    while (Console.ReadLine() is { } line)
+    {
+        if (calls != null) File.AppendAllText(calls, line + "\n");
+        if (mode == "mute") continue;
+        using var message = JsonDocument.Parse(line);
+        var id = message.RootElement.GetProperty("request_id").GetString();
+        var asked = message.RootElement.GetProperty("request").GetProperty("subtype").GetString();
+        if (mode == "spends") Console.WriteLine("""{"type":"result","num_turns":1,"total_cost_usd":0.1,"result":"What is usage?"}""");
+        else if (asked == "initialize") Reply(mode switch
+        {
+            "login" => """{"account":{"tokenSource":"none"}}""",
+            "unknown-account" => """{"account":{"tokenSource":"api_key"}}""",
+            "bad-account" => """{"account":"not an object"}""",
+            _ => """{"commands":[],"account":{"email":"NAME@example.com"}}""".Replace("NAME", name ?? "claude"),
+        });
+        else if (asked != "get_usage" || mode == "no-question")
+            Console.WriteLine("""{"type":"control_response","response":{"subtype":"error","request_id":"ID","error":"Unsupported control request subtype"}}""".Replace("ID", id));
+        else if (mode is "login" or "no-limits") Reply("""{"session":{"total_cost_usd":0},"rate_limits_available":false,"rate_limits":null,"behaviors":null}""");
+        else Reply("""{"session":{"total_cost_usd":0},"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":10,"resets_at":null,"utilization_precise":9.3},"seven_day":{"utilization":20,"resets_at":null,"utilization_precise":19.4},"seven_day_opus":null},"behaviors":BEHAVIORS}"""
+            .Replace("BEHAVIORS", mode == "heavy" ? "{}" : "null"));
+
+        void Reply(string body) =>
+            Console.WriteLine("""{"type":"control_response","response":{"subtype":"success","request_id":"ID","response":BODY}}""".Replace("ID", id).Replace("BODY", body));
+    }
+    return 0;
+}
 Console.WriteLine(mode switch
 {
     "login" => """{"is_error":true,"num_turns":0,"total_cost_usd":0,"result":"Not logged in"}""",

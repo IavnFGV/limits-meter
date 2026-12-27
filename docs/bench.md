@@ -36,8 +36,8 @@ scripts\bench.ps1 -Claude hang -Codex ok -DelayMs 3000
 ## Как отвечали программы → параметры стенда
 | В журнале | Параметр |
 | --- | --- |
-| `poll_claude`, `result` Ok | `-Claude ok` |
-| SignIn, Error, Missing | `login`, `error`, `missing` |
+| `poll_claude`, `result` Ok | `-Claude ok`. Старая версия, которая не знает `get_usage`, – `no-question`, не отвечает на него – `mute`, перечитывает чаты – `heavy` |
+| SignIn, Error, Missing | `login`, `error`, `missing`. Вход есть, а лимитов нет – `-Claude no-limits` |
 | Old | У Antigravity `old`, у неё же и у Claude `spends`: программа стала тратить лимит на вопрос. Виджет запоминает это файлом `data\*-not-supported.txt` и больше не спрашивает, пока программу не обновят |
 | Вид ошибки Timeout | `hang`: ответа нет, виджет сдаётся через 40 секунд |
 | `account_*` Unknown | `unknown-account` или `bad-account` |
