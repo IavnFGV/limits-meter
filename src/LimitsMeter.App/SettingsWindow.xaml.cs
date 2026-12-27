@@ -17,18 +17,22 @@ internal sealed record Updates(AppInfo App, UpdateChecker Checker, UpdateDownloa
     public Calls Calls { get; init; } = Calls.Nobody;
 }
 
+/// <summary>Whether the limits are followed now, and what it costs.</summary>
+internal sealed record Asking(Meter Meter, Expense Expense, Action AskNow);
+
 public partial class SettingsWindow : Window
 {
-    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<bool> peekKeyAvailable, Func<Service, double?> share,
+    internal SettingsWindow(Func<Settings> current, Func<Settings, bool> apply, Func<bool> peekKeyAvailable, Func<Service, double?> share, Asking asking,
         IReadOnlyList<Connection> connections, Func<Account, Connection> connect, Func<Account, bool> remove, Updates updates, Feedback feedback, Action exit)
     {
         InitializeComponent();
-        WidgetScreen.Use(current, apply, peekKeyAvailable, share);
+        WidgetScreen.Use(current, apply, peekKeyAvailable, share, asking);
         ConnectScreen.Use(connections);
         AccountsScreen.Use(current, apply, connect, remove);
         Use(updates, feedback, exit);
         Closed += (_, _) =>
         {
+            WidgetScreen.Stop();
             ConnectScreen.Stop();
             AccountsScreen.Stop();
         };

@@ -11,7 +11,7 @@ namespace LimitsMeter.Core;
 /// Antigravity: agy usage, also without a model.
 /// </summary>
 /// <param name="board">Null: nobody else asks, so the programs are always started here.</param>
-public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null, Board? board = null)
+public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? calls = null, Board? board = null, Expense? expense = null) : IDisposable
 {
     public const string AntigravityArguments = "usage --output-format json";
     /// <summary>Otherwise every start leaves one more log in the folder of the program.</summary>
@@ -30,7 +30,10 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private readonly SignIns signIns = signIns ?? SignIns.Usual;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(Service, string Folder), (string Stamp, string Name)> owners = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(Service, string Folder), Reading> own = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CodexLog> logs = new();
     private string? heavy;
+    public void Dispose() => cli.Leave();
+
     internal static readonly TimeSpan Rarely = TimeSpan.FromMinutes(30);
     internal TimeSpan ClaudeWait { get; init; } = TimeSpan.FromSeconds(20);
     internal Func<TimeSpan> Clock { get; init; } = () => TimeSpan.FromMilliseconds(Environment.TickCount64);
@@ -53,6 +56,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
             if (service == Service.Antigravity || Cli.Find(service) is not { } path) return null; // It does not tell the account.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            expense?.Asked(service);
             try
             {
                 return await calls.Follow($"account_{Name(service)}", async () => service == Service.Codex ? (await ReadCodex(path, null, timeout.Token, accountOnly: true)).Account
@@ -72,6 +76,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     {
         if (FromBoard(service, home) is { } ready) return (ready, null);
         if (Cli.Find(service) is not { } path) return (new Reading(State: ReadingState.Missing), null);
+        expense?.Asked(service);
         var stamp = StampOf(service, home);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(40));
@@ -112,10 +117,25 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         return row with { Account = account, Shared = true };
     }
 
+    /// <summary>The newest number of this account that is there without a question: from Busy Eyebright or from the log of Codex.</summary>
+    public Reading? Ready(Service service, Home? home)
+    {
+        var (shared, logged) = (FromBoard(service, home), FromLog(service, home));
+        return logged?.Observed > (shared?.Observed ?? 0) ? logged : shared;
+    }
+
+    /// <summary>The log does not tell whose it is. The program has told, and the records have to be newer than that sign-in.</summary>
+    private Reading? FromLog(Service service, Home? home)
+    {
+        if (service != Service.Codex || !owners.TryGetValue(KeyOf(service, home), out var owner) || owner.Stamp != StampOf(service, home)) return null;
+        var (folder, signIn) = (KeyOf(service, home).Item2, new DateTimeOffset(File.GetLastWriteTimeUtc(Path.Combine(KeyOf(service, home).Item2, "auth.json"))).ToUnixTimeSeconds());
+        return logs.GetOrAdd(folder, _ => new()).Read(Path.Combine(folder, "sessions")) is { } row && row.Observed > signIn ? row with { Account = owner.Name } : null;
+    }
+
     private (Service, string) KeyOf(Service service, Home? home) => (service, home?.Folder ?? signIns.Main(service));
 
     /// <summary>Changes with every sign-in. Only the time and the size are looked at.</summary>
-    private string? StampOf(Service service, Home? home) =>
+    public string? StampOf(Service service, Home? home) =>
         new FileInfo(Path.Combine(KeyOf(service, home).Item2, service == Service.Codex ? "auth.json" : ".credentials.json")) is { Exists: true } file ? VersionOf(file.FullName) : null;
 
     /// <summary>What the program says about its version. It is only for the journal.</summary>
@@ -193,10 +213,10 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
         foreach (var name in new[] { "primary", "secondary" })
         {
             if (!limits.TryGetProperty(name, out var window) || window.ValueKind != JsonValueKind.Object) continue;
-            var used = Number(window, "usedPercent");
-            var reset = (long?)Number(window, "resetsAt");
+            var used = Number(window, "usedPercent") ?? Number(window, "used_percent"); // The second name is in the log.
+            var reset = (long?)(Number(window, "resetsAt") ?? Number(window, "resets_at"));
             // Plans differ in what is primary, so the length decides.
-            row = Number(window, "windowDurationMins") switch
+            row = (Number(window, "windowDurationMins") ?? Number(window, "window_minutes")) switch
             {
                 10080 => row with { Weekly = Left(used), WeeklyReset = reset },
                 300 => row with { Short = Left(used), ShortReset = reset },
@@ -445,7 +465,7 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
 
     private string GuardOf(Service service) => Path.Combine(dataFolder, $"{service.ToString().ToLowerInvariant()}-not-supported.txt");
 
-    private static string VersionOf(string path)
+    internal static string VersionOf(string path)
     {
         var file = new FileInfo(path);
         return FormattableString.Invariant($"{path}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
@@ -454,10 +474,10 @@ public sealed class Usage(string dataFolder, SignIns? signIns = null, Calls? cal
     private static bool CliFailure(Exception error) => error is OperationCanceledException or IOException or JsonException
         or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception;
 
-    private static JsonElement? Property(JsonElement item, string name) =>
+    internal static JsonElement? Property(JsonElement item, string name) =>
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out var value) ? value : null;
 
-    private static string? Identity(JsonElement item, string name) =>
+    internal static string? Identity(JsonElement item, string name) =>
         Property(item, name) is { ValueKind: JsonValueKind.String } value && value.GetString()?.Trim() is { Length: > 0 } text ? text : null;
 
     private static Reading Done(Reading row) => row.Weekly == null && row.Short == null ? new Reading()

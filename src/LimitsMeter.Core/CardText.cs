@@ -40,7 +40,7 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
         if (broken != null) return (broken, row.State == ReadingState.Missing ? NoteKind.None : NoteKind.Alarm);
         if (limits.Blocked) return ("Лимит недели исчерпан", NoteKind.Alarm);
         if (row.Short <= 0) return ("Лимит 5 часов исчерпан", NoteKind.Alarm);
-        if (limits.Age(now) is { } age) return ($"Данные {age / 60} мин назад", NoteKind.Caution);
+        if (limits.Age(now) is { } age) return ($"Данные {Ago(age)} назад", NoteKind.Caution);
         var (week, hours) = (limits.WeekEnds(now), limits.ShortEnds(now));
         var forecast = row.Short <= 10 || row.Weekly <= 10 ? NoteKind.Alarm : NoteKind.Caution;
         // Of the two the one that comes first.
@@ -53,6 +53,8 @@ public sealed record CardText(string Title, string Weekly, bool WeeklyLow, strin
         return row.Short - LimitModel.Boiler(row.Weekly, row.Short, ratio) >= LimitModel.Visible
             ? ("Неделя кончится раньше 5 часов", NoteKind.Caution) : ("", NoteKind.None);
     }
+
+    public static string Ago(long seconds) => seconds < 7200 ? $"{seconds / 60} мин" : seconds < 172800 ? $"{seconds / 3600} ч" : $"{seconds / 86400} дн";
 
     /// <param name="tanks">The words of the steam engine. The pasta has other vessels, and the day of the reset is told only here.</param>
     public static string? Hint(ServiceLimits limits, long now, bool weekly, double ratio, bool tanks = true, TimeZoneInfo? zone = null, bool day = false)

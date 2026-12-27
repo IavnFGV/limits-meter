@@ -34,7 +34,7 @@ public sealed class SignIns(string user, Func<string, string?> variable)
         && (Same(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(chosen)) ?? "", Path.Combine(user, ".claude-accounts"))
             || File.Exists(Path.Combine(user, ".claude", ".credentials.json")) && EmailIn(Path.Combine(user, ".claude.json")) != null);
 
-    private static bool Same(string one, string two)
+    internal static bool Same(string one, string two)
     {
         try { return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(one)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(two)), StringComparison.OrdinalIgnoreCase); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException) { return false; }
@@ -64,25 +64,28 @@ public sealed class SignIns(string user, Func<string, string?> variable)
         foreach (var home in added[Service.Antigravity].Prepend(Main(Service.Antigravity)))
             result.Add(new(Service.Antigravity, Path.Combine(home, ".gemini", "antigravity-cli", "conversations"), KeyOf(home)));
 
-        // Launchers with several accounts often link the logs of all of them to one place, to have one list of sessions.
-        foreach (var place in ClaudeHomes(added[Service.Claude], more).Where(home => Directory.Exists(Path.Combine(home, "projects")))
-            .GroupBy(home => Real(Path.Combine(home, "projects")), StringComparer.OrdinalIgnoreCase))
-        {
-            var sharing = place.ToArray();
-            result.Add(sharing.Length == 1 ? new(Service.Claude, place.Key, KeyOf(sharing[0])) : new(Service.Claude, place.Key, 0, new ClaudeSessions(sharing)));
-        }
+        foreach (var (projects, sharing) in ClaudePlaces(homes, more))
+            result.Add(sharing.Length == 1 ? new(Service.Claude, projects, KeyOf(sharing[0])) : new(Service.Claude, projects, 0, new ClaudeSessions(sharing)));
         return result;
     }
+
+    /// <summary>Launchers with several accounts often link the logs of all of them to one place, to have one list of sessions.</summary>
+    internal IEnumerable<(string Projects, string[] Sharing)> ClaudePlaces(IEnumerable<Home> homes, IEnumerable<string>? more) =>
+        ClaudeHomes(homes.Where(home => home.Service == Service.Claude).Select(home => home.Folder), more).Where(home => Directory.Exists(Path.Combine(home, "projects")))
+            .GroupBy(home => Real(Path.Combine(home, "projects")), StringComparer.OrdinalIgnoreCase).Select(place => (place.Key, place.ToArray()));
 
     /// <summary>Who is signed in now in every folder of Claude. Only the address is taken; the keys are in another file, which is not opened.</summary>
     public IEnumerable<(ulong SignIn, string Email)> ClaudeEmails(IEnumerable<Home> homes, IEnumerable<string>? more = null)
     {
         foreach (var home in ClaudeHomes(homes.Where(home => home.Service == Service.Claude).Select(home => home.Folder), more))
-        {
-            // Without the variable the settings of the usual folder lie beside it, with it inside.
-            var usual = Same(home, Path.Combine(user, ".claude")) && !(Set("CLAUDE_CONFIG_DIR") is { } chosen && Same(chosen, home));
-            if (EmailIn(Path.Combine(usual ? user : home, ".claude.json")) is { } email) yield return (KeyOf(home), email);
-        }
+            if (EmailOf(home) is { } email) yield return (KeyOf(home), email);
+    }
+
+    internal string? EmailOf(string home)
+    {
+        // Without the variable the settings of the usual folder lie beside it, with it inside.
+        var usual = Same(home, Path.Combine(user, ".claude")) && !(Set("CLAUDE_CONFIG_DIR") is { } chosen && Same(chosen, home));
+        return EmailIn(Path.Combine(usual ? user : home, ".claude.json"));
     }
 
     private IEnumerable<string> ClaudeHomes(IEnumerable<string> added, IEnumerable<string>? more)

@@ -90,8 +90,8 @@ internal sealed class RunLog(Journal journal, Func<string>? screens = null)
         var accounts = settings.AllAccounts();
         return new()
         {
-            ["view"] = settings.SimpleView ? "simple" : "animated", ["visible"] = settings.WidgetVisible, ["paused"] = settings.Paused, ["topmost"] = settings.Topmost,
-            ["notifications"] = settings.Notifications, ["history"] = settings.PaperHistory ? "paper" : "dark", ["peek_key"] = settings.PeekKey != "",
+            ["view"] = (settings.SimpleView ? "simple" : "animated") + (settings.PaperHistory ? ", paper history" : ""), ["visible"] = settings.WidgetVisible, ["paused"] = settings.Paused, ["topmost"] = settings.Topmost,
+            ["notifications"] = settings.Notifications, ["watch"] = settings.Watch, ["peek_key"] = settings.PeekKey != "",
             ["size"] = $"{settings.Size}/{settings.PanelSize}", ["boiler_share"] = settings.BoilerShare,
             ["codex"] = Look(Service.Codex), ["claude"] = Look(Service.Claude), ["antigravity"] = Look(Service.Antigravity),
             ["costume"] = settings.Costume?.ToString() ?? "calendar",

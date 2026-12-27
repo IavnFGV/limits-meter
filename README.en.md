@@ -26,7 +26,9 @@ Drag the widget with the mouse. Its place is remembered separately for every set
 - **Codex**, **Claude** and **Antigravity** in the same menu and in the settings open the choice for each service: whether to show it, steam engine or pasta, and who eats. Antigravity is off at first. A service that is off is neither shown nor asked, and its history does not grow. At least one always stays on.
 - **History** («История замеров…») in the same menu opens a separate window. Choose the service, the limit, a recent period or the whole history, and the look, «Тёмная» (Dark) or «Бумага» (Paper). The data and the statistics are the same in both. At the bottom is the [cost of what you spent](#cost-at-api-prices).
 
-In the animated view a click on the bottom line refreshes the data at once.
+- **Follow the limits** («Следить за остатками») is in the same menu and in the settings. Switched off, the widget starts nothing, uses no network for the limits and checks nothing by a timer; you see the last numbers and how old they are. A metered network does the same. **Ask now** («Спросить сейчас») always works.
+
+In the animated view a click on the bottom line asks at once too.
 
 On the first start after installation or an update the widget switches to the pasta once and tells you about it. To bring the steam engine back: right button on the widget → name of the service → **«Паровая машина»**. After that your choice stays. If the simple view is pinned or the widget is hidden, the switch waits until the animated view is on the screen at a start.
 
@@ -61,7 +63,7 @@ If you have more than one account of a service, add the others in the settings: 
 - **The animated card** shows one account of a service. Choose it there or in the menu of the right button → name of the service. With several accounts the chosen name is added to the title.
 - **The quick view** and the simple view show all marked accounts, each in its own line.
 - **The notification about a recharge** is set for every account: if the limit was running out (10 % or less was left), every time, or never. For accounts that are not on the card «Не сообщать» (Do not tell) also switches off the warning about 10 %.
-- Accounts that are not on the card are asked every 5–10 minutes, and also right after a reset and when you call the quick view.
+- An account is asked only while somebody works with this very account, and once after its limit has been reset.
 - The widget only shows what is left. It does not change the account you work with in the programs.
 - **«Убрать»** (Remove) takes the account out of the widget together with its sign-in on this computer. The history stays.
 
@@ -102,7 +104,7 @@ If different accounts signed in to one folder in turn, spending is divided by th
 | No spending of a Claude account at all | Its folder is somewhere else | Close the widget and write the full path into `ClaudeFolders` in `%LOCALAPPDATA%\LimitsMeter\settings.json`: `"ClaudeFolders": ["D:\\claude\\work"]` |
 | A lot under «Без аккаунта» (Without an account) | Work before the first start of the widget, sessions without a trace in `history.jsonl` (for example `claude -p` from scripts), or one `history.jsonl` for all accounts | Give every account its own `CLAUDE_CONFIG_DIR` folder. The old part cannot be found out any more |
 | Spending is under the wrong account | The account in one folder was changed while the widget was closed | Keep the widget running when you change it, or sign in to different accounts in different folders |
-| An account switcher replaces the sign-in files in one folder | The widget learns about the change only at the next poll, up to 10 minutes later | A small error remains, separate folders help |
+| An account switcher replaces the sign-in files in one folder | The widget learns about the change only at the next poll, after up to 5 minutes of work | A small error remains, separate folders help |
 
 If your way is not here, the search for folders is all in one place: `src/LimitsMeter.Core/Costs/SignIns.cs`. Change it there, or tell the developer how your folders are laid out through **«Написать разработчику…»** (Write to the developer).
 
@@ -125,10 +127,11 @@ The switch **«Лимиты / Цены»** (Limits / Prices) at the top of the h
 - **The water in the boiler** is what you can spend now: if the week is not enough for the rest of the 5 hours, there is less water than the number says. The widget works out the share of the boiler in the week from your history; before that it takes the estimate from the settings.
 - **The dashed line in the vessels** is where the water would be with even spending. Water above it is a reserve; below it you have overspent, and the missing water is highlighted. Point the mouse at a vessel to read this in words.
 - **The bottom line** is a forecast if a limit ends before its reset: `Лимит недели сработает ~пт 20:00` (the weekly limit is reached about Fri 20:00), `Лимит 5 ч сработает ~21:40`. The weekly one is counted by the average spending since the beginning of the week, the 5-hour one by the last minutes of work. If the limit is enough, there is no forecast.
-- **Grey glass** means no data. If a poll fails, the last numbers stay for up to half an hour, get paler, and you see how many minutes old they are.
+- **Grey glass** means no data. If a poll fails, the last numbers stay for up to half an hour, get paler, and you see how old they are.
 - **The wheel, the fire and the steam**: the engine runs while the program of the service works on this computer or while the rest goes down. The speed of the wheel shows the average spending of 15 minutes: the services tell only whole percent, so two polls in a row usually show no difference. At `0%` for the week or for 5 hours the fire goes out and the engine stands. The water splashes even when the engine rests.
 - **The warning** is one Windows notification when 10% or less is left.
-- **Polls**: each service has its own schedule. Only the one that works is asked once a minute, the others less often, up to 10 minutes. The widget notices the beginning of work within half a minute by the time the session files changed, and does not read them for that.
+- **Polls** happen only while you work: Claude once in 5 minutes, Antigravity once in 15. What is left of Codex the widget takes from the log of Codex itself, and starts its program after the work, after a reset and after a new sign-in, at most once in 3 hours. Nobody works – nobody is asked, except once after a reset. The widget notices the beginning of work within half a minute by the time the session files changed.
+- **What it costs** is in the settings, under «Следить за остатками»: processor, memory, disk and network for today, apart for the widget and for the programs it has started. A usual working day takes about 10 MB of traffic, [measurements](docs/cost.md) (in Russian).
 
 ### Pasta
 
@@ -149,15 +152,17 @@ After a failure the widget offers a window with two sections: install a new vers
 
 | Service | Request |
 | --- | --- |
-| Codex | `codex app-server`, method `account/rateLimits/read` |
-| Claude | `claude -p`, the control request `get_usage`, which does not ask the model. If a version does not know it, the command `/usage`, at most once in 30 minutes: it reads all chats of the last week again |
+| Codex | During work the last record about the limits in its log `~/.codex/sessions`. Otherwise `codex app-server`, method `account/rateLimits/read` |
+| Claude | `claude -p`, the control request `get_usage`, which does not ask the model. The telemetry of `claude` is off for this question: it takes more than nine tenths of the traffic. If a version does not know the question, the command `/usage`, at most once in 30 minutes: it reads all chats of the last week again |
 | Antigravity | `agy usage`, limits of Gemini and of Claude + GPT apart, does not ask the model |
 
-**The numbers may come from [Busy Eyebright](https://github.com/IavnFGV/busy-eyebright).** It is a board of AI agents that asks the same programs. While it is open, the widget takes what is left from its file `%LOCALAPPDATA%\busy-eyebright\limits.json` and does not start the programs itself. Only once after its own start and after a new sign-in it asks Codex and Claude itself, to learn whose account it is. When Busy Eyebright is closed, the widget asks by itself again after three minutes. The e-mail in the file is only compared with the one the widget knows.
+**The numbers may come from [Busy Eyebright](https://github.com/IavnFGV/busy-eyebright).** It is a board of AI agents that asks the same programs. While it is open, the widget takes what is left from its file `%LOCALAPPDATA%\busy-eyebright\limits.json` and does not start the programs itself. Only once after its own start and after a new sign-in it asks Codex and Claude itself, to learn whose account it is. When Busy Eyebright is closed, the widget asks by itself again after three minutes, by the same rules: an old number alone is no reason to ask. The e-mail in the file is only compared with the one the widget knows.
 
 The whole available history is kept in `%LOCALAPPDATA%\LimitsMeter\history.csv`. It is not sent anywhere and is not part of a message to the developer. Old versions deleted records older than 30 days; those do not come back by themselves. Polls without changes are not recorded, so a gap between dots does not tell whether nothing was spent or the widget was closed.
 
-After every successful poll the widget writes what is left to `%LOCALAPPDATA%\LimitsMeter\limits.json`. This is for other programs on this computer: [Busy Eyebright](https://github.com/IavnFGV/busy-eyebright), a board of AI agents, shows the limits of all services from it. The file holds only what you see in the widget: the service, the name you gave the account, what is left, the time of the reset and of the poll. There are no e-mail addresses in it. The file is not sent anywhere and is not part of a message to the developer.
+After every successful poll the widget writes what is left to `%LOCALAPPDATA%\LimitsMeter\limits.json`. This is for other programs on this computer: [Busy Eyebright](https://github.com/IavnFGV/busy-eyebright), a board of AI agents, shows the limits of all services from it. The file holds only what you see in the widget: the service, the name you gave the account, what is left, the time of the reset and of the poll. There are no e-mail addresses in it. The file is not sent anywhere and is not part of a message to the developer. After its start the widget shows the numbers from it until it learns new ones.
+
+**Which account of Claude is at work** the widget learns from the folder where the logs change. If the folder `projects` is shared, it looks into the `history.jsonl` of every sign-in and takes the number of the session and the time. Without a trace it takes the main account.
 
 After an update open **«История замеров… → Привязать старые замеры…»** (History → Assign old records). The widget shows which accounts you are signed in to now and how many old records every service has. Confirm only if those records really belong to these accounts. If the account of a service is not known, its old records stay as they are. A copy `history.csv.bak-*` is made next to the history first. New records are written with the account if the program of the service has told it; new records whose account is unknown for the moment take no part in this. When records of different accounts are shown together, they are dots without a common forecast.
 

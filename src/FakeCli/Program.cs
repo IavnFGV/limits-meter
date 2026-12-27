@@ -1,6 +1,12 @@
 using System.Text.Json;
 
 // Stands in for codex, claude and agy in the tests and in scripts/bench.ps1.
+if (args is ["widget", var program, var folder])
+{
+    // Stands in for the widget itself, to be killed while it waits for a program.
+    _ = new LimitsMeter.Core.Cli(folder).Start(program, LimitsMeter.Core.Usage.ClaudeArguments);
+    Thread.Sleep(Timeout.Infinite);
+}
 if (args is ["--log-file", _, ..])
 {
     // The real one takes this flag only before the command.
@@ -18,6 +24,7 @@ var service = Environment.GetEnvironmentVariable("FAKE_NAME") ?? args switch
     _ => "claude",
 };
 var mode = Of("FAKE_MODE");
+if (Environment.GetEnvironmentVariable("FAKE_STARTS") is { Length: > 0 } starts) File.WriteAllText(Path.Combine(starts, $"{DateTime.UtcNow.Ticks} {service} {Environment.ProcessId} {args.FirstOrDefault()} {Environment.GetEnvironmentVariable("DISABLE_TELEMETRY")}"), "");
 if (args is ["--version"])
 {
     Console.WriteLine($"{service} 1.2.3 (fake)");

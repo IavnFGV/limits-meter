@@ -17,6 +17,7 @@ public partial class WidgetPage : UserControl
     private Func<bool>? peekKeyAvailable;
     private Func<Service, double?>? share;
     private readonly Dictionary<Service, ServiceRow> rows = [];
+    private Asking? asking;
     private bool drawing;
 
     public WidgetPage()
@@ -35,11 +36,15 @@ public partial class WidgetPage : UserControl
     }
 
     /// <param name="apply">False when the choice works but could not be saved.</param>
-    internal void Use(Func<Settings> current, Func<Settings, bool> apply, Func<bool> peekKeyAvailable, Func<Service, double?> share)
+    internal void Use(Func<Settings> current, Func<Settings, bool> apply, Func<bool> peekKeyAvailable, Func<Service, double?> share, Asking asking)
     {
+        this.asking = asking;
+        asking.Meter.Changed += DrawAsking;
         (this.current, this.apply, this.peekKeyAvailable, this.share) = (current, apply, peekKeyAvailable, share);
         Draw();
     }
+
+    internal void Stop() => asking!.Meter.Changed -= DrawAsking;
 
     internal void Draw()
     {
@@ -49,6 +54,7 @@ public partial class WidgetPage : UserControl
         TopmostBox.IsChecked = settings.Topmost;
         MotionBox.IsChecked = !settings.Paused;
         NotificationsBox.IsChecked = settings.Notifications;
+        WatchBox.IsChecked = settings.Watch;
         foreach (var (service, row) in rows) row.Look = settings.Of(service);
         KeepOne();
         SimpleBox.IsChecked = settings.SimpleView;
@@ -63,7 +69,59 @@ public partial class WidgetPage : UserControl
             $"{service} — {(share!(service) is { } part ? $"{part * 100:0} %" : "пока мало данных")}")) + ".";
         drawing = false;
         DrawShortcut();
+        DrawAsking();
     }
+
+    private void DrawAsking()
+    {
+        var meter = asking!.Meter;
+        AskButton.IsEnabled = !meter.Busy;
+        WatchText.Text = WatchLine(meter.Held, meter.FromBoard);
+        var (own, programs, questions) = asking.Expense.Today();
+        CostTable.Children.Clear();
+        CostTable.RowDefinitions.Clear();
+        string[][] lines =
+        [
+            ["", "Виджет", "Программы для вопросов"],
+            ["Процессор", Processor(own), Processor(programs)],
+            ["Память", Memory(own), Memory(programs)],
+            ["Прочитано с диска", Size(own.Read), Size(programs.Read)],
+            ["Интернет", $"около {Size(own.Traffic)}", $"около {Size(programs.Traffic)}"],
+            ["Вопросов", "–", $"{questions.Values.Sum()}"],
+        ];
+        for (var row = 0; row < lines.Length; row++)
+        {
+            CostTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (var column = 0; column < 3; column++)
+            {
+                var cell = new TextBlock { Text = lines[row][column], FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 16, 4) };
+                if (row == 0 || column == 0) cell.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                Grid.SetRow(cell, row);
+                Grid.SetColumn(cell, column);
+                CostTable.Children.Add(cell);
+            }
+        }
+        CostText.Text = CostLine(questions);
+    }
+
+    internal static string WatchLine(Hold held, bool board) => held switch
+    {
+        Hold.Off => "Сейчас виджет никого не спрашивает. Видны последние числа, рядом – сколько времени прошло.",
+        Hold.Metered => "Сеть лимитная, поэтому виджет никого не спрашивает. Видны последние числа. Спросить можно кнопкой.",
+        _ when board => "Спрашивает Очанка, сам виджет никого не запускает.",
+        _ => "Claude виджет спрашивает раз в 5 минут, Antigravity – раз в 15, только пока вы в них работаете. Остаток Codex берёт из его журнала. Никто не работает – никого не спрашивает.",
+    };
+
+    internal static string CostLine(IReadOnlyDictionary<Service, int> questions) =>
+        (questions.Values.Sum() == 0 ? "" : $"Спрошено: {string.Join(", ", questions.Where(item => item.Value > 0).Select(item => $"{item.Key} – {item.Value}"))}. ")
+        + "Процессор, память и диск измерены. Интернет посчитан по числу вопросов, без скачивания обновлений.";
+
+    private static string Processor(Bill bill) => $"{Number(bill.Processor)} с, {(bill.Share is > 0 and < .001 ? "меньше 0,1" : Number(bill.Share * 100))} % ядра";
+    private static string Memory(Bill bill) => bill.MostMemory == 0 ? "0 МБ" : $"{Size(bill.Memory)}, было до {Size(bill.MostMemory)}";
+    internal static string Size(long bytes) => bytes == 0 ? "0 МБ" : bytes < 104858 ? "0,1 МБ" : bytes < 1L << 30 ? $"{Number(bytes / 1048576.0)} МБ" : $"{Number(bytes / 1073741824.0)} ГБ";
+    private static string Number(double value) => value.ToString(value < 10 ? "0.#" : "0", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+
+    private void Ask(object sender, RoutedEventArgs e) => asking!.AskNow();
 
     /// <summary>The last one cannot be switched off.</summary>
     private void KeepOne()
@@ -78,7 +136,7 @@ public partial class WidgetPage : UserControl
         var old = current();
         var changed = old with
         {
-            Topmost = TopmostBox.IsChecked == true, Paused = MotionBox.IsChecked != true, Notifications = NotificationsBox.IsChecked == true,
+            Topmost = TopmostBox.IsChecked == true, Paused = MotionBox.IsChecked != true, Notifications = NotificationsBox.IsChecked == true, Watch = WatchBox.IsChecked == true,
             SimpleView = SimpleBox.IsChecked == true, Costume = CostumeBox.SelectedIndex > 0 ? Script.Costumes[CostumeBox.SelectedIndex - 1].Id : null,
             PeekKey = PeekKeyBox.SelectedIndex <= 0 ? "" : ((char)('A' + PeekKeyBox.SelectedIndex - 1)).ToString(),
             Size = int.Parse(((string)SizeBox.SelectedItem).TrimEnd(' ', '%')), PanelSize = int.Parse(((string)PanelSizeBox.SelectedItem).TrimEnd(' ', '%')),
