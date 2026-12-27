@@ -135,6 +135,7 @@ public sealed class UsageTests : IDisposable
         Assert.All(rows.Values, row => Assert.Equal(ReadingState.SignIn, row.State));
 
         Assert.Equal(ReadingState.Old, (await Read("old"))[Service.Antigravity].State);
+        Assert.Equal(ReadingState.Ok, (await Read("no-log-flag"))[Service.Antigravity].State); // A version that cannot do without its log.
         rows = await Read("spends");
         Assert.Equal((ReadingState.Old, ReadingState.Old), (rows[Service.Claude].State, rows[Service.Antigravity].State));
         var asked = File.ReadAllLines(calls).Length;
@@ -234,13 +235,19 @@ public sealed class UsageTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => usage.Read(Service.Claude, stop.Token));
     }
 
-    private string FakeClaude(string mode)
+    private void Fake(string program)
     {
         var bin = Directory.CreateDirectory(Path.Combine(work, "bin")).FullName;
-        File.WriteAllText(Path.Combine(bin, "claude.cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
-        var calls = Path.Combine(work, "calls.txt");
+        File.WriteAllText(Path.Combine(bin, program + ".cmd"), $"@\"{Path.Combine(AppContext.BaseDirectory, "FakeCli.exe")}\" %*\r\n");
         Environment.SetEnvironmentVariable("PATH", bin);
+        Environment.SetEnvironmentVariable("CODEX_HOME", null);
         Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", null);
+    }
+
+    private string FakeClaude(string mode)
+    {
+        Fake("claude");
+        var calls = Path.Combine(work, "calls.txt");
         Environment.SetEnvironmentVariable("FAKE_CALLS", calls);
         Environment.SetEnvironmentVariable("FAKE_MODE", mode);
         return calls;

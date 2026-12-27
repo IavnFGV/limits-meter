@@ -124,7 +124,10 @@ public sealed class LimitModel
     internal const double LowLevel = 10;
     private const double Risen = 5;
     private static readonly int[] Schedule = [60, 120, 300, 600];
-    private int tier, quiet;
+    private readonly (int Tier, int Quiet)[] pace = new (int, int)[3];
+
+    /// <summary>Each service has a schedule of its own: work in one is no reason to ask the others every minute.</summary>
+    public int IntervalOf(Service service) => Schedule[pace[(int)service].Tier];
 
     public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude, Service.Antigravity];
     /// <summary>The names of the two groups of Antigravity. The second one also marks its records in the history.</summary>
@@ -156,25 +159,31 @@ public sealed class LimitModel
         {
             var item = service == Service.Antigravity ? GroupOf(OthersWork) : this[service];
             var working = ages.TryGetValue(service, out var age) && age <= Fresh;
-            if (working && !item.Working(now)) started = true;
+            if (working && !item.Working(now))
+            {
+                started = true;
+                pace[(int)service] = (0, 0);
+            }
             item.ActiveUntil = working ? now + Fresh - age : null;
         }
-        if (started) (quiet, tier) = (0, 0);
         return started;
     }
 
-    /// <summary>Takes the answers of one poll. Returns seconds until the next one.</summary>
+    /// <summary>Takes the answers of one poll. Returns the shortest time in seconds until one of them is asked again.</summary>
     /// <param name="skip">Was not asked this time, which is not a failure.</param>
     public (int Interval, List<LimitAlert> Alerts) Accept(IReadOnlyDictionary<Service, Reading>? answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
         var alerts = new List<LimitAlert>();
-        var activity = false;
+        var interval = Schedule[^1];
         foreach (var service in Services)
-            if (skip?.Contains(service) != true)
-                activity |= Accept(limits[(int)service], service, answers?.GetValueOrDefault(service) ?? new Reading(), now, alerts);
-        if (activity) (quiet, tier) = (0, 0);
-        else if (++quiet >= 2) (quiet, tier) = (0, Math.Min(Schedule.Length - 1, tier + 1));
-        return (Schedule[tier], alerts);
+        {
+            if (skip?.Contains(service) == true) continue;
+            ref var its = ref pace[(int)service];
+            if (Accept(limits[(int)service], service, answers?.GetValueOrDefault(service) ?? new Reading(), now, alerts)) its = (0, 0);
+            else its = its.Quiet == 0 ? (its.Tier, 1) : (Math.Min(Schedule.Length - 1, its.Tier + 1), 0);
+            interval = Math.Min(interval, IntervalOf(service));
+        }
+        return (interval, alerts);
     }
 
     /// <summary>Takes one answer for one account. True when it is being spent.</summary>

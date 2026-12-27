@@ -1,6 +1,16 @@
 using System.Text.Json;
 
 // Stands in for codex, claude and agy in the tests and in scripts/bench.ps1.
+if (args is ["--log-file", _, ..])
+{
+    // The real one takes this flag only before the command.
+    if (Environment.GetEnvironmentVariable("FAKE_MODE") == "no-log-flag")
+    {
+        Console.Error.WriteLine("Error: unknown flag: --log-file");
+        return 1;
+    }
+    args = args[2..];
+}
 var service = Environment.GetEnvironmentVariable("FAKE_NAME") ?? args switch
 {
     ["app-server", ..] => "codex",

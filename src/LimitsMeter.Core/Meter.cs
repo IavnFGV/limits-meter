@@ -30,7 +30,9 @@ public sealed partial class Meter
     private readonly Machine[] machines = [new(2.4, 0), new(.35, 2), new(1.2, 1), new(1.2, 3)];
     private static readonly (Service Service, bool Other)[] Sides = [(Service.Codex, false), (Service.Claude, false), (Service.Antigravity, false), (Service.Antigravity, true)];
     private readonly History history;
-    private long demoWeek, demoHours, demoClock, nextPoll, nextLook, started;
+    private long demoWeek, demoHours, demoClock, nextLook;
+    private readonly long[] nextPoll = new long[3], started = new long[3];
+    private IReadOnlyList<Service> questioned = [];
     private int sample;
     private bool busy, looking, again;
     private string updated = "--";
@@ -95,7 +97,7 @@ public sealed partial class Meter
 
     public bool Busy => busy;
     public string Footer => (Demo ? $"Пример {sample} из {Samples.Length}, клик — следующий"
-        : busy ? $"Спрашиваю {string.Join(" и ", Shown)}…" : $"Обновлено {updated}, снова через {Math.Max(0, nextPoll - clock())} с") + (Paused ? "  /  пауза" : "");
+        : busy ? $"Спрашиваю {string.Join(" и ", questioned)}…" : $"Обновлено {updated}, снова через {Math.Max(0, NextPoll - clock())} с") + (Paused ? "  /  пауза" : "");
 
     /// <summary>Used until the history is long enough to measure the share of each service.</summary>
     public double UsualShare { get; set; } = .2;
@@ -120,13 +122,15 @@ public sealed partial class Meter
         return (Pasta.Portion.Of(limits, Now, share), CardText.For(title, Service.Antigravity, limits, Now, share));
     }
 
+    private long NextPoll => Shown.Min(service => nextPoll[(int)service]);
+
     /// <summary>When the next background check is due; a static widget needs no display heartbeat.</summary>
     public TimeSpan? UntilNextTick
     {
         get
         {
             if (Demo || (busy && looking)) return null;
-            var due = busy ? nextLook : looking ? nextPoll : Math.Min(nextPoll, nextLook);
+            var due = busy ? nextLook : looking ? NextPoll : Math.Min(NextPoll, nextLook);
             if (!asking && Waiting().Select(place => (long?)place.Next).Min() is { } next) due = Math.Min(due, next);
             return TimeSpan.FromSeconds(Math.Max(.05, due - clock()));
         }
@@ -135,7 +139,7 @@ public sealed partial class Meter
     public void Tick()
     {
         var now = clock();
-        if (!Demo && now >= nextPoll) RefreshNow();
+        if (!Demo && !busy && Shown.Where(service => now >= nextPoll[(int)service]).ToArray() is { Length: > 0 } due) Ask(due);
         if (!Demo && !looking && now >= nextLook) Look(now);
         if (!Demo) AskOthers();
         Aim();
@@ -200,11 +204,13 @@ public sealed partial class Meter
     }
 
     // Both are void on purpose: an error must reach the window, not stay in a task that nobody looks at.
-    private async void Ask()
+    /// <param name="services">Null: all that are switched on.</param>
+    private async void Ask(IReadOnlyList<Service>? services = null)
     {
-        (busy, started) = (true, clock());
+        (busy, questioned) = (true, services ?? Shown);
+        foreach (var service in questioned) (started[(int)service], nextPoll[(int)service]) = (clock(), clock() + Shortest);
         Changed?.Invoke();
-        var asked = Shown.Select(service => Card(service)).ToArray();
+        var asked = questioned.Select(service => Card(service)).ToArray();
         var answers = await AskCards(asked);
         busy = false;
         // Another account may have come to the card in the meantime: these numbers are not its own.
@@ -213,7 +219,8 @@ public sealed partial class Meter
         foreach (var place in asked)
             if (answers.TryGetValue(place.Account.Service, out var answer)) answers[place.Account.Service] = place.Account.Check(answer);
         if (answers.Values.Any(answer => answer.State == ReadingState.Ok)) updated = DateTimeOffset.FromUnixTimeSeconds(clock()).LocalDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-        Accept(answers, clock(), moved);
+        // One that was not asked has not failed. One that is off loses its numbers in time, as before.
+        Accept(answers, clock(), [.. moved, .. Shown.Where(service => asked.All(place => place.Account.Service != service))]);
         if (!again) return;
         again = false;
         Ask();
@@ -226,15 +233,17 @@ public sealed partial class Meter
         var ages = await look();
         looking = false;
         // Work in a service that is off is no reason to hurry.
-        if (Model.Activity(ages.Where(item => Shown.Contains(item.Key) && Local(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()) && !busy) nextPoll = Math.Min(nextPoll, Math.Max(clock(), started + Shortest));
+        if (Model.Activity(ages.Where(item => Shown.Contains(item.Key) && Local(item.Key)).ToDictionary(item => item.Key, item => item.Value), clock()))
+            foreach (var service in Shown) nextPoll[(int)service] = Math.Min(nextPoll[(int)service], Math.Max(clock(), started[(int)service] + Model.IntervalOf(service)));
         Aim();
         Changed?.Invoke();
     }
 
     private void Accept(Dictionary<Service, Reading> answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
-        var (interval, alerts) = Model.Accept(answers, now, skip);
-        nextPoll = Math.Max(now + 1, Math.Min(started + interval, Shown.Min(service => AfterReset(Model.Of(service), now))));
+        var (_, alerts) = Model.Accept(answers, now, skip);
+        foreach (var service in Shown.Where(service => skip?.Contains(service) != true))
+            nextPoll[(int)service] = Math.Max(now + 1, Math.Min(started[(int)service] + Model.IntervalOf(service), AfterReset(Model.Of(service), now)));
         var heard = LimitModel.Services.Where(service => skip?.Contains(service) != true).Select(Card).ToArray();
         foreach (var place in heard) Record(place, now);
         if (!Paused)
