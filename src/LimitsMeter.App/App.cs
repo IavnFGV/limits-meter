@@ -186,7 +186,7 @@ internal sealed class App : Application
             costsCheck.Start();
         }
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
-            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), accounts => Task.Run(() => watcher.Look(accounts)), account => usage.StampOf(account.Service, account.HomeIn(folder)), () => Task.Run(Network.Metered)) { UsualShare = settings.BoilerShare / 100.0 };
+            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), accounts => Task.Run(() => watcher.Look(accounts)), account => usage.StampOf(account.Service, account.HomeIn(folder)), () => Task.Run(Network.Metered)) { UsualShare = settings.BoilerShare / 100.0, SpentToday = expense.TrafficToday };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Use(settings.AllAccounts());
         if (!demo) meter.Restore(new LimitsFile(Path.Combine(folder, "limits.json"), meter).Load(settings.AllAccounts()));

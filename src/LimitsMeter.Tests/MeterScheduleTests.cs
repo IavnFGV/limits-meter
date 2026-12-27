@@ -50,17 +50,18 @@ public sealed class MeterScheduleTests
     private double left = 90;
     private long reset, looks;
 
-    private Meter Create()
+    private Meter Create(Expense? expense = null)
     {
         var meter = new Meter(false, () => now, services => Task.FromResult(services.ToDictionary(service => service, service => Answer(service.ToString()))),
             () => throw new InvalidOperationException(), null, account => Task.FromResult(Answer(account.Name)),
-            _ => { looks++; return Task.FromResult(new Sight(ages, ready)); }, _ => signIn, () => Task.FromResult(counted));
+            _ => { looks++; return Task.FromResult(new Sight(ages, ready)); }, _ => signIn, () => Task.FromResult(counted)) { SpentToday = expense == null ? null : expense.TrafficToday };
         meter.Use(accounts);
         return meter;
 
         Reading Answer(string who)
         {
             asked[who] = asked.GetValueOrDefault(who) + 1;
+            expense?.Asked(Enum.TryParse<Service>(who, out var service) ? service : Service.Claude);
             return state != ReadingState.Ok ? new(State: state) : new(left, now + 400000, left, reset > now ? reset : null, now, State: ReadingState.Ok);
         }
     }
@@ -101,6 +102,30 @@ public sealed class MeterScheduleTests
         left = 100;
         // In the night only the limits that come back are asked about, each once.
         Assert.Equal("Codex 1, а 1", Pass(meter, 12 * 3600));
+    }
+
+    /// <summary>Three accounts of Claude, Codex and Antigravity work together. The questions become rare, but never stop.</summary>
+    [Fact]
+    public void The_heaviest_day_of_work_fits_into_ten_megabytes()
+    {
+        var morning = new DateTime(2026, 12, 27, 8, 0, 0);
+        var start = now;
+        var expense = new Expense(null, () => morning.AddSeconds(now - start), () => (new(0, 0, 0, 0), new(0, 0, 0, 0)), morning);
+        expense.Loaded(220 * 1024); // The pages with prices.
+        var meter = Create(expense);
+        foreach (var account in accounts) ages[(account.Service, account.Id)] = 5;
+        var hours = new List<string>();
+        for (var i = 0; i < 8; i++)
+        {
+            left -= 5;
+            ready[(Service.Codex, "")] = new(left, now + 400000, left, now + 9000, now, ReadingState.Ok);
+            hours.Add(Pass(meter, 3600));
+        }
+        Assert.InRange(expense.TrafficToday() / 1048576.0, 6, 10);
+        Assert.Contains("а 12, б 12", hours[1]);
+        Assert.Contains("а 2, б 2", hours[7]);
+        Pass(meter, 10 * 3600); // After midnight the count begins anew.
+        Assert.InRange(expense.TrafficToday() / 1048576.0, 0, 5);
     }
 
     [Fact]
