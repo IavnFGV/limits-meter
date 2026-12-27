@@ -90,8 +90,9 @@ public sealed class CrashTests : IDisposable
             meter.Changed += () =>
             {
                 if (!meter.Busy) threads.TrySetResult((window, Environment.CurrentManagedThreadId));
-                Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+                if (!meter.Busy) Dispatcher.CurrentDispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
             };
+            meter.RefreshNow();
             Dispatcher.Run();
         }) { IsBackground = true };
         sta.SetApartmentState(ApartmentState.STA);

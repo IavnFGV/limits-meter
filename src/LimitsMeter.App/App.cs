@@ -22,6 +22,7 @@ internal sealed class App : Application
     private readonly Updates updates;
     private readonly Meter meter;
     private readonly Usage usage;
+    private readonly Expense expense;
     private readonly History? history;
     private readonly Costs? costs;
     private readonly DispatcherTimer costsCheck = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
@@ -170,22 +171,26 @@ internal sealed class App : Application
         updates = UpdatesOf(info, journal, demo) with { Still = () => settings.Paused, Calls = calls };
         DispatcherUnhandledException += Failed;
 
-        usage = new Usage(folder, calls: calls, board: demo ? null : new Board(Board.UsualPath));
+        expense = new Expense(demo ? null : Path.Combine(folder, "expense.json"));
+        usage = new Usage(folder, calls: calls, board: demo ? null : new Board(Board.UsualPath), expense: expense);
+        var watcher = new Watcher(folder, SignIns.Usual, usage, () => settings.ClaudeFolders);
         history = demo ? null : new History(Path.Combine(folder, "history.csv"), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         if (!demo)
         {
             var spending = new Spending(Path.Combine(folder, "spending.csv"));
             costs = new Costs(spending, new Prices(Path.Combine(folder, "prices.json")),
-                () => CostFolders(spending), Costs.ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), calls);
+                () => CostFolders(spending), ReadPage, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), calls);
             foreach (var service in new[] { Service.Codex, Service.Claude }) costs.Recall(SignIns.Usual.Main(service), history!.AllSamples(service), SecondAccount(service));
             // Not at once: the start of Windows is busy enough. Then it asks often, but works once a day.
-            costsCheck.Tick += async (_, _) => { costsCheck.Interval = TimeSpan.FromMinutes(30); await costs.Refresh(looking: false); };
+            costsCheck.Tick += async (_, _) => { costsCheck.Interval = TimeSpan.FromMinutes(30); if (meter!.Held == Hold.None) await costs.Refresh(looking: false); };
             costsCheck.Start();
         }
         meter = new Meter(demo, () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), services => Task.Run(() => usage.ReadAll(services)), () => Task.Run(Activity.Ages),
-            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), account => usage.FromBoard(account.Service, account.HomeIn(folder))?.Observed, account => usage.StampOf(account.Service, account.HomeIn(folder))) { UsualShare = settings.BoilerShare / 100.0 };
+            history, account => Task.Run(() => usage.Read(account.Service, home: account.HomeIn(folder))), accounts => Task.Run(() => watcher.Look(accounts)), account => usage.StampOf(account.Service, account.HomeIn(folder)), () => Task.Run(Network.Metered)) { UsualShare = settings.BoilerShare / 100.0 };
         for (var i = 1; i < Math.Min(sample, Meter.SampleCount); i++) meter.RefreshNow();
         meter.Use(settings.AllAccounts());
+        if (!demo) meter.Restore(new LimitsFile(Path.Combine(folder, "limits.json"), meter).Load(settings.AllAccounts()));
+        meter.Watch(settings.Watch);
         meter.Show(settings.Shown());
         meter.Pause(settings.Paused);
         connections = [.. LimitModel.Services.Select(service => Connect(service, usage))];
@@ -201,8 +206,7 @@ internal sealed class App : Application
         }
         window = new MeterWindow(meter, settings, (place, monitors) => Change(settings.With(monitors, place)), Items, Repair, Choose);
         window.Closed += (_, _) => Shutdown();
-        if (!demo) meter.Changed += () => usage.Keep(meter.Paused, meter.CodexWorks);
-        Exit += (_, _) => { usage.Dispose(); peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); SystemEvents.PowerModeChanged -= Slept; SystemEvents.SessionSwitch -= Locked; SystemEvents.DisplaySettingsChanged -= ScreensChanged; log.Exit(); };
+        Exit += (_, _) => { usage.Dispose(); expense.Close(); peekTimeout.Stop(); costsCheck.Stop(); tray.Dispose(); SystemEvents.PowerModeChanged -= Slept; SystemEvents.SessionSwitch -= Locked; SystemEvents.DisplaySettingsChanged -= ScreensChanged; log.Exit(); };
         SessionEnding += (_, _) => Leave("windows");
         SystemEvents.PowerModeChanged += Slept;
         SystemEvents.SessionSwitch += Locked;
@@ -212,7 +216,7 @@ internal sealed class App : Application
             window.ContentRendered += (_, _) => log.Ready();
             if (settings.WidgetVisible) window.Show();
             else log.Ready();
-            _ = Task.Run(async () => { log.Place(folder); if (!demo) foreach (var service in settings.Shown()) await usage.VersionOf(service); });
+            _ = Task.Run(async () => { log.Place(folder); if (!demo && settings.Watch) foreach (var service in settings.Shown()) await usage.VersionOf(service); });
             if (!tray.SetPeekKey(settings.PeekKey) && !demo) KeyBusy(settings.PeekKey);
             // One notification: the second one would take the place of the first.
             var news = new List<string>();
@@ -291,7 +295,6 @@ internal sealed class App : Application
     private void Peek()
     {
         peekWindow ??= new MeterWindow(meter, settings, (_, _) => { }, Items, Repair, peek: true);
-        meter.RefreshOthers(older: 120); // Numbers from ten minutes ago are not what somebody looks for.
         peekWindow.ShowPeek();
         peekTimeout.Stop();
         peekTimeout.Start();
@@ -325,7 +328,8 @@ internal sealed class App : Application
         new("Закрепить вид с анимацией", () => Pin(false), Checked: window.IsVisible && !settings.SimpleView),
         new("История замеров…", OpenHistory),
         new(null),
-        new(meter.Demo ? "Следующий пример" : "Обновить данные", () => { meter.RefreshNow(); meter.RefreshOthers(); }),
+        new(meter.Demo ? "Следующий пример" : "Спросить сейчас", AskNow),
+        new("Следить за остатками", () => Change(settings with { Watch = !settings.Watch }), Checked: settings.Watch),
         new(null),
         .. LimitModel.Services.Select(service => new MenuItem(service.ToString(), Inside: ItemsOf(service))),
         new(null),
@@ -341,6 +345,22 @@ internal sealed class App : Application
         new(null),
         new("Выйти", Shutdown),
     ];
+
+    private void AskNow()
+    {
+        meter.RefreshNow();
+        meter.RefreshOthers();
+    }
+
+    private async Task<string?> ReadPage(Uri address)
+    {
+        var page = await Costs.ReadPage(address);
+        expense.Loaded(page?.Length ?? 0);
+        return page;
+    }
+
+    /// <summary>For the settings: whether the limits are followed now, and what it costs.</summary>
+    private Asking Asking() => new(meter, expense, AskNow);
 
     private Connection Connect(Service service, Usage usage)
     {
@@ -426,7 +446,7 @@ internal sealed class App : Application
         if (settingsWindow == null)
         {
             settingsWindow = new SettingsWindow(() => settings, Change, () => tray.ActivePeekKey == settings.PeekKey,
-                meter.MeasuredShare, connections, Connect, Remove, updates, feedback, () => Leave("update"));
+                meter.MeasuredShare, Asking(), connections, Connect, Remove, updates, feedback, () => Leave("update"));
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         return settingsWindow;
@@ -438,6 +458,7 @@ internal sealed class App : Application
         if (value.PeekKey != settings.PeekKey && !tray.SetPeekKey(value.PeekKey)) KeyBusy(value.PeekKey);
         if (value.Paused != settings.Paused) meter.Pause(value.Paused);
         settings = value;
+        meter.Watch(value.Watch);
         log.State(value, settingsState);
         meter.UsualShare = value.BoilerShare / 100.0;
         meter.Use(value.AllAccounts());

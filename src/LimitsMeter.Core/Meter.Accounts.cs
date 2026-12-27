@@ -7,20 +7,59 @@ public sealed partial class Meter
     {
         public Account Account = account;
         public readonly AccountLimits Limits = limits;
-        public long Next, Asked;
+        /// <summary>When it was asked last, and when somebody last worked with it.</summary>
+        public long Asked, Active;
+        /// <summary>The person has asked for it.</summary>
+        public bool Wanted;
         /// <summary>In a row.</summary>
         public int Failures;
         public string? SignIn;
+        /// <summary>Somebody has signed in since the last question: perhaps another person.</summary>
+        public bool Moved;
     }
 
-    /// <summary>Nobody watches these numbers turn, so they are asked less often.</summary>
-    private const long Often = 300, Seldom = 600, AfterFull = 15;
+    /// <summary>
+    /// How often a service is asked while somebody works with it, in seconds. Codex writes its limits down by itself,
+    /// so it is asked once after the work, when a limit has been reset and after a new sign-in, but not more often than this.
+    /// </summary>
+    private static long Every(Service service) => service switch { Service.Codex => 3 * 3600, Service.Antigravity => 900, _ => 300 };
+    private const long Again = 600, AfterFull = 15;
     private readonly Func<Account, Task<Reading>>? askAccount;
     private readonly Dictionary<(Service Service, string Id), Place> places = [];
     private bool asking;
 
     private bool OnCard(Place place) => Model.Of(place.Account.Service) == place.Limits;
     private Place Card(Service service) => places.Values.First(place => place.Account.Service == service && OnCard(place));
+
+    /// <summary>
+    /// When this account has to be asked; never while nobody works and nothing can have changed.
+    /// Docs: README, "Откуда данные", and docs/cost.md.
+    /// </summary>
+    private long Due(Place place)
+    {
+        var (service, own) = (place.Account.Service, place.Limits.GroupOf(false));
+        if (place.Wanted) return 0;
+        if (place.Asked == 0 && !own.Now.Shared) return 0;
+        if (place.Moved) return 0;
+        if (own.Now.State == ReadingState.Missing) return place.Asked + Again; // Only a look whether it is there: nothing is started.
+        if (place.Failures is > 0 and <= 3) return place.Asked + (own.Working(clock()) ? Math.Min(Again, Every(service)) : Again);
+        var last = Math.Max(place.Asked, own.Failed ? 0 : own.GoodAt);
+        var due = place.Active <= (service == Service.Codex ? place.Asked : last) ? long.MaxValue
+            : (service == Service.Codex && !own.Working(clock()) ? place.Asked : last) + Every(service);
+        // A full quota has nothing to get back.
+        foreach (var row in new[] { own.Now, place.Limits.GroupOf(true).Now })
+            foreach (var (left, reset) in new[] { (row.Weekly, row.WeeklyReset), (row.Short, row.ShortReset) })
+                if (left < 100 && reset + AfterFull > last) due = Math.Min(due, Math.Max(reset!.Value + AfterFull, service == Service.Codex ? place.Asked + Every(service) : 0));
+        return due;
+    }
+
+    private void Begin(Place place) => (place.Asked, place.Wanted, place.Moved) = (clock(), false, false);
+
+    private void Note(Place place)
+    {
+        place.Failures = place.Limits.GroupOf(false).Failed ? place.Failures + 1 : 0;
+        place.SignIn = signIn?.Invoke(place.Account);
+    }
 
     /// <summary>What is known about an account, wherever it is shown.</summary>
     public AccountLimits? LimitsOf(Account account) => places.GetValueOrDefault((account.Service, account.Id))?.Limits;
@@ -51,17 +90,16 @@ public sealed partial class Meter
                 if (Demo) Accept(known, Invent(account), demoClock);
             }
             if (!account.OnCard || OnCard(known)) continue;
-            Card(account.Service).Next = clock() + Shortest;
             Model.Put(account.Service, known.Limits);
             foreach (var side in Sides.Where(side => side.Service == account.Service)) MachineOf(side.Service, side.Other).Settle();
             turned |= Shown.Contains(account.Service);
         }
         foreach (var key in places.Where(item => !OnCard(item.Value) && item.Key.Id != "" && !accounts.Any(account => (account.Service, account.Id) == item.Key)).Select(item => item.Key).ToArray())
             places.Remove(key);
+        Still();
         if (turned)
         {
-            if (!Demo && busy) again = true;
-            else if (!Demo) Ask();
+            AskDue();
             Aim();
         }
         foreach (var account in agreed) Refresh(account);
@@ -76,16 +114,21 @@ public sealed partial class Meter
         if (OnCard(place)) RefreshNow();
         else
         {
-            place.Next = 0;
+            place.Wanted = true;
             AskOthers();
         }
     }
 
     /// <summary>
-    /// The session files tell about the usual sign-in of the program only. Another account on the card works together with them
-    /// when it is the same one, signed in twice.
+    /// How long ago somebody worked with this account. The files of the usual sign-in tell about another one too
+    /// when it is the same account, signed in twice.
     /// </summary>
-    private bool Local(Service service) => Card(service) is var card && (card.Account.Main || Same(card, places[(service, "")]));
+    private long? AgeOf(Place place, Sight seen) =>
+        seen.Ages.TryGetValue((place.Account.Service, place.Account.Id), out var age) ? age
+        : places[(place.Account.Service, "")] is var main && main != place && Same(place, main) && seen.Ages.TryGetValue((place.Account.Service, ""), out age) ? age : null;
+
+    /// <summary>With the address the service has told, also when no name was given to the account.</summary>
+    private static Account Known(Place place) => place.Account with { Email = place.Account.Email ?? place.Limits.GroupOf(false).Now.Account };
 
     private static bool Same(Place one, Place two) => one.Limits.GroupOf(false).Now.Account is { } name && name == two.Limits.GroupOf(false).Now.Account;
 
@@ -107,10 +150,9 @@ public sealed partial class Meter
     {
         if (asking) return;
         asking = true;
-        while (Waiting().Where(place => clock() >= place.Next).MinBy(place => place.Next) is { } place)
+        while (Waiting().Where(place => place.Wanted || Held == Hold.None && looked && clock() >= Due(place)).MinBy(Due) is { } place)
         {
-            place.Asked = clock();
-            place.Next = place.Asked + Seldom; // Also when it leaves the card before the answer.
+            Begin(place);
             var answer = await askAccount!(place.Account);
             if (OnCard(place) || !places.ContainsValue(place)) continue; // It is asked with the cards now, or removed.
             Accept(place, place.Account.Check(answer), clock());
@@ -123,16 +165,11 @@ public sealed partial class Meter
     private void Accept(Place place, Reading answer, long now)
     {
         var alerts = new List<LimitAlert>();
-        var spent = LimitModel.Accept(place.Limits, place.Account.Service, answer, now, alerts);
+        LimitModel.Accept(place.Limits, place.Account.Service, answer, now, alerts);
         Note(place);
-        place.Next = Next(answer, now, place.Account.Service == Service.Codex ? Rest(place) : spent ? Often : Seldom, place.Limits, now);
         Record(place, now);
         Tell(alerts.Where(_ => place.Account.Recharge != Recharge.Off && !Double(place)).Select(alert => LowText(place, alert)).Concat(RechargeTexts(place)));
     }
-
-    /// <summary>A quota that comes back is noticed at once, not at the next usual poll.</summary>
-    private static long AfterReset(AccountLimits limits, long now) => new[] { limits.GroupOf(false).Now, limits.GroupOf(true).Now }
-        .SelectMany(row => new[] { row.WeeklyReset, row.ShortReset }).Where(reset => reset > now).Select(reset => reset!.Value + AfterFull).DefaultIfEmpty(long.MaxValue).Min();
 
     private void Record(Place place, long now)
     {

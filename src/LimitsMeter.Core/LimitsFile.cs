@@ -54,6 +54,26 @@ public sealed class LimitsFile(string path, Meter meter)
         return true;
     }
 
+    /// <summary>What was written the last time, for a widget that has just started. An account is found by its name; two with one name are left out.</summary>
+    public IEnumerable<(Account Account, bool Other, Reading Reading)> Load(IReadOnlyList<Account> accounts)
+    {
+        Whole? whole;
+        try { whole = File.Exists(path) ? JsonSerializer.Deserialize<Whole>(File.ReadAllText(path), Json) : null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException) { yield break; }
+        if (whole is not { Format: Format, Services: { } rows }) yield break;
+        foreach (var row in rows)
+        {
+            if (row is not { Windows: { } windows } || Time(row.MeasuredUtc) is not { } at) continue;
+            var same = accounts.Where(account => account.Service.ToString().Equals(row.Service, StringComparison.OrdinalIgnoreCase) && account.Main == row.Main && NameOf(account) == row.Account).ToArray();
+            if (same.Length != 1) continue;
+            var (hours, week) = (windows.FirstOrDefault(window => window?.Name == "5h"), windows.FirstOrDefault(window => window?.Name == "week"));
+            if (hours?.LeftPercent is < 0 or > 100 || week?.LeftPercent is < 0 or > 100) continue;
+            yield return (same[0], row.Group == LimitModel.OtherGroup, new(week?.LeftPercent, Time(week?.ResetsUtc), hours?.LeftPercent, Time(hours?.ResetsUtc), at, ReadingState.Ok));
+        }
+    }
+
+    private static long? Time(string? text) => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time.ToUnixTimeSeconds() : null;
+
     private static string? NameOf(Account account) => account.Name != "" ? account.Name : null;
 
     private static Row? RowOf(Account account, bool other, ServiceLimits limits, bool grouped)

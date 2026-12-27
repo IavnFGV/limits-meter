@@ -140,23 +140,24 @@ public sealed class BoardTests : IDisposable
             var row = ready is { } given ? given with { Account = "a@example.com", Shared = true }
                 : new Reading(50, now + 90000 - now % 60, left, reset, now, ReadingState.Ok, "a@example.com");
             return Task.FromResult(new Dictionary<Service, Reading> { [Service.Claude] = row });
-        }, () => Task.FromResult(new Dictionary<Service, long>(ages)), history, measured: account => account.Service == Service.Claude ? ready?.Observed : null);
+        }, () => throw new InvalidOperationException(), history, sight: _ => Task.FromResult(new Sight(ages.ToDictionary(item => (item.Key, ""), item => item.Value),
+            ready == null ? new Dictionary<(Service, string), Reading>() : new() { [(Service.Claude, "")] = ready with { Account = "a@example.com", Shared = true } })));
         meter.Show([Service.Claude]);
         var week = now + 90000 - now % 60;
 
         Work(10, board: false);
-        Assert.InRange(started, 10, 11);
+        Assert.InRange(started, 2, 3); // Once in five minutes.
         started = 0;
         Work(20, board: true);
         Assert.Equal(0, started);
         Assert.Equal(1, meter.Model[Service.Claude].Pace(now)!.Value, 1); // The same pace as before.
         Work(10, board: false);
-        Assert.InRange(started, 9, 11);
+        Assert.InRange(started, 1, 3);
 
         Assert.Equal(["a@example.com"], history.Accounts(Service.Claude));
         var rows = history.AllSamples(Service.Claude);
         Assert.Equal(rows.Select(row => row.At).Order(), rows.Select(row => row.At));
-        Assert.All(rows.Zip(rows.Skip(1)), pair => Assert.Equal(1, pair.First.Reading.Short - pair.Second.Reading.Short)); // Each percent once, none is lost.
+        Assert.All(rows.Zip(rows.Skip(1)), pair => Assert.InRange((pair.First.Reading.Short - pair.Second.Reading.Short)!.Value, 1, 6)); // No number twice, no long gap.
         Assert.Equal(rows.Count, new History(file, now).AllSamples(Service.Claude).Count);
 
         // Nobody works, the board measures every ten minutes: the widget starts nothing, and the numbers keep their time.

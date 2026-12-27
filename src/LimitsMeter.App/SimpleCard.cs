@@ -44,7 +44,7 @@ internal sealed record SimpleCard(string Name, string Status, SimpleStatus Tone,
         {
             if (limits.Blocked) return ("Неделя исчерпана", SimpleStatus.Alarm);
             if (row.Short == 0) return ("5 часов исчерпаны", SimpleStatus.Alarm);
-            if (age is { } seconds) return ($"Данные {seconds / 60} мин назад", SimpleStatus.Caution);
+            if (age is { } seconds) return ($"Данные {CardText.Ago(seconds)} назад", SimpleStatus.Caution);
             if (Earlier(week.Ends, hours.Ends) is { } end)
                 return ($"Кончится ~{When(end, now, zone ?? TimeZoneInfo.Local)}",
                     row.Weekly <= 10 || row.Short <= 10 ? SimpleStatus.Alarm : SimpleStatus.Caution);

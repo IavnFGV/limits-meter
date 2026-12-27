@@ -101,6 +101,8 @@ public sealed class Cli(string dataFolder, SignIns? signIns = null)
             StandardInputEncoding = Utf8, StandardOutputEncoding = Utf8, StandardErrorEncoding = Utf8, // No byte order mark: it breaks JSON.
         };
         Prepare(start, home, signIns);
+        // More than nine tenths of the traffic of one question to claude is its own statistics. The numbers stay fresh, docs/cost.md.
+        (start.Environment["DISABLE_TELEMETRY"], start.Environment["DISABLE_ERROR_REPORTING"]) = ("1", "1");
         if (leaving) throw new InvalidOperationException("The widget leaves");
         var process = Process.Start(start) ?? throw new InvalidOperationException("The program did not start");
         Job.Take(process);
@@ -141,9 +143,6 @@ public sealed class Cli(string dataFolder, SignIns? signIns = null)
 
         public Process Process { get; }
         public string Errors { get { lock (errors) return errors.ToString(); } }
-
-        /// <summary>It has ended by itself.</summary>
-        public bool Gone => Process.HasExited;
 
         internal Conversation(Process process, System.Collections.Concurrent.ConcurrentDictionary<Conversation, bool> all)
         {

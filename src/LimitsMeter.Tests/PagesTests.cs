@@ -24,11 +24,28 @@ public sealed class PagesTests
                 foreach (var theme in new[] { "Dark", "Styles" })
                     styles.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/LimitsMeter;component/Themes/{theme}.xaml") });
                 var settings = new Settings();
+                var held = new Meter(false, () => 1_800_000_000, _ => throw new InvalidOperationException(), () => Task.FromResult(new Dictionary<Service, long>()));
+                var spent = new Expense(null, () => new DateTime(2026, 12, 27, 15, 0, 0), () => (new(412, 21L << 20, 148L << 20, 196L << 20), new(38, 214L << 20, 0, 171L << 20)), new DateTime(2026, 12, 27, 9, 0, 0));
+                for (var i = 0; i < 61; i++) spent.Asked(i == 0 ? Service.Codex : i < 5 ? Service.Antigravity : Service.Claude);
+                spent.Loaded(190 << 10);
+                var asking = new Asking(held, spent, () => { });
                 var page = new WidgetPage { Background = (Brush)styles.Resources["Surface"], Foreground = (Brush)styles.Resources["Ink"] };
-                page.Use(() => settings, value => { settings = value; return true; }, () => true, _ => null);
+                page.Use(() => settings, value => { settings = value; return true; }, () => true, _ => null, asking);
                 var rows = ((Panel)page.FindName("ServiceList")).Children.OfType<ServiceRow>().ToArray();
                 Assert.Equal(3, rows.Length);
 
+                Assert.True(Find<CheckBox>(page, "WatchBox").IsChecked); // Also after an update: the old file does not have it.
+                Assert.Equal(["", "Виджет", "Программы для вопросов", "Процессор", "412 с, 1,9 % ядра", "38 с, 0,2 % ядра", "Память", "148 МБ, было до 196 МБ", "0 МБ, было до 171 МБ",
+                    "Прочитано с диска", "21 МБ", "214 МБ", "Интернет", "около 0,2 МБ", "около 2,5 МБ", "Вопросов", "–", "61"], Find<Grid>(page, "CostTable").Children.OfType<TextBlock>().Select(cell => cell.Text));
+                Shot("widget-on.png");
+                Find<CheckBox>(page, "WatchBox").IsChecked = false;
+                Assert.False(settings.Watch);
+                held.Watch(false);
+                Assert.StartsWith("Сейчас виджет никого не спрашивает", Find<TextBlock>(page, "WatchText").Text);
+                Shot("widget-off.png");
+                held.Watch(true);
+                void Shot(string name) { if (Environment.GetEnvironmentVariable("PAGES_FOLDER") is { Length: > 0 } pages) Keep(page, 520, 900, Path.Combine(pages, name)); }
+                Assert.Equal("Спрашивает Очанка, сам виджет никого не запускает.", WidgetPage.WatchLine(Hold.None, board: true));
                 Find<ComboBox>(rows[1], "SceneBox").SelectedIndex = 1;
                 Assert.Equal((Scene.Engine, Scene.Pasta), (settings.CodexScene, settings.ClaudeScene));
                 Assert.Equal((Visibility.Collapsed, Visibility.Visible), (Find<Button>(rows[0], "EaterButton").Visibility, Find<Button>(rows[1], "EaterButton").Visibility));

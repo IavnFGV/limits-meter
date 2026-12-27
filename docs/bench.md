@@ -20,8 +20,8 @@ scripts\bench.ps1 -Claude hang -Codex ok -DelayMs 3000
 | В журнале | В настройках |
 | --- | --- |
 | `view` simple | `"SimpleView": true` |
-| `visible`, `paused`, `topmost`, `notifications` | `WidgetVisible`, `Paused`, `Topmost`, `Notifications` |
-| `history` paper | `"PaperHistory": true` |
+| `visible`, `paused`, `topmost`, `notifications`, `watch` | `WidgetVisible`, `Paused`, `Topmost`, `Notifications`, `Watch` |
+| `view`: paper history (до 0.5.0 – `history` paper) | `"PaperHistory": true` |
 | `peek_key` | `PeekKey`. Какая буква, журнал не говорит. На стенде лучше `""`: сочетание занято рабочим виджетом |
 | `size` 150/100 | `"Size": 150, "PanelSize": 100` |
 | `boiler_share` | `BoilerShare` |

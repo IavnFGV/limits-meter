@@ -10,7 +10,7 @@ public class ModelTests
     private LimitModel model = new();
     private long now = 1000;
 
-    private (int Interval, List<LimitAlert> Alerts) Accept(Reading? codex)
+    private List<LimitAlert> Accept(Reading? codex)
     {
         now += 60;
         return model.Accept(codex == null ? null : new Dictionary<Service, Reading> { [Service.Codex] = codex }, now);
@@ -23,10 +23,10 @@ public class ModelTests
     private ServiceLimits Codex => model[Service.Codex];
 
     [Fact]
-    public void Quiet_polls_become_rare_and_a_drop_brings_them_back()
+    public void A_drop_after_quiet_polls_gives_the_pace_at_once()
     {
-        Assert.Equal([60, 120, 120, 300, 300, 600], Enumerable.Range(0, 6).Select(_ => Accept(Row(80, 50)).Interval));
-        Assert.Equal(60, Accept(Row(80, 46)).Interval);
+        for (var i = 0; i < 6; i++) Accept(Row(80, 50));
+        Accept(Row(80, 46));
         Assert.Equal(4 / 6.0, Codex.Pace(now)!.Value, 9); // 4% in the 6 minutes measured.
     }
 
@@ -62,7 +62,7 @@ public class ModelTests
         List<LimitAlert> Both(double own, double? other)
         {
             now += 60;
-            return model.Accept(new Dictionary<Service, Reading> { [Service.Antigravity] = Row(own, 100) with { Other = other is { } left ? Row(left, 100) : null } }, now).Alerts;
+            return model.Accept(new Dictionary<Service, Reading> { [Service.Antigravity] = Row(own, 100) with { Other = other is { } left ? Row(left, 100) : null } }, now);
         }
 
         Both(50, 60);
@@ -87,22 +87,22 @@ public class ModelTests
     [Fact]
     public void One_alert_for_one_low_period()
     {
-        Assert.Empty(Accept(Row(11, 11)).Alerts);
-        Assert.Equal(2, Accept(Row(10, 10)).Alerts.Count);
-        Assert.Empty(Accept(null).Alerts);
-        Assert.Empty(Accept(Row(9, 9)).Alerts);
+        Assert.Empty(Accept(Row(11, 11)));
+        Assert.Equal(2, Accept(Row(10, 10)).Count);
+        Assert.Empty(Accept(null));
+        Assert.Empty(Accept(Row(9, 9)));
         Accept(Row(9, 100));
         Assert.Equal(9, Codex.RefilledFrom);
-        Assert.Equal(new LimitAlert(Service.Codex, false, 10), Assert.Single(Accept(Row(9, 10)).Alerts));
+        Assert.Equal(new LimitAlert(Service.Codex, false, 10), Assert.Single(Accept(Row(9, 10))));
     }
 
     [Fact]
     public void A_new_window_that_starts_low_is_a_new_period()
     {
         Accept(Row(50, 9, 90000, 9000));
-        Assert.Empty(Accept(Row(50, 8, 90060, 9060)).Alerts); // The same reset, reported a minute later.
+        Assert.Empty(Accept(Row(50, 8, 90060, 9060))); // The same reset, reported a minute later.
         Assert.Equal(1 / 3.0, Codex.Pace(now)!.Value, 9);
-        Assert.Single(Accept(Row(50, 8, 90060, 9060 + 18000)).Alerts);
+        Assert.Single(Accept(Row(50, 8, 90060, 9060 + 18000)));
     }
 
     [Fact]
@@ -119,21 +119,15 @@ public class ModelTests
     [Fact]
     public void Whole_percents_still_give_a_pace_while_somebody_works()
     {
-        Assert.True(model.Activity(Wrote(5), now));
-        Assert.False(model.Activity(Wrote(5), now));
         for (var i = 0; i < 10; i++)
         {
             model.Activity(Wrote(5), now);
-            Assert.Equal(60, Accept(Row(50, i < 5 ? 40 : 39)).Interval);
+            Accept(Row(50, i < 5 ? 40 : 39));
         }
         Assert.InRange(Codex.Pace(now)!.Value, .08, .2);
         Assert.Null(model[Service.Claude].Pace(now));
         model.Activity(Wrote(900), now);
         Assert.Null(Codex.Pace(now));
-        for (var i = 0; i < 6; i++) Accept(Row(50, 39));
-        Assert.Equal(600, Accept(Row(50, 39)).Interval);
-        Assert.True(model.Activity(Wrote(1), now));
-        Assert.Equal(60, Accept(Row(50, 39)).Interval);
     }
 
     [Fact]
@@ -151,13 +145,13 @@ public class ModelTests
     {
         var row = Row(50, 40, now + 90000, now + 15000) with { Observed = now };
         Accept(row);
-        now += 10740;
+        now += 10000;
         Accept(row);
         Assert.Equal((50, 40), (Codex.Now.Weekly, Codex.Now.Short));
-        Assert.Null(Codex.Age(now)); // The slowest schedule is not an old number.
-        now += 60;
-        Accept(row);
-        Assert.Equal(10980, Codex.Age(now));
+        Assert.Null(Codex.Age(now)); // Nobody works, so it has not changed since then.
+        model.Activity(Wrote(5), now);
+        Assert.Equal(10120, Codex.Age(now));
+        Assert.Equal("Данные 2 ч назад", Text().Note);
         Accept(row with { Observed = now });
         Assert.Null(Codex.Age(now));
     }
@@ -399,6 +393,7 @@ public class MeterTests
         var meter = Create();
         var told = new List<string>();
         meter.Alert += told.Add;
+        meter.Show([Service.Codex, Service.Claude]);
         Assert.Equal(("--", "", NoteKind.None), (meter.TextOf(Service.Codex, "").Weekly, meter.TextOf(Service.Codex, "").Note, meter.TextOf(Service.Codex, "").Kind));
         Answer(Service.Codex, 10, 7.5);
         Answer(Service.Claude, null, null, ReadingState.SignIn);
@@ -408,7 +403,11 @@ public class MeterTests
         Assert.Equal("Codex: лимит недели на исходе, осталось 10%\nCodex: лимит 5 часов на исходе, осталось 7.5%", Assert.Single(told));
         Assert.Equal("Claude: войдите, нажмите здесь", meter.TextOf(Service.Claude, "").Note);
         Assert.Equal("--", meter.TextOf(Service.Claude, "").Weekly);
-        now += 60;
+        now += 600;
+        meter.Tick();
+        Assert.Equal(1, asked); // Nobody works.
+        ages[Service.Claude] = 3;
+        now += 30;
         meter.Tick();
         Assert.Equal(2, asked);
         Assert.Single(told);
@@ -459,11 +458,11 @@ public class MeterTests
     public void Work_that_has_just_started_is_asked_about_soon()
     {
         var meter = Create();
-        Answer(Service.Codex, 55, 40);
+        Answer(Service.Claude, 55, 40);
         for (var i = 0; i < 40; i++, now += 60) meter.Tick();
         var before = asked;
         now += 30;
-        ages[Service.Codex] = 1;
+        ages[Service.Claude] = 1;
         meter.Tick();
         now += 1;
         meter.Tick();

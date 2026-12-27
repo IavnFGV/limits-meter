@@ -24,7 +24,7 @@ var service = Environment.GetEnvironmentVariable("FAKE_NAME") ?? args switch
     _ => "claude",
 };
 var mode = Of("FAKE_MODE");
-if (Environment.GetEnvironmentVariable("FAKE_STARTS") is { Length: > 0 } starts) File.WriteAllText(Path.Combine(starts, $"{DateTime.UtcNow.Ticks} {service} {Environment.ProcessId} {args.FirstOrDefault()}"), "");
+if (Environment.GetEnvironmentVariable("FAKE_STARTS") is { Length: > 0 } starts) File.WriteAllText(Path.Combine(starts, $"{DateTime.UtcNow.Ticks} {service} {Environment.ProcessId} {args.FirstOrDefault()} {Environment.GetEnvironmentVariable("DISABLE_TELEMETRY")}"), "");
 if (args is ["--version"])
 {
     Console.WriteLine($"{service} 1.2.3 (fake)");

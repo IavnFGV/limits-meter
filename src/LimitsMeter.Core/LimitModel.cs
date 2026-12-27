@@ -38,7 +38,10 @@ public sealed class ServiceLimits
     internal bool HasAccountReading;
     internal long GoodAt;
     internal bool Failed;
-    /// <summary>After how many seconds a number is old even if no poll has failed: longer than the slowest schedule of the service.</summary>
+    internal long FailedFrom;
+    /// <summary>Nobody is asked now, so the time of the numbers matters. Otherwise they stay true while nobody works.</summary>
+    internal bool Still;
+    /// <summary>After so many seconds of work without a new number it is old: longer than the schedule of the service.</summary>
     internal long OldAfter = 720;
 
     /// <summary>Empty until the first answer, and that is not an error.</summary>
@@ -59,8 +62,8 @@ public sealed class ServiceLimits
 
     public bool Working(long now) => ActiveUntil is { } until && now <= until;
 
-    /// <summary>Seconds since the last good answer when later polls have failed or brought nothing new; null while that is not worth telling.</summary>
-    public long? Age(long now) => Now.State == ReadingState.Ok && GoodAt > 0 && now - GoodAt >= (Failed ? 120 : OldAfter) ? now - GoodAt : null;
+    /// <summary>Seconds since the last good answer when somebody works, the last question has failed or nobody asks; null while that is not worth telling.</summary>
+    public long? Age(long now) => Now.State == ReadingState.Ok && GoodAt > 0 && now - GoodAt >= (Failed || Still ? 120 : Working(now) ? OldAfter : long.MaxValue) ? now - GoodAt : null;
 
     /// <summary>When the week runs out at the average speed since its beginning; null when it lasts until the reset or it is too early to tell.</summary>
     public long? WeekEnds(long now) => Average(Now.Weekly, Now.WeeklyReset, now, LimitModel.Week, 12 * 3600, 3600);
@@ -122,18 +125,11 @@ public sealed class LimitModel
     /// <summary>The boiler is drawn lower than its number only when the difference can be seen.</summary>
     public const double Visible = 3;
     internal const long Shortest = 180;
-    /// <summary>Every start of codex reads about 20 MB, and while it rests its limits change only with a reset.</summary>
-    internal const long CodexRest = 3 * 3600;
     private const long Span = 900, Trusted = 1800;
     /// <summary>The same reset is reported a little differently each time; a real one moves by hours.</summary>
     internal const long Jitter = 600;
     internal const double LowLevel = 10;
     private const double Risen = 5;
-    private static readonly int[] Schedule = [60, 120, 300, 600];
-    private readonly (int Tier, int Quiet)[] pace = new (int, int)[3];
-
-    /// <summary>Each service has a schedule of its own: work in one is no reason to ask the others every minute.</summary>
-    public int IntervalOf(Service service) => Schedule[pace[(int)service].Tier];
 
     public static IReadOnlyList<Service> Services { get; } = [Service.Codex, Service.Claude, Service.Antigravity];
     /// <summary>The names of the two groups of Antigravity. The second one also marks its records in the history.</summary>
@@ -157,45 +153,30 @@ public sealed class LimitModel
     internal void Turn(bool other) => Antigravity.Turn(other);
 
     /// <param name="ages">Seconds since each program last wrote to its session files; absent when unknown.</param>
-    /// <returns>Some program has just started working.</returns>
-    public bool Activity(IReadOnlyDictionary<Service, long> ages, long now)
+    public void Activity(IReadOnlyDictionary<Service, long> ages, long now)
     {
-        var started = false;
-        foreach (var service in Services)
-        {
-            var item = service == Service.Antigravity ? GroupOf(OthersWork) : this[service];
-            var working = ages.TryGetValue(service, out var age) && age <= Fresh;
-            if (working && !item.Working(now))
-            {
-                started = true;
-                pace[(int)service] = (0, 0);
-            }
-            item.ActiveUntil = working ? now + Fresh - age : null;
-        }
-        return started;
+        foreach (var service in Services) Activity(limits[(int)service], ages.TryGetValue(service, out var age) ? age : null, now);
     }
 
-    /// <summary>Takes the answers of one poll. Returns the shortest time in seconds until one of them is asked again.</summary>
+    internal static void Activity(AccountLimits account, long? age, long now) =>
+        account.GroupOf(account.OthersWork).ActiveUntil = age <= Fresh ? now + Fresh - age : null;
+
+    /// <summary>Takes the answers of one poll.</summary>
     /// <param name="skip">Was not asked this time, which is not a failure.</param>
-    public (int Interval, List<LimitAlert> Alerts) Accept(IReadOnlyDictionary<Service, Reading>? answers, long now, IReadOnlyCollection<Service>? skip = null)
+    public List<LimitAlert> Accept(IReadOnlyDictionary<Service, Reading>? answers, long now, IReadOnlyCollection<Service>? skip = null)
     {
         var alerts = new List<LimitAlert>();
-        var interval = Schedule[^1];
         foreach (var service in Services)
         {
             if (skip?.Contains(service) == true) continue;
-            ref var its = ref pace[(int)service];
-            if (Accept(limits[(int)service], service, answers?.GetValueOrDefault(service) ?? new Reading(), now, alerts)) its = (0, 0);
-            else its = its.Quiet == 0 ? (its.Tier, 1) : (Math.Min(Schedule.Length - 1, its.Tier + 1), 0);
-            interval = Math.Min(interval, IntervalOf(service));
+            Accept(limits[(int)service], service, answers?.GetValueOrDefault(service) ?? new Reading(), now, alerts);
         }
-        return (interval, alerts);
+        return alerts;
     }
 
-    /// <summary>Takes one answer for one account. True when it is being spent.</summary>
-    internal static bool Accept(AccountLimits account, Service service, Reading answer, long now, List<LimitAlert> alerts)
+    /// <summary>Takes one answer for one account.</summary>
+    internal static void Accept(AccountLimits account, Service service, Reading answer, long now, List<LimitAlert> alerts)
     {
-        var activity = false;
         foreach (var other in service == Service.Antigravity ? new[] { false, true } : [false])
         {
             var (item, row) = (account.GroupOf(other), Clean(answer));
@@ -207,25 +188,24 @@ public sealed class LimitModel
                     State = ReadingState.Ok, Observed = row.Observed, Account = row.Account == null ? OtherGroup : $"{row.Account} · {OtherGroup}",
                 };
             }
-            if (service == Service.Codex) item.OldAfter = CodexRest + 120;
+            if (service == Service.Antigravity) item.OldAfter = 1200;
             item.Dropped = 0;
             item.recharged.Clear();
             var before = item.Previous;
             if (before?.Observed > row.Observed) row = new Reading(); // Never back to an older answer.
             item.RefilledFrom = null;
+            if (row.State == ReadingState.Error && !item.Failed) item.FailedFrom = now;
             item.Failed = row.State == ReadingState.Error;
             if (row is { State: ReadingState.Ok, Observed: { } seen } && seen == before?.Observed)
             {
                 // The same measurement once more tells nothing about the pace.
                 (item.Now, item.Blocked) = (row, row.Weekly == 0);
-                if (item.Working(now)) activity = true;
                 continue;
             }
             var at = Math.Min(now, row.Observed ?? now);
-            if (item.Failed && item.Now.State == ReadingState.Ok && item.GoodAt > 0 && now - item.GoodAt <= Trusted)
+            if (item.Failed && item.Now.State == ReadingState.Ok && item.GoodAt > 0 && now - Math.Max(item.GoodAt, item.FailedFrom) <= Trusted)
             {
                 Keep(item, now);
-                if (item.Working(now)) activity = true;
                 continue;
             }
             if (!item.Failed) item.GoodAt = at;
@@ -246,15 +226,13 @@ public sealed class LimitModel
                 (item.HasAccountReading, item.LastAccount) = (true, row.Account);
             }
             item.Now = row;
-            var weekly = Take(item, service, other, before, row, weekly: true, at, alerts, ref activity);
-            var shorter = Take(item, service, other, before, row, weekly: false, at, alerts, ref activity);
+            var weekly = Take(item, service, other, before, row, weekly: true, at, alerts);
+            var shorter = Take(item, service, other, before, row, weekly: false, at, alerts);
             item.Previous = row;
             item.Blocked = row.Weekly == 0;
             item.Measured = shorter ?? weekly ?? 0;
-            if (item.Working(now)) activity = true;
         }
         if (account.GroupOf(!account.OthersWork).Dropped > account.GroupOf(account.OthersWork).Dropped) account.Turn(!account.OthersWork);
-        return activity;
     }
 
     /// <summary>One failed poll is no reason to lose good numbers. What has been reset since then is not known any more.</summary>
@@ -266,7 +244,7 @@ public sealed class LimitModel
     }
 
     private static double? Take(ServiceLimits item, Service service, bool other, Reading? before, Reading row, bool weekly, long at,
-        List<LimitAlert> alerts, ref bool activity)
+        List<LimitAlert> alerts)
     {
         var window = weekly ? item.WeeklyWindow : item.ShortWindow;
         var (value, reset) = weekly ? (row.Weekly, row.WeeklyReset) : (row.Short, row.ShortReset);
@@ -280,7 +258,7 @@ public sealed class LimitModel
         var pace = Math.Max(0, first.Value - left) * 60 / Math.Max(Shortest, at - first.At);
         if (old is { } previous)
         {
-            if (!renewed && left < previous) (activity, item.DroppedAt, item.Dropped) = (true, at, item.Dropped + previous - left);
+            if (!renewed && left < previous) (item.DroppedAt, item.Dropped) = (at, item.Dropped + previous - left);
             else if (renewed && !weekly && left > previous) item.RefilledFrom = previous;
         }
         // A little more than before is only a correction. With the week at zero, full 5 hours are of no use.

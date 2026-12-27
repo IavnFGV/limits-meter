@@ -37,12 +37,11 @@ public sealed class AccountTests
         Assert.True(meter.Model[Service.Codex].Working(now));
 
         meter.Use([Main, Work with { OnCard = true }]);
-        Assert.Equal(["Codex", "работа", "работа"], asked); // At once, and the main one is not asked with it.
+        Assert.Equal(["Codex", "работа"], asked); // It brings its numbers with it.
         Assert.Equal((90, 50), (meter.Model[Service.Codex].Now.Weekly, meter.LimitsOf(Main)!.Shown.Now.Weekly));
         now += 60;
         meter.Tick();
         Assert.False(meter.Model[Service.Codex].Working(now)); // The files tell only about the usual sign-in.
-        Assert.Contains("дом", asked.Skip(3)); // Off the card it is asked in its turn.
 
         // The one that is removed leaves the card to the main one.
         meter.Use([Main with { OnCard = true }]);
@@ -94,6 +93,7 @@ public sealed class AccountTests
             () => Task.FromResult(new Dictionary<Service, long>()), null, _ => Task.FromResult(new Reading(90, null, 80, null, State: ReadingState.Ok)));
         meter.Show([Service.Codex]);
         meter.RefreshNow();
+        meter.Tick();
         meter.Use([Main, Work with { OnCard = true }]);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         meter.ReadingsChanged += () => { Assert.NotEqual(50, meter.Model[Service.Codex].Now.Weekly); if (meter.Model[Service.Codex].Now.Weekly == 90) done.TrySetResult(); };
@@ -111,7 +111,7 @@ public sealed class AccountTests
         meter.Tick();
         Assert.Contains("Codex · работа: лимит 5 часов на исходе, осталось 0%", told);
         told.Clear();
-        now += 9000 + 20; // Both are asked right after the reset.
+        now += 3 * 3600 + 60; // Both are asked right after the reset.
         Answer("main", 50, 100);
         Answer("работа", 50, 100);
         meter.Tick();
@@ -127,7 +127,7 @@ public sealed class AccountTests
 
         void Next(double main, double work)
         {
-            now += 9000 + 20;
+            now += 3 * 3600 + 60;
             Answer("main", 50, main);
             Answer("работа", 50, work);
             meter.Tick();
@@ -142,7 +142,7 @@ public sealed class AccountTests
         var meter = Create();
         meter.Use([Main with { OnCard = true }, Work]);
         meter.Tick();
-        now += 9020;
+        now += 3 * 3600 + 60;
         told.Clear();
         Answer("main", 50, 100, "me");
         Answer("работа", 50, 100, "me");

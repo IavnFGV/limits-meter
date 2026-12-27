@@ -61,6 +61,8 @@ public sealed record Settings
     /// <summary>Letter used with Ctrl+Alt; an empty string disables the shortcut.</summary>
     public string PeekKey { get; init; } = "L";
     public bool Notifications { get; init; } = true;
+    /// <summary>Off: the widget starts nothing and uses no network for the limits until the person asks.</summary>
+    public bool Watch { get; init; } = true;
     /// <summary>How much of the week one full 5-hour quota takes, in percent. A first guess, until the history can tell.</summary>
     public int BoilerShare { get; init; } = 20;
     /// <summary>Sign-ins besides the usual ones, and what is chosen for the usual ones. Without a record everything is as before.</summary>
