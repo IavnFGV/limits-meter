@@ -22,7 +22,13 @@ public sealed partial class Meter
     /// How often a service is asked while somebody works with it, in seconds. Codex writes its limits down by itself,
     /// so it is asked once after the work, when a limit has been reset and after a new sign-in, but not more often than this.
     /// </summary>
-    private static long Every(Service service) => service switch { Service.Codex => 3 * 3600, Service.Antigravity => 900, _ => 300 };
+    private long Every(Service service) => service switch { Service.Codex => 3 * 3600, Service.Antigravity => 900 * Slower, _ => 300 * Slower };
+
+    /// <summary>The more of the network is used today, the less often: 10 MB have to be enough for a day of work, however many accounts work at once.</summary>
+    private long Slower => (SpentToday?.Invoke() ?? 0) switch { < 5 << 20 => 1, < 15 << 19 => 2, < 9 << 20 => 6, _ => 12 };
+
+    /// <summary>Bytes of the network that the questions and the pages have cost today.</summary>
+    public Func<long>? SpentToday { get; init; }
     private const long Again = 600, AfterFull = 15;
     private readonly Func<Account, Task<Reading>>? askAccount;
     private readonly Dictionary<(Service Service, string Id), Place> places = [];

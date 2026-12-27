@@ -76,6 +76,12 @@ public sealed class Expense
         }
     }
 
+    /// <summary>The network of today alone: it is asked at every look, so the counters of Windows are not touched.</summary>
+    public long TrafficToday()
+    {
+        lock (guard) return Name(clock()) == day.Date ? day.OwnTraffic + LimitModel.Services.Sum(service => day.Questions.GetValueOrDefault(Usage.Name(service)) * Traffic[service]) : 0;
+    }
+
     public (Bill Own, Bill Programs, IReadOnlyDictionary<Service, int> Questions) Today()
     {
         lock (guard)
